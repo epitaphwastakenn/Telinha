@@ -1,7 +1,7 @@
 # Novidades do Telinha
 
 <!--
-Formato lido pelo app (crates/app/src/changelog.rs) e pelo scripts/publish-release.ps1:
+Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-release.ps1:
 
 ## <versão> · <data>
 > Frase de destaque (vira a nota da atualização)

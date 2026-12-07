@@ -80,7 +80,6 @@ Contas, grupos e chat funcionam localmente. Vídeo e áudio exigem um app real d
 - `crates/desktop/`: o app Tauri. O `build.rs` empacota o Worker com o esbuild e o embute no executável.
 - `crates/cloud/`: cliente da API, escolha de comunidade (`server.rs`), instalador pela API da Cloudflare (`provision.rs`) e atualizador (`update.rs`).
 - `crates/engine/`: captura de tela, codecs e WebRTC.
-- `crates/app/`: o app original em GPUI, mantido como referência visual.
 - `cloudflare/worker/`: o servidor de cada comunidade e as migrações do banco.
 - `scripts/build-android.sh`: gera o APK (`--release` para o assinado).
 
@@ -101,4 +100,4 @@ O script compila o Windows e o Android, assina e cria o Release com `Telinha.exe
 
 [GPLv3](LICENSE). Você pode usar, estudar, modificar e redistribuir o Telinha, desde que as versões redistribuídas continuem abertas sob a mesma licença.
 
-Créditos: ícones do [Lucide](https://lucide.dev) (ISC), dados de emoji do [emojibase](https://emojibase.dev) (MIT), GIFs pelo [Klipy](https://klipy.com) e uma cópia do [GPUI](https://www.gpui.rs) (Apache-2.0) em `vendor/gpui`.
+Créditos: ícones do [Lucide](https://lucide.dev) (ISC), dados de emoji do [emojibase](https://emojibase.dev) (MIT) e GIFs pelo [Klipy](https://klipy.com).

@@ -50,7 +50,7 @@ fn register() -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let icon = dir.join("telinha.png");
     if !icon.exists() {
-        let brand: &[u8] = include_bytes!("../../app/assets/brand.png");
+        let brand: &[u8] = include_bytes!("../../../web/public/brand.png");
         image::load_from_memory(brand)?
             .resize(256, 256, image::imageops::FilterType::Lanczos3)
             .save(&icon)?;

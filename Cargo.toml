@@ -1,15 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/app", "crates/cloud", "crates/engine", "crates/desktop"]
-# The Svelte port; `crates/app` (GPUI) stays as the reference until the port matches it.
+members = ["crates/cloud", "crates/engine", "crates/desktop"]
 default-members = ["crates/desktop"]
 
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-
-[workspace.dependencies]
-gpui = "0.2"
 
 [profile.release]
 lto = "thin"
@@ -19,9 +15,3 @@ panic = "abort"
 
 [profile.dev]
 opt-level = 3
-
-# GPUI 0.2.2 garbles many of Windows 11's emojis (COLRv1); the vendored copy draws
-# color glyphs with Direct2D. See `rasterize_color_d2d` in
-# vendor/gpui/src/platform/windows/direct_write.rs.
-[patch.crates-io]
-gpui = { path = "vendor/gpui" }

@@ -47,7 +47,7 @@ const MAX_ACTIVE_STROKES: usize = 160;
 const MAX_STROKE_POINTS: usize = 1500;
 
 const AVATAR_DIAM: u32 = 22;
-const DEFAULT_AVATAR_PNG: &[u8] = include_bytes!("../../app/assets/avatar.png");
+const DEFAULT_AVATAR_PNG: &[u8] = include_bytes!("../../../web/public/avatar.png");
 
 pub struct PingRequest {
     pub monitor: isize,
