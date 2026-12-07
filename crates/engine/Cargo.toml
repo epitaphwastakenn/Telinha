@@ -1,0 +1,56 @@
+[package]
+name = "sealscreen-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+crossbeam-channel = "0.5.16"
+sealscreen-cloud = { path = "../cloud" }
+serde_json = "1"
+tokio = { version = "1.48", features = ["rt-multi-thread", "sync", "time"] }
+webrtc = "0.14"
+opus = "0.4.0"
+
+# Sharing and the chat's video previews exist only on Windows: screen capture, the
+# Media Foundation encoder and decoder, WASAPI audio.
+[target.'cfg(windows)'.dependencies]
+fast_image_resize = "6.1.0"
+wasapi = "0.24.0"
+windows-capture = "2.0.1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+openh264 = "0.9.8"
+
+# Watched streams' sound plays through AAudio (oboe); libopus is built with the NDK.
+[target.'cfg(target_os = "android")'.dependencies]
+cpal = "0.15"
+
+[[example]]
+name = "capture_test"
+path = "examples/capture_test.rs"
+
+[[example]]
+name = "ice_timing"
+path = "examples/ice_timing.rs"
+
+[[example]]
+name = "opus_quality"
+path = "examples/opus_quality.rs"
+
+[[example]]
+name = "audio_sessions"
+path = "examples/audio_sessions.rs"

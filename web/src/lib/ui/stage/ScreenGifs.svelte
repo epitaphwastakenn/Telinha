@@ -1,0 +1,216 @@
+<script lang="ts">
+  import { clipFrameAt, gifClip, type GifClip } from '../../gifClip';
+  import { app } from '../../state.svelte';
+  import { stage, type Frame, type StageGif } from '../../stage.svelte';
+  import { rad, rgb, ts } from '../../theme';
+
+  let {
+    streamId,
+    frame,
+    aspect = 16 / 9,
+    frameStyle = '',
+    overrideGifs = undefined,
+  }: {
+    streamId: string;
+    frame: Frame | null;
+    aspect?: number;
+    frameStyle?: string;
+    overrideGifs?: StageGif[];
+  } = $props();
+
+  let boxW = $state(0);
+  let boxH = $state(0);
+  let aim = $state({ x: 0.5, y: 0.5 });
+
+  const p = $derived(app.palette);
+  const gifs = $derived<StageGif[]>(
+    !app.settings.show_stage_annotations ? [] : (overrideGifs ?? stage.stageGifs[streamId] ?? []),
+  );
+  const placing = $derived(!overrideGifs && stage.gifPlacing?.target === streamId ? stage.gifPlacing.gif : null);
+  const showLabels = $derived(app.settings.show_annotation_labels ?? true);
+  const videoAspect = $derived.by(() => {
+    if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) return frame.width / frame.height;
+    return aspect > 0 ? aspect : 16 / 9;
+  });
+  const fit = $derived.by(() => {
+    if (boxW <= 0 || boxH <= 0) return { x: 0, y: 0, w: 0, h: 0 };
+    if (boxW / boxH > videoAspect) {
+      const w = boxH * videoAspect;
+      return { x: (boxW - w) * 0.5, y: 0, w, h: boxH };
+    }
+    const h = boxW / videoAspect;
+    return { x: 0, y: (boxH - h) * 0.5, w: boxW, h };
+  });
+  const ghost = $derived(placing ? place(placing.width, placing.height, stage.gifCover(), aim.x, aim.y) : null);
+
+  function place(width: number, height: number, cover: number, x: number, y: number): { x: number; y: number; w: number; h: number; full: boolean } {
+    if (cover >= 0.995 || width <= 0 || height <= 0) return { x: 0, y: 0, w: fit.w, h: fit.h, full: true };
+    const scale = Math.min((fit.w * cover) / width, (fit.h * cover) / height);
+    const [w, h] = [width * scale, height * scale];
+    const left = Math.min(Math.max(x * fit.w - w * 0.5, 0), Math.max(fit.w - w, 0));
+    const top = Math.min(Math.max(y * fit.h - h * 0.5, 0), Math.max(fit.h - h, 0));
+    return { x: left, y: top, w, h, full: false };
+  }
+
+  function aimAt(e: MouseEvent) {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return;
+    aim = { x: Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (e.clientY - box.top) / box.height)) };
+  }
+
+  function drop(e: MouseEvent) {
+    e.stopPropagation();
+    aimAt(e);
+    if (!ghost || fit.w <= 0 || fit.h <= 0) return;
+    const at = place(placing!.width, placing!.height, stage.gifCover(), aim.x, aim.y);
+    stage.placeScreenGif((at.x + at.w * 0.5) / fit.w, (at.y + at.h * 0.5) / fit.h);
+  }
+
+  function playOnce(node: HTMLElement, gif: StageGif) {
+    const { url, at, ms, plain } = gif;
+    const canvas = node.querySelector('canvas');
+    const ctx = canvas?.getContext('2d');
+    let raf = 0;
+    let gone = false;
+    const run = (clip: GifClip | null) => {
+      if (gone) return;
+      if (clip && canvas) {
+        canvas.width = clip.width;
+        canvas.height = clip.height;
+      }
+      let shown = -1;
+      const tick = () => {
+        const elapsed = Date.now() - at;
+        const index = clip ? clipFrameAt(clip, elapsed) : -1;
+        if (clip && ctx && index !== shown) {
+          ctx.clearRect(0, 0, clip.width, clip.height);
+          ctx.drawImage(clip.frames[index], 0, 0);
+          shown = index;
+        }
+        node.style.opacity = String(Math.max(0, Math.min(1, elapsed / 120, (ms - elapsed) / 200)));
+        if (elapsed < ms) raf = requestAnimationFrame(tick);
+      };
+      tick();
+    };
+    if (plain) run(null);
+    else void gifClip(url).then((clip) => clip && run(clip));
+    return {
+      destroy() {
+        gone = true;
+        cancelAnimationFrame(raf);
+      },
+    };
+  }
+</script>
+
+{#if gifs.length > 0 || placing}
+  <div class="layer" aria-hidden="true" bind:clientWidth={boxW} bind:clientHeight={boxH} style="{frameStyle}{placing ? 'z-index:5;' : ''}">
+    <div class="fit" style="left:{fit.x}px;top:{fit.y}px;width:{fit.w}px;height:{fit.h}px">
+      {#each gifs as gif (gif.id)}
+        {@const at = place(gif.width, gif.height, gif.cover, gif.x, gif.y)}
+        <div class="gif" use:playOnce={gif} style:left="{at.x}px" style:top="{at.y}px" style:width="{at.w}px" style:height="{at.h}px">
+          {#if gif.plain}
+            <img src={gif.url} alt="" draggable="false" style="object-fit:{at.full ? 'cover' : 'fill'}" />
+          {:else}
+            <canvas style="object-fit:{at.full ? 'cover' : 'fill'}"></canvas>
+          {/if}
+          {#if showLabels && gif.display_name && at.w >= 90}
+            <div class="by truncate" style="border-radius:{rad(999)}px;font-size:{ts(10.5)}px">{gif.display_name}</div>
+          {/if}
+        </div>
+      {/each}
+      {#if placing && ghost}
+        <div
+          class="placer"
+          role="presentation"
+          onmousemove={aimAt}
+          onclick={drop}
+          ondblclick={(e) => e.stopPropagation()}
+          onmousedown={(e) => {
+            e.stopPropagation();
+            if (e.button === 2) stage.cancelGifPlacing();
+          }}
+          oncontextmenu={(e) => e.preventDefault()}
+        >
+          <div class="ghost" style="left:{ghost.x}px;top:{ghost.y}px;width:{ghost.w}px;height:{ghost.h}px;border-radius:{rad(6)}px;outline:2px dashed {rgb(p.accent)}">
+            <img src={placing.preview} alt="" draggable="false" />
+          </div>
+          <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">Clique onde o GIF vai cair · Esc cancela</div>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .fit {
+    position: absolute;
+    overflow: hidden;
+  }
+  .gif {
+    position: absolute;
+    opacity: 0;
+    will-change: opacity;
+  }
+  .gif canvas,
+  .gif img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .by {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 12px);
+    height: 20px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    color: #ffffff;
+    background: rgb(12 14 20 / 0.82);
+    border: 1px solid rgb(255 255 255 / 0.18);
+  }
+  .placer {
+    position: absolute;
+    inset: 0;
+    pointer-events: auto;
+    cursor: crosshair;
+    background: rgb(0 0 0 / 0.18);
+  }
+  .ghost {
+    position: absolute;
+    overflow: hidden;
+    opacity: 0.82;
+    pointer-events: none;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.5);
+  }
+  .ghost img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .hint {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    height: 28px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    font-weight: 600;
+    color: #ffffff;
+    background: rgb(12 14 20 / 0.88);
+    border: 1px solid rgb(255 255 255 / 0.16);
+    pointer-events: none;
+  }
+</style>

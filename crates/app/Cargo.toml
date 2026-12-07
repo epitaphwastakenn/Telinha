@@ -1,0 +1,32 @@
+[package]
+name = "sealscreen-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "Telinha"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+crossbeam-channel = "0.5.16"
+gpui.workspace = true
+sealscreen-engine = { path = "../engine" }
+sealscreen-cloud = { path = "../cloud" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["rayon", "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
+# Counts a GIF's frames without decoding them, and packs large animations' frames in
+# memory; the versions `image` already uses.
+gif = "0.14"
+qoi = "0.4"
+lyon = "1"
+rodio = { version = "0.20", default-features = false, features = ["mp3"] }
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+
+[build-dependencies]
+embed-resource = "3.0"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }

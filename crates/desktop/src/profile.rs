@@ -1,0 +1,341 @@
+//! The profile editor's pictures (ported from `crates/app/src/ui/profile.rs`): the avatar
+//! and the banner being framed stay here, decoded; the web view asks for previews of
+//! them and for the save.
+
+use crate::{commands::State, images};
+use image::{DynamicImage, ImageFormat, RgbaImage, imageops};
+use sealscreen_cloud::{ProfileUpdate, User};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::Cursor,
+    sync::{Arc, Mutex},
+};
+use tauri::AppHandle;
+
+type Out<T> = Result<T, String>;
+
+/// Frames kept from a GIF, and the largest side kept while editing.
+const MAX_FRAMES: usize = 90;
+const MAX_EDIT_SIDE: u32 = 320;
+/// Animated avatars are stored at this size to stay under the 4 MB upload limit.
+const GIF_SIDE: u32 = 128;
+const GIF_LIMIT: usize = 3_900_000;
+
+/// The picture being framed in the profile editor.
+#[derive(Clone)]
+pub struct AvatarSource {
+    frames: Vec<(RgbaImage, image::Delay)>,
+}
+
+impl AvatarSource {
+    fn animated(&self) -> bool {
+        self.frames.len() > 1
+    }
+
+    fn still(image: RgbaImage) -> Self {
+        Self { frames: vec![(image, image::Delay::from_numer_denom_ms(0, 1))] }
+    }
+
+    /// Decodes a PNG/JPG/WebP or GIF (or animated WebP, as Klipy serves), shrinking big
+    /// animations so editing stays responsive.
+    pub fn decode(bytes: &[u8]) -> anyhow::Result<Self> {
+        // Keep every n-th frame, folding the dropped frames' time into the kept one.
+        let read = |animation: images::Animation| {
+            let step = animation.count.div_ceil(MAX_FRAMES);
+            animation.read(step, images::at_least_20ms, |frame| images::shrink(frame, MAX_EDIT_SIDE))
+        };
+        let frames = if bytes.starts_with(b"GIF8") {
+            Some(read(images::Animation::gif(bytes)?)?)
+        } else {
+            // A WebP that fails to play still shows as a picture.
+            images::Animation::webp(bytes).and_then(|animation| read(animation).ok())
+        };
+        if let Some(frames) = frames {
+            let frames = frames.into_iter().map(|(image, ms)| (image, image::Delay::from_numer_denom_ms(ms, 1)));
+            return Ok(Self { frames: frames.collect() });
+        }
+        Ok(Self::still(images::load_upright(bytes)?.into_rgba8()))
+    }
+}
+
+fn crop(source: &RgbaImage, zoom: f32, cx: f32, cy: f32, side_out: u32, filter: imageops::FilterType) -> RgbaImage {
+    let side = ((source.width().min(source.height()) as f32 / zoom).round() as u32).max(1);
+    let x = ((source.width() - side) as f32 * (cx + 1.) * 0.5).round() as u32;
+    let y = ((source.height() - side) as f32 * (cy + 1.) * 0.5).round() as u32;
+    imageops::resize(&imageops::crop_imm(source, x, y, side, side).to_image(), side_out, side_out, filter)
+}
+
+fn encode_gif(frames: &[(RgbaImage, image::Delay)]) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(&mut bytes, 10);
+        encoder.set_repeat(image::codecs::gif::Repeat::Infinite)?;
+        encoder.encode_frames(frames.iter().map(|(image, delay)| image::Frame::from_parts(image.clone(), 0, 0, *delay)))?;
+    }
+    Ok(bytes)
+}
+
+/// Banner size on the card is 320×96; stills are stored at 2×.
+const BANNER_W: u32 = 640;
+const BANNER_H: u32 = 192;
+
+/// Center-crops to the banner's 10:3 shape and scales to `width`.
+fn banner_crop(source: &RgbaImage, width: u32, filter: imageops::FilterType) -> RgbaImage {
+    let (w, h) = source.dimensions();
+    let ratio = BANNER_W as f32 / BANNER_H as f32;
+    let (cw, ch) = if w as f32 / h as f32 > ratio {
+        (((h as f32 * ratio) as u32).clamp(1, w), h)
+    } else {
+        (w, ((w as f32 / ratio) as u32).clamp(1, h))
+    };
+    let cropped = imageops::crop_imm(source, (w - cw) / 2, (h - ch) / 2, cw, ch).to_image();
+    let height = ((width as f32 / ratio) as u32).max(1);
+    imageops::resize(&cropped, width, height, filter)
+}
+
+/// Banner file to upload: PNG for stills, GIF (at card size) when animated.
+fn encode_banner(source: &AvatarSource) -> anyhow::Result<Vec<u8>> {
+    if !source.animated() {
+        let mut bytes = Vec::new();
+        DynamicImage::ImageRgba8(banner_crop(&source.frames[0].0, BANNER_W, imageops::FilterType::Lanczos3))
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)?;
+        return Ok(bytes);
+    }
+    let mut step = 1;
+    loop {
+        let frames: Vec<_> = source
+            .frames
+            .chunks(step)
+            .map(|chunk| {
+                let delay: u32 = chunk.iter().map(|(_, d)| d.numer_denom_ms().0).sum();
+                (
+                    banner_crop(&chunk[0].0, BANNER_W / 2, imageops::FilterType::Triangle),
+                    image::Delay::from_numer_denom_ms(delay, 1),
+                )
+            })
+            .collect();
+        let bytes = encode_gif(&frames)?;
+        if bytes.len() <= GIF_LIMIT {
+            return Ok(bytes);
+        }
+        anyhow::ensure!(frames.len() > 8, "o GIF do banner continua grande demais");
+        step += 1;
+    }
+}
+
+/// What the editor holds: the avatar and the banner picked, until saved or discarded.
+#[derive(Default)]
+pub struct ProfileDrafts {
+    avatar: Mutex<Option<Arc<AvatarSource>>>,
+    banner: Mutex<Option<Arc<AvatarSource>>>,
+}
+
+impl ProfileDrafts {
+    fn slot(&self, kind: &str) -> &Mutex<Option<Arc<AvatarSource>>> {
+        if kind == "banner" { &self.banner } else { &self.avatar }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ImageSource {
+    animated: bool,
+    frames: usize,
+}
+
+fn keep(drafts: &ProfileDrafts, kind: &str, source: AvatarSource) -> ImageSource {
+    let info = ImageSource { animated: source.animated(), frames: source.frames.len() };
+    *drafts.slot(kind).lock().unwrap() = Some(Arc::new(source));
+    info
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Out<T> + Send + 'static) -> Out<T> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+/// Asks for a picture or GIF in the file dialog (`choose_profile_avatar`, `choose_banner`);
+/// none when it is dismissed. The phone has no file dialog: it uses
+/// `profile_pick_image_bytes`.
+#[tauri::command]
+pub async fn profile_pick_image(
+    app: AppHandle,
+    drafts: tauri::State<'_, ProfileDrafts>,
+    kind: String,
+) -> Out<Option<ImageSource>> {
+    #[cfg(windows)]
+    {
+        use crate::dialog;
+        let parent = dialog::parent(&app);
+        let title = if kind == "banner" { "Escolher banner" } else { "Escolher foto ou GIF" };
+        let source = blocking(move || {
+            let Some(path) = dialog::open(parent, title, &[dialog::PICTURES], false)?.into_iter().next() else {
+                return Ok(None);
+            };
+            // Decoding a large GIF takes a moment: this is off the UI thread.
+            std::fs::read(&path)
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| AvatarSource::decode(&bytes))
+                .map(Some)
+                .map_err(|error| format!("Não foi possível abrir a imagem: {error}"))
+        })
+        .await?;
+        Ok(source.map(|source| keep(&drafts, &kind, source)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, drafts, kind);
+        Err(crate::commands::NOT_ON_PHONE.into())
+    }
+}
+
+/// The same as `profile_pick_image` for a picture the web view already has the bytes of
+/// (an `<input type=file>`): the raw bytes are the body, `kind` ("avatar" or "banner")
+/// the `x-kind` header.
+#[tauri::command]
+pub async fn profile_pick_image_bytes(
+    drafts: tauri::State<'_, ProfileDrafts>,
+    request: tauri::ipc::Request<'_>,
+) -> Out<ImageSource> {
+    let kind = request.headers().get("x-kind").and_then(|value| value.to_str().ok()).unwrap_or("avatar").to_string();
+    let Some(bytes) = crate::commands::body_bytes(&request) else {
+        return Err("imagem inválida".into());
+    };
+    let source = blocking(move || {
+        AvatarSource::decode(&bytes).map_err(|error| format!("Não foi possível abrir a imagem: {error}"))
+    })
+    .await?;
+    Ok(keep(&drafts, &kind, source))
+}
+
+/// Resolves a Tenor/Klipy/GIF link (`fetch_profile_gif`, `fetch_banner_gif`).
+#[tauri::command]
+pub async fn profile_fetch_gif(
+    drafts: tauri::State<'_, ProfileDrafts>,
+    kind: String,
+    link: String,
+) -> Out<ImageSource> {
+    let source = blocking(move || {
+        sealscreen_cloud::media::fetch_gif(&link)
+            .and_then(|bytes| AvatarSource::decode(&bytes))
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await?;
+    Ok(keep(&drafts, &kind, source))
+}
+
+fn gif_url(frames: &[(RgbaImage, image::Delay)]) -> Out<String> {
+    let bytes = encode_gif(frames).map_err(|e| e.to_string())?;
+    Ok(images::data_url("image/gif", &bytes))
+}
+
+fn png_url(image: &RgbaImage) -> String {
+    images::data_url("image/png", &crate::backdrop::png(image))
+}
+
+/// The framed picture, as a `data:` URL (`refresh_profile_preview`, `set_banner_source`).
+/// An animated avatar is cropped whole only when `full`; dragging shows its first frame.
+#[tauri::command]
+pub async fn profile_preview(
+    drafts: tauri::State<'_, ProfileDrafts>,
+    kind: String,
+    zoom: f32,
+    x: f32,
+    y: f32,
+    full: bool,
+) -> Out<String> {
+    let source = drafts.slot(&kind).lock().unwrap().clone().ok_or("nenhuma imagem escolhida")?;
+    blocking(move || {
+        let triangle = imageops::FilterType::Triangle;
+        if kind == "banner" {
+            if source.animated() {
+                let frames: Vec<_> = source
+                    .frames
+                    .iter()
+                    .map(|(frame, delay)| (banner_crop(frame, BANNER_W / 2, triangle), *delay))
+                    .collect();
+                gif_url(&frames)
+            } else {
+                Ok(png_url(&banner_crop(&source.frames[0].0, BANNER_W, triangle)))
+            }
+        } else if source.animated() && full {
+            let frames: Vec<_> =
+                source.frames.iter().map(|(frame, delay)| (crop(frame, zoom, x, y, GIF_SIDE, triangle), *delay)).collect();
+            gif_url(&frames)
+        } else {
+            Ok(png_url(&crop(&source.frames[0].0, zoom, x, y, 256, triangle)))
+        }
+    })
+    .await
+}
+
+/// Frees both drafts (`drop_profile_drafts`).
+#[tauri::command]
+pub fn profile_discard(drafts: tauri::State<'_, ProfileDrafts>) {
+    *drafts.avatar.lock().unwrap() = None;
+    *drafts.banner.lock().unwrap() = None;
+}
+
+#[derive(Deserialize)]
+pub struct AvatarCrop {
+    zoom: f32,
+    x: f32,
+    y: f32,
+}
+
+/// `save_profile`: the avatar (a GIF shrunk until it fits, or a 256 px PNG), the banner
+/// (`banner`: "keep", "remove" or "upload"), then the profile fields.
+#[tauri::command]
+pub async fn profile_save(
+    state: tauri::State<'_, State>,
+    drafts: tauri::State<'_, ProfileDrafts>,
+    update: ProfileUpdate,
+    avatar: Option<AvatarCrop>,
+    banner: String,
+) -> Out<User> {
+    let api = state.api();
+    let avatar =
+        avatar.and_then(|crop| drafts.avatar.lock().unwrap().clone().map(|source| (source, crop.zoom, crop.x, crop.y)));
+    let banner = match banner.as_str() {
+        "keep" => None,
+        "remove" => Some(None),
+        "upload" => Some(Some(drafts.banner.lock().unwrap().clone().ok_or("nenhum banner escolhido")?)),
+        other => return Err(format!("banner inválido: {other}")),
+    };
+    blocking(move || {
+        (|| {
+            if let Some((source, zoom, x, y)) = avatar {
+                let bytes = if source.animated() {
+                    let mut side = GIF_SIDE;
+                    loop {
+                        let frames: Vec<_> = source
+                            .frames
+                            .iter()
+                            .map(|(frame, delay)| (crop(frame, zoom, x, y, side, imageops::FilterType::Triangle), *delay))
+                            .collect();
+                        let bytes = encode_gif(&frames)?;
+                        if bytes.len() <= GIF_LIMIT {
+                            break bytes;
+                        }
+                        anyhow::ensure!(side > 64, "o GIF continua grande demais mesmo reduzido");
+                        side -= 32;
+                    }
+                } else {
+                    let mut bytes = Vec::new();
+                    DynamicImage::ImageRgba8(crop(&source.frames[0].0, zoom, x, y, 256, imageops::FilterType::Lanczos3))
+                        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)?;
+                    bytes
+                };
+                api.update_avatar(&bytes)?;
+            }
+            match banner {
+                Some(Some(source)) => {
+                    api.update_banner(&encode_banner(&source)?)?;
+                }
+                Some(None) => api.remove_banner()?,
+                None => {}
+            }
+            api.update_profile(&update)
+        })()
+        .map_err(|error| error.to_string())
+    })
+    .await
+}

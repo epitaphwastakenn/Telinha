@@ -1,0 +1,21 @@
+{
+  "name": "telinha-bare-test",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-08-21",
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "telinha-bare-test",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "migrations_dir": "../migrations"
+  }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "USAGE", "class_name": "Usage" }
+    ]
+  },
+  "migrations": [{
+    "tag": "v1",
+    "new_sqlite_classes": ["Room", "Usage"]
+  }]
+}

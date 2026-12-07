@@ -1,0 +1,382 @@
+use crate::gpu::{self, GpuScaler};
+use crate::resize::Scaler;
+use anyhow::Result;
+use crossbeam_channel::{Receiver, Sender, bounded};
+use std::time::{Duration, Instant};
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+use windows_capture::{
+    capture::{Context, GraphicsCaptureApiHandler},
+    graphics_capture_api::InternalCaptureControl,
+    monitor::Monitor,
+    settings::{
+        ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+        MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
+    },
+};
+
+pub struct VideoFrame {
+    pub data: Vec<u8>,
+    pub texture: Option<ID3D11Texture2D>,
+    pub width: u32,
+    pub height: u32,
+    pub native_width: u32,
+    pub native_height: u32,
+    pub nv12: bool,
+    pub gpu: bool,
+    pub captured_at: Instant,
+}
+
+struct CaptureFlags {
+    tx: Sender<VideoFrame>,
+    min_interval: Duration,
+    dst: Option<(u32, u32)>,
+}
+
+struct FrameSink {
+    tx: Sender<VideoFrame>,
+    min_interval: Duration,
+    next_frame: Instant,
+    dst: Option<(u32, u32)>,
+    gpu: Option<GpuScaler>,
+    gpu_failed: bool,
+    bgra_staging: Option<(u32, u32, DXGI_FORMAT, ID3D11Texture2D)>,
+    pack_buf: Vec<u8>,
+    callbacks: u32,
+    accepted: u32,
+    dropped: u32,
+    convert_us: u64,
+    last_log: Instant,
+}
+
+impl GraphicsCaptureApiHandler for FrameSink {
+    type Flags = CaptureFlags;
+    type Error = anyhow::Error;
+
+    fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            tx: ctx.flags.tx,
+            min_interval: ctx.flags.min_interval,
+            next_frame: Instant::now(),
+            dst: ctx.flags.dst,
+            gpu: None,
+            gpu_failed: false,
+            bgra_staging: None,
+            pack_buf: Vec::new(),
+            callbacks: 0,
+            accepted: 0,
+            dropped: 0,
+            convert_us: 0,
+            last_log: Instant::now(),
+        })
+    }
+
+    fn on_frame_arrived(
+        &mut self,
+        frame: &mut windows_capture::frame::Frame<'_>,
+        _control: InternalCaptureControl,
+    ) -> Result<(), Self::Error> {
+        self.callbacks += 1;
+        let now = Instant::now();
+        if now + self.min_interval / 4 < self.next_frame || self.tx.is_full() {
+            self.dropped += 1;
+            self.log_stats(now);
+            return Ok(());
+        }
+        self.next_frame = (self.next_frame + self.min_interval).max(now);
+        let t0 = Instant::now();
+        let vf = match self.dst {
+            Some(dst) if !self.gpu_failed => match self.try_gpu(frame, dst) {
+                Ok(vf) => vf,
+                Err(e) => {
+                    eprintln!("[Captura] GPU preprocess indisponível ({e:#}), usando CPU");
+                    self.gpu_failed = true;
+                    self.gpu = None;
+                    self.cpu_bgra(frame)?
+                }
+            },
+            _ => self.cpu_bgra(frame)?,
+        };
+        self.convert_us += t0.elapsed().as_micros() as u64;
+        self.accepted += 1;
+        let _ = self.tx.try_send(VideoFrame {
+            captured_at: now,
+            ..vf
+        });
+        self.log_stats(now);
+        Ok(())
+    }
+}
+
+impl FrameSink {
+    fn log_stats(&mut self, now: Instant) {
+        if !crate::debug_capture() || now.duration_since(self.last_log) < Duration::from_secs(2) {
+            return;
+        }
+        let dt = now.duration_since(self.last_log).as_secs_f64().max(0.001);
+        let avg = if self.accepted > 0 {
+            self.convert_us as f64 / self.accepted as f64 / 1000.0
+        } else {
+            0.0
+        };
+        eprintln!(
+            "[Captura] callbacks={:.0}/s accept={:.0}/s drop={:.0}/s convert={:.2}ms gpu={}",
+            self.callbacks as f64 / dt,
+            self.accepted as f64 / dt,
+            self.dropped as f64 / dt,
+            avg,
+            self.gpu.is_some()
+        );
+        self.callbacks = 0;
+        self.accepted = 0;
+        self.dropped = 0;
+        self.convert_us = 0;
+        self.last_log = now;
+    }
+
+    fn try_gpu(
+        &mut self,
+        frame: &windows_capture::frame::Frame<'_>,
+        dst: (u32, u32),
+    ) -> Result<VideoFrame> {
+        let src = frame.as_raw_texture();
+        let format = frame.desc().Format;
+        let (w, h) = (frame.width(), frame.height());
+        let reuse = self
+            .gpu
+            .as_ref()
+            .is_some_and(|g| g.matches(w, h, format, dst));
+        if !reuse {
+            self.gpu = Some(GpuScaler::new(
+                frame.device(),
+                frame.device_context(),
+                w,
+                h,
+                format,
+                dst.0,
+                dst.1,
+            )?);
+        }
+        let gpu = self.gpu.as_mut().unwrap();
+        let tex = gpu.blit(src)?;
+        Ok(VideoFrame {
+            data: Vec::new(),
+            texture: Some(tex),
+            width: gpu.dst_w,
+            height: gpu.dst_h,
+            native_width: w,
+            native_height: h,
+            nv12: true,
+            gpu: true,
+            captured_at: Instant::now(),
+        })
+    }
+
+    fn cpu_bgra(&mut self, frame: &windows_capture::frame::Frame<'_>) -> Result<VideoFrame> {
+        let (w, h) = (frame.width(), frame.height());
+        gpu::copy_bgra(
+            frame.device(),
+            frame.device_context(),
+            frame.as_raw_texture(),
+            w,
+            h,
+            frame.desc().Format,
+            &mut self.bgra_staging,
+            &mut self.pack_buf,
+        )?;
+        Ok(VideoFrame {
+            data: std::mem::take(&mut self.pack_buf),
+            texture: None,
+            width: w,
+            height: h,
+            native_width: w,
+            native_height: h,
+            nv12: false,
+            gpu: false,
+            captured_at: Instant::now(),
+        })
+    }
+}
+
+impl VideoFrame {
+    pub fn d3d_device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
+        unsafe { self.texture.as_ref()?.GetDevice().ok() }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MonitorInfo {
+    pub handle: isize,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub primary: bool,
+}
+
+fn monitor_rect(handle: *mut std::ffi::c_void) -> Result<(i32, i32, u32, u32, bool)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: RECT::default(),
+        rcWork: RECT::default(),
+        dwFlags: 0,
+    };
+    if !unsafe { GetMonitorInfoW(HMONITOR(handle), &mut info).as_bool() } {
+        anyhow::bail!("falha ao ler o retângulo do monitor");
+    }
+    let r = info.rcMonitor;
+    Ok((
+        r.left,
+        r.top,
+        (r.right - r.left) as u32,
+        (r.bottom - r.top) as u32,
+        info.dwFlags & 1 != 0,
+    ))
+}
+
+pub fn monitor_bounds(handle: isize) -> Result<(i32, i32, u32, u32)> {
+    let (x, y, width, height, _) = monitor_rect(handle as *mut std::ffi::c_void)?;
+    Ok((x, y, width, height))
+}
+
+pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
+    let mut monitors = Vec::new();
+    let mut unnamed = 0;
+    for m in Monitor::enumerate()? {
+        let handle = m.as_raw_hmonitor();
+        let (x, y, width, height, primary) = monitor_rect(handle)?;
+        let name = m
+            .name()
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                unnamed += 1;
+                format!("Tela {unnamed}")
+            });
+        monitors.push(MonitorInfo {
+            handle: handle as isize,
+            name,
+            width,
+            height,
+            x,
+            y,
+            primary,
+        });
+    }
+    monitors.sort_by_key(|m| (m.x, m.y));
+    Ok(monitors)
+}
+
+pub struct CaptureSession {
+    control: windows_capture::capture::CaptureControl<FrameSink, anyhow::Error>,
+}
+
+impl CaptureSession {
+    pub fn stop(self) -> Result<()> {
+        self.control.stop()?;
+        Ok(())
+    }
+}
+
+fn min_interval(fps: u32) -> MinimumUpdateIntervalSettings {
+    if windows_capture::graphics_capture_api::GraphicsCaptureApi::is_minimum_update_interval_supported()
+        .unwrap_or(false)
+    {
+        MinimumUpdateIntervalSettings::Custom(Duration::from_secs_f64(1.0 / f64::from(fps)))
+    } else {
+        MinimumUpdateIntervalSettings::Default
+    }
+}
+
+// Windows 10 lacks IsBorderRequired (Windows 11+) and older builds lack IsCursorCaptureEnabled;
+// asking for either there makes the whole capture fail, so fall back to the system default.
+fn border() -> DrawBorderSettings {
+    if windows_capture::graphics_capture_api::GraphicsCaptureApi::is_border_settings_supported()
+        .unwrap_or(false)
+    {
+        DrawBorderSettings::WithoutBorder
+    } else {
+        DrawBorderSettings::Default
+    }
+}
+
+fn cursor_or_default(cursor: CursorCaptureSettings) -> CursorCaptureSettings {
+    if windows_capture::graphics_capture_api::GraphicsCaptureApi::is_cursor_settings_supported()
+        .unwrap_or(false)
+    {
+        cursor
+    } else {
+        CursorCaptureSettings::Default
+    }
+}
+
+fn begin_capture<
+    T: TryInto<windows_capture::settings::GraphicsCaptureItemType> + Send + 'static,
+>(
+    item: T,
+    cursor: CursorCaptureSettings,
+    format: ColorFormat,
+    flags: CaptureFlags,
+) -> Result<CaptureSession> {
+    let fps_cap = min_interval((1.0 / flags.min_interval.as_secs_f64()).round().max(1.0) as u32);
+    let settings = Settings::new(
+        item,
+        cursor_or_default(cursor),
+        border(),
+        SecondaryWindowSettings::Default,
+        fps_cap,
+        DirtyRegionSettings::Default,
+        format,
+        flags,
+    );
+    Ok(CaptureSession {
+        control: FrameSink::start_free_threaded(settings)?,
+    })
+}
+
+pub fn start(
+    handle: isize,
+    fps: u32,
+    tx: Sender<VideoFrame>,
+    dst: Option<(u32, u32)>,
+) -> Result<CaptureSession> {
+    if handle == 0 {
+        anyhow::bail!("nenhum monitor selecionado");
+    }
+    let monitor = Monitor::from_raw_hmonitor(handle as *mut std::ffi::c_void);
+    begin_capture(
+        monitor,
+        CursorCaptureSettings::WithCursor,
+        ColorFormat::Bgra8,
+        CaptureFlags {
+            tx,
+            min_interval: Duration::from_secs_f64(1.0 / f64::from(fps)),
+            dst,
+        },
+    )
+}
+
+/// Starts capture and returns the receiver of scaled frames at the target resolution.
+pub fn start_pipeline(
+    handle: isize,
+    cfg_fps: u32,
+    dst: (u32, u32),
+) -> Result<(CaptureSession, Receiver<VideoFrame>)> {
+    let (tx_raw, rx_raw) = bounded(1);
+    let session = start(handle, cfg_fps, tx_raw, Some(dst))?;
+    let (tx_out, rx_out) = bounded(1);
+    std::thread::spawn(move || {
+        let mut scaler = Scaler::new(dst);
+        while let Ok(frame) = rx_raw.recv() {
+            if let Ok(scaled) = scaler.scale(frame) {
+                if tx_out.send(scaled).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    Ok((session, rx_out))
+}

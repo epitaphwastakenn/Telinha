@@ -1,0 +1,179 @@
+import { invoke } from './api';
+import { mentionName } from './alerts.svelte';
+import { findLinks, fold, mentionsUser, renderMentions } from './chatText';
+import { plainPreview } from './markup';
+import { app } from './state.svelte';
+import { toast } from './toasts.svelte';
+import type { ChatMessage, MessagePage } from './types';
+
+export type SearchFilter = 'image' | 'link' | 'mention' | null;
+
+export interface SearchHit {
+  message: ChatMessage;
+  pieces: { text: string; lit: boolean }[];
+}
+
+const shownMax = 120;
+const lead = 40;
+const snippetMax = 170;
+const cacheFor = 300_000;
+
+function plainText(message: ChatMessage): string {
+  const text = renderMentions(message.content, mentionName)[0];
+  return plainPreview(text, findLinks(text)).replace(/\s+/g, ' ').trim();
+}
+
+function parseQuery(query: string) {
+  const terms: string[] = [];
+  let author: string | null = null;
+  for (const word of query.trim().split(/\s+/)) {
+    if (!word) continue;
+    if (word.toLowerCase().startsWith('de:') && word.length > 3) author = fold(word.slice(3));
+    else terms.push(fold(word));
+  }
+  return { terms, author };
+}
+
+function matchedBy(message: ChatMessage, author: string): boolean {
+  const name = fold(message.author?.display_name ?? mentionName(message.author_id) ?? '');
+  return name.includes(author) || fold(message.author?.username ?? '').includes(author);
+}
+
+function piecesOf(text: string, terms: string[]): { text: string; lit: boolean }[] {
+  const chars = [...text];
+  let folded = '';
+  const place: number[] = [];
+  chars.forEach((char, i) => {
+    const unit = fold(char);
+    folded += unit;
+    for (let k = 0; k < unit.length; k++) place.push(i);
+  });
+  const lit = new Array<boolean>(chars.length).fill(false);
+  let first = -1;
+  for (const term of terms) {
+    for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length)) {
+      const start = place[at];
+      const end = place[at + term.length - 1];
+      for (let i = start; i <= end; i++) lit[i] = true;
+      if (first < 0 || start < first) first = start;
+    }
+  }
+  const from = Math.max(first - lead, 0);
+  const to = Math.min(from + snippetMax, chars.length);
+  const pieces: { text: string; lit: boolean }[] = [];
+  for (let i = from; i < to; i++) {
+    const last = pieces[pieces.length - 1];
+    if (last && last.lit === lit[i]) last.text += chars[i];
+    else pieces.push({ text: chars[i], lit: lit[i] });
+  }
+  if (from > 0) pieces.unshift({ text: '…', lit: false });
+  if (to < chars.length) pieces.push({ text: '…', lit: false });
+  return pieces;
+}
+
+class ChatSearch {
+  open = $state(false);
+  room = $state<string | null>(null);
+  query = $state('');
+  filter = $state<SearchFilter>(null);
+  chosen = $state(0);
+  loading = $state(false);
+  archive = $state.raw<ChatMessage[]>([]);
+  focusCount = $state(0);
+  private caches = new Map<string, { messages: ChatMessage[]; at: number }>();
+  private run = 0;
+
+  active = $derived(this.query.trim().length > 0 || this.filter != null);
+
+  hits = $derived.by((): { list: SearchHit[]; total: number } => {
+    const room = this.room;
+    if (!this.open || !room || !this.active) return { list: [], total: 0 };
+    const { terms, author } = parseQuery(this.query);
+    const me = app.me() ?? '';
+    const live = app.chat.rooms[room]?.messages ?? [];
+    const byId = new Map<string, ChatMessage>();
+    for (const message of this.archive) byId.set(message.id, message);
+    for (const message of live) byId.set(message.id, message);
+    const sorted = [...byId.values()].sort((a, b) => b.created_at - a.created_at);
+    const list: SearchHit[] = [];
+    let total = 0;
+    for (const message of sorted) {
+      if (this.filter === 'image' && !message.image && !message.gif) continue;
+      if (this.filter === 'link' && findLinks(message.content).length === 0) continue;
+      if (this.filter === 'mention' && !mentionsUser(message.content, me) && message.reply?.author_id !== me) continue;
+      if (author && !matchedBy(message, author)) continue;
+      const text = plainText(message);
+      const haystack = fold(text);
+      if (!terms.every((term) => haystack.includes(term))) continue;
+      total += 1;
+      if (list.length < shownMax) list.push({ message, pieces: piecesOf(text, terms) });
+    }
+    return { list, total };
+  });
+
+  show(room: string) {
+    if (this.room !== room) {
+      this.query = '';
+      this.filter = null;
+      this.archive = this.caches.get(room)?.messages ?? [];
+    }
+    this.room = room;
+    this.open = true;
+    this.chosen = 0;
+    this.focusCount += 1;
+  }
+
+  close() {
+    this.open = false;
+    this.run += 1;
+    this.loading = false;
+  }
+
+  changed() {
+    this.chosen = 0;
+    if (this.active && this.room) void this.load(this.room);
+  }
+
+  private async load(room: string) {
+    const cached = this.caches.get(room);
+    if (cached && Date.now() - cached.at < cacheFor) {
+      this.archive = cached.messages;
+      return;
+    }
+    if (this.loading) return;
+    const run = ++this.run;
+    this.loading = true;
+    const found: ChatMessage[] = [];
+    let before: [number, string] | null = null;
+    try {
+      while (true) {
+        const page: MessagePage = await invoke<MessagePage>('api_messages', { room, before });
+        if (run !== this.run) return;
+        found.unshift(...page.messages);
+        this.archive = [...found];
+        const first = page.messages[0];
+        if (!page.has_more || !first) break;
+        before = [first.created_at, first.id];
+      }
+      this.caches.set(room, { messages: found, at: Date.now() });
+    } catch (e) {
+      if (run === this.run) toast('error', `Não foi possível buscar: ${e}`);
+    } finally {
+      if (run === this.run) this.loading = false;
+    }
+  }
+
+  move(by: number) {
+    const count = this.hits.list.length;
+    if (count > 0) this.chosen = (this.chosen + by + count) % count;
+  }
+
+  pick(index: number) {
+    const hit = this.hits.list[index];
+    if (!hit) return;
+    this.chosen = index;
+    app.jumpToMessage(hit.message.id);
+  }
+}
+
+export const chatSearch = new ChatSearch();

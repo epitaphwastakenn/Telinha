@@ -1,0 +1,111 @@
+<!-- The picture-in-picture window's page: what `main.ts` mounts when the address has `?pip=<user>`
+     (see `stage.togglePip`, which opens a second window on it). It has no state of its own:
+     the main window sends it `pip-state` (settings for the look, the name, mute, whether the
+     stream is still watched); its video comes from Rust on a channel of its own (`pip_frames`:
+     the same frames the main window gets, decoded here the same way); its buttons are sent
+     back as `pip-action`. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { emitTo, listen } from '@tauri-apps/api/event';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { invoke } from '../../api';
+  import { app } from '../../state.svelte';
+  import type { PipState, StageGif, StageLaser, StagePing, StageReaction, StageStroke } from '../../stage.svelte';
+  import type { Settings } from '../../theme';
+  import { h264Decoder, jpegFrames, videoChannel, type Decoder } from '../../videoDecode';
+  import Tooltip from '../Tooltip.svelte';
+  import PipView from './PipView.svelte';
+
+  const params = new URLSearchParams(location.search);
+  const user = params.get('pip') ?? '';
+  const room = params.get('room') ?? '';
+  let name = $state('');
+  let muted = $state(false);
+  let pings = $state<StagePing[]>([]);
+  let lasers = $state<StageLaser[]>([]);
+  let drawings = $state<StageStroke[]>([]);
+  let reactions = $state<StageReaction[]>([]);
+  let gifs = $state<StageGif[]>([]);
+  let frame = $state.raw<ImageBitmap | null>(null);
+
+  const action = (kind: 'mute' | 'back' | 'close') => void emitTo('main', 'pip-action', { kind });
+
+  onMount(() => {
+    const resize = () => {
+      app.viewport_w = innerWidth;
+      app.viewport_h = innerHeight;
+    };
+    resize();
+    addEventListener('resize', resize);
+
+    let decoder: Decoder | null = null;
+    let gone = false;
+    const sink = {
+      frame: (bitmap: ImageBitmap) => {
+        if (gone) return bitmap.close();
+        const old = frame;
+        frame = bitmap;
+        old?.close();
+      },
+      // The window may be the first to decode (the main one minimized): Rust tells the
+      // room once whoever it is.
+      first: () => {
+        if (room) void invoke('watch_ready', { room, user }).catch(() => {});
+      },
+    };
+    // Rust sends its own copy of the stream's frames here once it knows the channel, and
+    // says what they are.
+    const channel = videoChannel({
+      push: (data) => decoder?.push(data),
+      reset: () => decoder?.reset(),
+      close: () => decoder?.close(),
+    });
+    void invoke<'h264' | 'jpeg'>('pip_frames', { user, onFrame: channel })
+      .then((kind) => {
+        decoder = kind === 'jpeg' ? jpegFrames(sink) : h264Decoder(user, sink);
+      })
+      .catch((e) => {
+        console.error('pip_frames', e);
+        void getCurrentWindow().close();
+      });
+
+    const unlisten = listen<PipState>('pip-state', ({ payload }) => {
+      app.settings = payload.settings as Settings;
+      app.applySettings();
+      name = payload.name;
+      muted = payload.muted;
+      pings = payload.pings ?? [];
+      lasers = payload.lasers ?? [];
+      drawings = payload.drawings ?? [];
+      reactions = payload.reactions ?? [];
+      gifs = payload.gifs ?? [];
+      // The stream ended or you stopped watching it.
+      if (!payload.watching) void getCurrentWindow().close();
+    });
+    // Asks the main window what to show, now that it is listening.
+    void unlisten.then(() => emitTo('main', 'pip-ready', { label: getCurrentWindow().label }));
+    return () => {
+      gone = true;
+      removeEventListener('resize', resize);
+      void unlisten.then((fn) => fn());
+      decoder?.close();
+      frame?.close();
+    };
+  });
+</script>
+
+<PipView
+  {user}
+  {frame}
+  {name}
+  {muted}
+  {pings}
+  {lasers}
+  {drawings}
+  {reactions}
+  {gifs}
+  onmute={() => action('mute')}
+  onback={() => action('back')}
+  onclose={() => void getCurrentWindow().close()}
+/>
+<Tooltip />

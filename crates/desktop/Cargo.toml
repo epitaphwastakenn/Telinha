@@ -1,0 +1,43 @@
+[package]
+name = "telinha-desktop"
+version.workspace = true
+edition.workspace = true
+
+# The app proper is the library, so Android can load it (`telinha_lib`); the exe is a
+# stub that calls it.
+[lib]
+name = "telinha_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "Telinha"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sealscreen-cloud = { path = "../cloud" }
+sealscreen-engine = { path = "../engine" }
+crossbeam-channel = "0.5"
+image = { version = "0.25", default-features = false, features = ["rayon", "gif", "ico", "jpeg", "png", "webp", "bmp"] }
+gif = "0.14"
+png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_DirectWrite", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+
+[features]
+# Serves the built Svelte app from the exe (without it, Tauri loads the dev server).
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

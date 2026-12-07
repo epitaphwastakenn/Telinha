@@ -1,0 +1,187 @@
+<!-- The window (`SealScreenApp::render`): the backdrop behind the glass, the title bar,
+     the signed-in layout (or the sign-in screen), and what floats over them. -->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { app, hooks } from './lib/state.svelte';
+  import { appFont } from './lib/fonts';
+  import { ambilight } from './lib/ambilight.svelte';
+  import { contentSolid, motionSpeed, rgb, rgba, ts, FONT } from './lib/theme';
+  import AppLight from './lib/ui/AppLight.svelte';
+  import Backdrop from './lib/ui/Backdrop.svelte';
+  import WeatherCanvas from './lib/ui/WeatherCanvas.svelte';
+  import Room from './lib/ui/Room.svelte';
+  import MobileRoom from './lib/ui/MobileRoom.svelte';
+  import Splash from './lib/ui/Splash.svelte';
+  import Titlebar from './lib/ui/Titlebar.svelte';
+  import Tooltip from './lib/ui/Tooltip.svelte';
+  import Auth from './lib/ui/Auth.svelte';
+  import RecoveryModal from './lib/ui/RecoveryModal.svelte';
+  import UpdatePrompt from './lib/ui/UpdatePrompt.svelte';
+  import Toasts from './lib/ui/Toasts.svelte';
+  import WhatsNew from './lib/ui/WhatsNew.svelte';
+  import FriendMenu from './lib/ui/FriendMenu.svelte';
+  import CreateGroup from './lib/ui/CreateGroup.svelte';
+  import InviteDialog from './lib/ui/InviteDialog.svelte';
+  import MemberMenu from './lib/ui/MemberMenu.svelte';
+  import GroupSettings from './lib/ui/GroupSettings.svelte';
+  import ChannelEditor from './lib/ui/ChannelEditor.svelte';
+  import { auth } from './lib/auth.svelte';
+  import { markRead, messageAlert, startAlerts, streamAlert, windowActivated } from './lib/alerts.svelte';
+  import { announceFriends } from './lib/friends.svelte';
+  import { onLoggedOut } from './lib/auth.svelte';
+  import { watchWindowsTheme } from './lib/reveal';
+  import { groupAdmin, setToastHandler } from './lib/groupAdmin.svelte';
+  import { toast } from './lib/toasts.svelte';
+  import { installStage, stage } from './lib/stage.svelte';
+  import { installKeys, setSettingsToggle } from './lib/keys';
+  import { installBack } from './lib/back';
+  import { settingsUi } from './lib/settings.svelte';
+  import Settings from './lib/ui/Settings.svelte';
+  import ColorPicker from './lib/ui/ColorPicker.svelte';
+  import DropdownMenu from './lib/ui/DropdownMenu.svelte';
+  import { extras } from './lib/chatExtras.svelte';
+  import { profile, hooks as profileHooks } from './lib/profile.svelte';
+  import VolumeMenu from './lib/ui/VolumeMenu.svelte';
+  import VideoFilterMenu from './lib/ui/stage/VideoFilterMenu.svelte';
+  import StreamMoreMenu from './lib/ui/stage/StreamMoreMenu.svelte';
+  import MessageMenu from './lib/ui/MessageMenu.svelte';
+  import ChatPicker from './lib/ui/ChatPicker.svelte';
+  import ImageViewer from './lib/ui/ImageViewer.svelte';
+  import ProfileCard from './lib/ui/ProfileCard.svelte';
+  import FullProfile from './lib/ui/FullProfile.svelte';
+  import QuickSwitcher from './lib/ui/QuickSwitcher.svelte';
+  import RoomMenu from './lib/ui/RoomMenu.svelte';
+  import Inbox from './lib/ui/Inbox.svelte';
+
+  setToastHandler(toast);
+  Object.assign(hooks, { messageAlert, markRead, streamAlert, windowActivated, announceFriends, onLoggedOut });
+  hooks.sendPictures = (room, text) => extras.sendPictures(room, text);
+  profileHooks.toast = toast;
+  hooks.toast = toast;
+  setSettingsToggle(() => settingsUi.toggle());
+  profileHooks.openGifPicker = (target) =>
+    extras.openProfileGifPicker({ target: target === 'Avatar' ? 'avatar' : 'banner', pick: (url: string) => profile.useGif(url, target) } as never);
+  profileHooks.openEmojiPicker = (field, at, insert) =>
+    extras.openChatPicker({ kind: 'into', id: field } as never, at.x, at.y, { id: field, insert, restore: () => {} });
+  profileHooks.recoveryCode = (code) => (auth.recoveryCode = code);
+  profileHooks.overlayOpen = () => !!app.chat.picker || app.chat.menu_anim > 0.01;
+
+  const p = $derived(app.palette);
+  const authed = $derived(app.configured && app.user != null);
+  const font = $derived(appFont(app.settings.app_font));
+  const speed = $derived(motionSpeed(app.settings));
+
+  /** How dark the title bar gets under the dialogs that darken the window below it. */
+  const scrim = $derived.by(() => {
+    const settings = app.profile_open || app.share_open ? 0 : 0.6 * app.settings_anim * (1 - app.settings_peek_anim);
+    const group = app.group_settings_open && app.selected ? 0.6 * app.group_settings_anim : 0;
+    const profileDim = app.profile_anim > 0.01 ? 0.6 * app.profile_anim : 0;
+    const share = app.share_modal_anim > 0.01 ? 0.5 * app.share_modal_anim : 0;
+    const invite = app.selected ? 0.5 * app.invite_anim : 0;
+    const full = profile.full ? 0.6 * profile.full.anim : 0;
+    const editor = groupAdmin.channel_editor ? 0.45 * groupAdmin.channel_editor.anim : 0;
+    const light = [settings, group, editor, profileDim, share, full, invite].reduce((l, d) => l * (1 - Math.min(Math.max(d, 0), 1)), 1);
+    return authed ? 1 - light : 0;
+  });
+
+  onMount(() => {
+    const resize = () => {
+      app.viewport_w = innerWidth;
+      app.viewport_h = innerHeight;
+    };
+    resize();
+    addEventListener('resize', resize);
+    void app.start();
+    const stopStage = installStage();
+    const stopAmbilight = ambilight.start();
+    const stopKeys = installKeys();
+    const stopBack = installBack();
+    const stopAlerts = startAlerts();
+    const stopTheme = watchWindowsTheme();
+    return () => {
+      removeEventListener('resize', resize);
+      stopAlerts();
+      stopAmbilight();
+      stopStage();
+      stopKeys();
+      stopBack();
+      stopTheme();
+    };
+  });
+</script>
+
+<div
+  class="root"
+  class:mobile={app.mobile}
+  style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))}"
+>
+  <Backdrop />
+  {#if authed}<WeatherCanvas />{/if}
+  {#if authed}<AppLight />{/if}
+  {#if !app.fullscreen && !app.mobile}
+    <Titlebar subtitle={authed ? app.locationTitle() : null} live={app.sharing} {scrim} cinema={authed && stage.cinemaActive()} />
+  {/if}
+  <div class="view" class:center={!authed}>
+    {#if app.booting}
+      <div></div>
+    {:else if app.user}
+      {#if app.mobile}<MobileRoom />{:else}<Room />{/if}
+    {:else}
+      <Auth />
+    {/if}
+  </div>
+  {#if authed}
+    <InviteDialog />
+    <MemberMenu />
+    <FriendMenu />
+    <CreateGroup />
+    <GroupSettings />
+    <ChannelEditor />
+    <ProfileCard />
+    <FullProfile />
+    <VolumeMenu />
+    <VideoFilterMenu />
+    <StreamMoreMenu />
+    <MessageMenu />
+    <RoomMenu />
+    <Inbox />
+    <QuickSwitcher />
+    <ChatPicker />
+    <ImageViewer />
+    <Settings />
+    <WhatsNew />
+    <Toasts />
+  {/if}
+  <ColorPicker />
+  <DropdownMenu />
+  {#if auth.recoveryCode}<RecoveryModal />{/if}
+  {#if app.update_offer && !app.booting}<UpdatePrompt />{/if}
+  {#if app.splash_anim > 0.01}<Splash />{/if}
+  <Tooltip />
+</div>
+
+<style>
+  .root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  /* The phone's status and navigation bars draw over the page edge to edge. */
+  .root.mobile {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .view {
+    position: relative;
+    flex: 1 1 0%;
+    min-height: 0;
+    display: flex;
+  }
+  .view.center {
+    align-items: center;
+    justify-content: center;
+  }
+</style>
