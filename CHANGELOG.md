@@ -11,6 +11,14 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.1 · 07/12/2026
+> GIF na tela sem fundo, com a duração e a velocidade que você escolher.
+### Novidades
+- **GIF sem fundo** — Ligue Tirar fundo sólido ao escolher o GIF: se o fundo for de uma cor só (preto, branco, verde...), ele aparece recortado na tela.
+- **Duração e velocidade do GIF** — Escolha por quanto tempo o GIF fica na tela, de 0,5 a 5 segundos, e a velocidade em que ele toca, de 0,25× a 3×.
+### Melhorias
+- **Prévia ao posicionar** — O GIF que você arrasta para escolher o lugar já toca como vai aparecer: recortado, na velocidade e na duração escolhidas.
+
 ## 1.0.0 · 06/12/2026
 > O Telinha agora é aberto: crie a sua própria comunidade na sua conta da Cloudflare ou entre em outras por link de convite.
 ### Novidades
