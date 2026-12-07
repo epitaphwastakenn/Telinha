@@ -64,7 +64,10 @@ if (-not $NoAndroid) {
 $token = $env:GITHUB_TOKEN
 if (-not $token -and (Get-Command gh -ErrorAction SilentlyContinue)) { $token = (gh auth token) }
 if (-not $token) {
-    $filled = "protocol=https`nhost=github.com`n`n" | git credential fill
+    $request = [IO.Path]::GetTempFileName()
+    [IO.File]::WriteAllText($request, "protocol=https`nhost=github.com`n`n")
+    $filled = cmd /c "git credential fill < `"$request`""
+    Remove-Item $request
     $token = ($filled | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
 }
 if (-not $token) { throw "Sem acesso ao GitHub. Defina GITHUB_TOKEN com um token que possa escrever no repositório." }
