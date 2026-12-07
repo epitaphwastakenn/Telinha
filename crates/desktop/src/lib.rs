@@ -38,6 +38,8 @@ pub fn run() {
     if !webview_present() {
         return;
     }
+    #[cfg(desktop)]
+    sealscreen_cloud::adopt_built_in();
     // A panic's message and place go to a file, shown at the next start (`crash_report`).
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

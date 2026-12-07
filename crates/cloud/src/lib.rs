@@ -182,6 +182,12 @@ fn inherits_session() -> bool {
     server::current().is_some_and(|url| server::is_built_in(&url))
 }
 
+pub fn adopt_built_in() {
+    if inherits_session() {
+        let _ = secret::load();
+    }
+}
+
 /// The agent every call to the API goes through. ureq's free functions (`ureq::get`…)
 /// build a new agent per request, and with it an empty connection pool, so each call
 /// paid a fresh TCP + TLS handshake. An agent shares its pool between clones; a few
