@@ -9,7 +9,7 @@
 import { Channel } from '@tauri-apps/api/core';
 import { h264Decoder, jpegFrames, videoChannel, type Decoder, type VideoMessage } from './videoDecode';
 import { chatGifOf, extras } from './chatExtras.svelte';
-import { clipMaxMs, gifClip } from './gifClip';
+import { clipSpan, gifClip, gifSeconds, gifSpeed, type GifStyle } from './gifClip';
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { availableMonitors, getCurrentWindow, primaryMonitor } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -239,6 +239,9 @@ export interface StageGif {
   width: number;
   height: number;
   cover: number;
+  cutout: boolean;
+  seconds: number;
+  speed: number;
   x: number;
   y: number;
   at: number;
@@ -677,6 +680,29 @@ class Stage {
     if (save) app.saveSettings();
   }
 
+  gifStyle(): GifStyle {
+    const within = (value: unknown, range: { min: number; max: number; fallback: number }) => {
+      const n = Number(value ?? range.fallback);
+      return Number.isFinite(n) ? Math.min(range.max, Math.max(range.min, n)) : range.fallback;
+    };
+    return { cover: this.gifCover(), cutout: app.settings.gif_cutout === true, seconds: within(app.settings.gif_seconds, gifSeconds), speed: within(app.settings.gif_speed, gifSpeed) };
+  }
+
+  setGifSeconds(seconds: number, save: boolean) {
+    app.settings.gif_seconds = Math.min(gifSeconds.max, Math.max(gifSeconds.min, Math.round(seconds * 10) / 10));
+    if (save) app.saveSettings();
+  }
+
+  setGifSpeed(speed: number, save: boolean) {
+    app.settings.gif_speed = Math.min(gifSpeed.max, Math.max(gifSpeed.min, Math.round(speed * 4) / 4));
+    if (save) app.saveSettings();
+  }
+
+  toggleGifCutout() {
+    app.settings.gif_cutout = app.settings.gif_cutout !== true;
+    app.saveSettings();
+  }
+
   openGifPicker(target: string) {
     if (this.isDrawLocked(target)) {
       toast('info', 'Quem está transmitindo não liberou GIFs para você nesta tela.');
@@ -732,13 +758,13 @@ class Stage {
     if (!me || !room || this.gifCoolingDown()) return;
     this.lastGifSent = performance.now();
     const gif = chatGifOf(picked);
-    const cover = this.gifCover();
+    const style = this.gifStyle();
     const at = { x: Math.round(Math.min(1, Math.max(0, x)) * 10000) / 10000, y: Math.round(Math.min(1, Math.max(0, y)) * 10000) / 10000 };
-    this.spawnGif(target, me, gif, cover, at, room);
-    void invoke('room_signal', { room, payload: JSON.stringify({ type: 'stage.gif', target, gif, cover, x: at.x, y: at.y }) }).catch(() => {});
+    this.spawnGif(target, me, gif, style, at, room);
+    void invoke('room_signal', { room, payload: JSON.stringify({ type: 'stage.gif', target, gif, ...style, x: at.x, y: at.y }) }).catch(() => {});
   }
 
-  private spawnGif(target: string, userId: string, gif: ChatGif, cover: number, at: { x: number; y: number }, roomId: string) {
+  private spawnGif(target: string, userId: string, gif: ChatGif, style: GifStyle, at: { x: number; y: number }, roomId: string) {
     const info = this.resolveStageUser(roomId, userId);
     if (app.sharing && target === app.me() && app.sharing_group === roomId && app.settings.show_screen_annotations) {
       void invoke('screen_gif_show', {
@@ -747,7 +773,7 @@ class Stage {
         name: info.display_name,
         avatarVersion: info.avatar_version,
         url: gif.url,
-        cover,
+        ...style,
         x: at.x,
         y: at.y,
         color: info.color,
@@ -755,13 +781,14 @@ class Stage {
       }).catch(() => {});
     }
     if (!app.settings.show_stage_annotations) return;
-    void gifClip(gif.url).then((clip) => {
-      const [width, height, ms] = clip ? [clip.width, clip.height, clip.ms] : [gif.width, gif.height, clipMaxMs];
+    void gifClip(gif.url, style).then((clip) => {
+      const [width, height] = clip ? [clip.width, clip.height] : [gif.width, gif.height];
+      const ms = clipSpan(clip, style);
       if (width <= 0 || height <= 0) return;
       const now = Date.now();
       const kept = (this.stageGifs[target] ?? []).filter((g) => g.user_id !== userId && now - g.at < g.ms).slice(-3);
       const id = this.nextGifId++;
-      this.stageGifs[target] = [...kept, { id, user_id: userId, display_name: info.display_name, url: gif.url, width, height, cover, x: at.x, y: at.y, at: now, ms, plain: !clip }];
+      this.stageGifs[target] = [...kept, { id, user_id: userId, display_name: info.display_name, url: gif.url, width, height, ...style, x: at.x, y: at.y, at: now, ms, plain: !clip }];
       this.scheduleGifSweep();
       animating();
     });
@@ -2953,9 +2980,9 @@ class Stage {
         const gif = event.gif;
         if (!sender || !target || !gif?.url || sender === me) return;
         if (this.draw_locked[target] && sender !== target && !this.drawAllowed[target]?.includes(sender)) return;
-        const cover = typeof event.cover === 'number' ? Math.min(1, Math.max(0.1, event.cover)) : 0.4;
-        const at = (value: number | null | undefined) => (typeof value === 'number' ? Math.min(1, Math.max(0, value)) : 0.5);
-        this.spawnGif(target, sender, gif, cover, { x: at(event.x), y: at(event.y) }, roomId);
+        const within = (value: number | null | undefined, low: number, high: number, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback);
+        const style = { cover: within(event.cover, 0.1, 1, 0.4), cutout: event.cutout === true, seconds: within(event.seconds, gifSeconds.min, gifSeconds.max, gifSeconds.fallback), speed: within(event.speed, gifSpeed.min, gifSpeed.max, gifSpeed.fallback) };
+        this.spawnGif(target, sender, gif, style, { x: within(event.x, 0, 1, 0.5), y: within(event.y, 0, 1, 0.5) }, roomId);
         break;
       }
       case 'stream.stopped': {

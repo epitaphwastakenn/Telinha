@@ -473,6 +473,9 @@ pub fn screen_gif_show(
     y: Option<f32>,
     color: Option<u32>,
     show_label: Option<bool>,
+    cutout: Option<bool>,
+    seconds: Option<f32>,
+    speed: Option<f32>,
 ) {
     let uid = user.unwrap_or_default();
     let av = avatar_version.unwrap_or(0);
@@ -489,6 +492,9 @@ pub fn screen_gif_show(
         y: y.unwrap_or(0.5),
         color: color.unwrap_or(0xffffff),
         show_label: show_label.unwrap_or(true),
+        cutout: cutout.unwrap_or(false),
+        seconds: seconds.unwrap_or(5.0),
+        speed: speed.unwrap_or(1.0),
     });
 }
 

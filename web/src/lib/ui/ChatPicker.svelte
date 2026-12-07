@@ -13,9 +13,10 @@
   const p = $derived(app.palette);
   const picker = $derived(extras.picker);
   const gif = $derived(picker?.kind === 'gif');
+  const forScreen = $derived(gif && extras.gif_for?.target === 'screen');
   // On a phone: the screen's width, and as tall as fits above the composer.
   const width = $derived(app.mobile ? app.viewport_w - 16 : gif ? 460 : 440);
-  const height = $derived(app.mobile ? Math.min(gif ? 500 : 460, app.viewport_h * 0.62) : gif ? 500 : 460);
+  const height = $derived(app.mobile ? Math.min(gif ? 500 : 460, app.viewport_h * 0.62) : gif ? (forScreen ? 610 : 500) : 460);
 
   /** Where a picker opens: above the composer, right-aligned, or next to a message (`picker_origin`). */
   const origin = $derived.by(() => {

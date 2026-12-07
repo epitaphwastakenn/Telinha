@@ -316,6 +316,9 @@ export class Room implements DurableObject {
         emoji?: unknown;
         gif?: unknown;
         cover?: unknown;
+        cutout?: unknown;
+        seconds?: unknown;
+        speed?: unknown;
       };
       try { data = JSON.parse(message); } catch { return; }
       if (typeof data.target !== "string" || data.target.length === 0 || data.target.length > 64) return;
@@ -345,7 +348,8 @@ export class Room implements DurableObject {
         const gif = await verifiedGif(this.env, data.gif);
         if (!gif) return;
         const at = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.5;
-        this.send({ type: "stage.gif", user_id: attachment.user_id, target: data.target, gif, cover: Math.min(1, Math.max(0.1, data.cover)), x: at(data.x), y: at(data.y) }, attachment.user_id);
+        const within = (value: unknown, low: number, high: number, fallback: number) => typeof value === "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : fallback;
+        this.send({ type: "stage.gif", user_id: attachment.user_id, target: data.target, gif, cover: Math.min(1, Math.max(0.1, data.cover)), x: at(data.x), y: at(data.y), cutout: data.cutout === true, seconds: within(data.seconds, 0.5, 5, 5), speed: within(data.speed, 0.25, 3, 1) }, attachment.user_id);
         return;
       }
 

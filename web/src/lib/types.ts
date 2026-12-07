@@ -202,6 +202,9 @@ export interface RoomEvent {
   emoji?: string | null;
   gif?: ChatGif | null;
   cover?: number | null;
+  cutout?: boolean | null;
+  seconds?: number | null;
+  speed?: number | null;
   viewers: Record<string, string>;
   display_name: string | null;
   role: string | null;

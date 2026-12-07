@@ -8,9 +8,11 @@
   import { elevationCss, gradient } from '../style';
   import { line, SEARCH, STAR_FILL } from '../icons';
   import { tip } from '../tooltip.svelte';
+  import { gifSeconds, gifSpeed } from '../gifClip';
   import Icon from './Icon.svelte';
   import LineIcon from './LineIcon.svelte';
   import LoadingDots from './LoadingDots.svelte';
+  import Switch from './Switch.svelte';
   import GifStar from './GifStar.svelte';
   import TextField from './TextField.svelte';
   import type { GifResult } from '../types';
@@ -33,18 +35,18 @@
   });
 
   const forScreen = $derived(extras.gif_for?.target === 'screen');
-  const coverPct = $derived(Math.round(stage.gifCover() * 100));
-  const coverAt = $derived((coverPct - 10) / 90);
+  const style = $derived(stage.gifStyle());
+  const coverPct = $derived(Math.round(style.cover * 100));
+  const plain = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
   let field = $state<HTMLInputElement | null>(null);
 
-  function dragCover(e: PointerEvent) {
+  function drag(e: PointerEvent, pick: (at: number, save: boolean) => void) {
     if (e.button !== 0) return;
     const track = e.currentTarget as HTMLElement;
     const set = (x: number, save: boolean) => {
       const box = track.getBoundingClientRect();
-      const at = Math.min(1, Math.max(0, (x - box.left) / Math.max(box.width, 1)));
-      stage.setGifCover(0.1 + at * 0.9, save);
+      pick(Math.min(1, Math.max(0, (x - box.left) / Math.max(box.width, 1))), save);
     };
     track.setPointerCapture(e.pointerId);
     set(e.clientX, false);
@@ -79,6 +81,18 @@
   >
     <img src={gif.preview} alt="" loading="lazy" draggable="false" />
     <GifStar {gif} always />
+  </div>
+{/snippet}
+
+{#snippet slider(label: string, at: number, value: string, pick: (at: number, save: boolean) => void)}
+  <div class="cover" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.text)}">
+    <div style="width:74px;flex-shrink:0;font-weight:600">{label}</div>
+    <div class="cover-track" role="presentation" onpointerdown={(e) => drag(e, pick)}>
+      <div class="cover-line" style="width:100%;background:{rgba(p.glass_border)}"></div>
+      <div class="cover-line" style="width:{at * 100}%;background:{gradient(90, withAlpha(p.accent, 0.55), 0, rgb(p.accent), 1)}"></div>
+      <div class="cover-knob" style="left:{at * 100}%;border:2px solid {rgb(p.accent)};box-shadow:{elevationCss(0.5)}"></div>
+    </div>
+    <div style="width:82px;flex-shrink:0;text-align:right;font-weight:700;color:{rgb(p.accent)}">{value}</div>
   </div>
 {/snippet}
 
@@ -157,14 +171,20 @@
     </div>
   {/if}
   {#if forScreen}
-    <div class="cover" style="border-top:1px solid {rgba(p.glass_border)};font-size:{ts(FONT_SM)}px;color:{rgb(p.text)}">
-      <div style="flex-shrink:0;font-weight:600">Tamanho na tela</div>
-      <div class="cover-track" role="presentation" onpointerdown={dragCover}>
-        <div class="cover-line" style="width:100%;background:{rgba(p.glass_border)}"></div>
-        <div class="cover-line" style="width:{coverAt * 100}%;background:{gradient(90, withAlpha(p.accent, 0.55), 0, rgb(p.accent), 1)}"></div>
-        <div class="cover-knob" style="left:{coverAt * 100}%;border:2px solid {rgb(p.accent)};box-shadow:{elevationCss(0.5)}"></div>
+    <div style="padding:5px 0;flex-shrink:0;border-top:1px solid {rgba(p.glass_border)}">
+      {@render slider('Tamanho', (coverPct - 10) / 90, coverPct >= 100 ? 'Tela inteira' : `${coverPct}%`, (at, save) => stage.setGifCover(0.1 + at * 0.9, save))}
+      {@render slider('Duração', (style.seconds - gifSeconds.min) / (gifSeconds.max - gifSeconds.min), `até ${plain(style.seconds)} s`, (at, save) => stage.setGifSeconds(gifSeconds.min + at * (gifSeconds.max - gifSeconds.min), save))}
+      {@render slider('Velocidade', (style.speed - gifSpeed.min) / (gifSpeed.max - gifSpeed.min), `${plain(style.speed)}×`, (at, save) => stage.setGifSpeed(gifSpeed.min + at * (gifSpeed.max - gifSpeed.min), save))}
+      <div
+        class="cover cutout"
+        role="presentation"
+        use:tip={'Se o GIF tiver fundo de uma cor só (preto, branco, verde...), ele aparece recortado, sem o fundo'}
+        onclick={() => stage.toggleGifCutout()}
+        style="font-size:{ts(FONT_SM)}px;color:{rgb(p.text)};--hover:{hover(p)}"
+      >
+        <div style="flex:1 1 0%;font-weight:600">Tirar fundo sólido</div>
+        <Switch on={style.cutout} />
       </div>
-      <div style="width:78px;flex-shrink:0;text-align:right;font-weight:700;color:{rgb(p.accent)}">{coverPct >= 100 ? 'Tela inteira' : `${coverPct}%`}</div>
     </div>
   {/if}
   <div class="footer" style="background:{railBg(p)};font-size:{ts(10)}px;color:{rgb(p.muted)}">Powered by KLIPY</div>
@@ -234,12 +254,18 @@
     object-fit: cover;
   }
   .cover {
-    height: 44px;
+    height: 32px;
     padding: 0 14px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .cutout {
+    cursor: pointer;
+  }
+  .cutout:hover {
+    background: var(--hover);
   }
   .cover-track {
     position: relative;

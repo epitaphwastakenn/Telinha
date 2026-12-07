@@ -229,6 +229,9 @@ export interface Settings {
   draw_access: number;
   draw_allowed: string[];
   gif_cover: number;
+  gif_seconds: number;
+  gif_speed: number;
+  gif_cutout: boolean;
   [extra: string]: unknown;
 }
 
@@ -248,7 +251,7 @@ export function defaultSettings(): Settings {
     ambilight: true, ambilight_intensity: 105, ambilight_mode: 0, ambilight_bleed: true,
     weather_mode: 0, weather_amount: 50, weather_speed: 80,
     show_floating_reactions: true, stream_filters: {}, share_quality: 0, draw_access: 0, draw_allowed: [],
-    gif_cover: 0.4,
+    gif_cover: 0.4, gif_seconds: 5, gif_speed: 1, gif_cutout: false,
   };
 }
 

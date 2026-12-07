@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { clipFrameAt, gifClip, type GifClip } from '../../gifClip';
+  import { clipFrameAt, clipSpan, gifClip, type GifClip, type GifStyle } from '../../gifClip';
   import { app } from '../../state.svelte';
   import { stage, type Frame, type StageGif } from '../../stage.svelte';
   import { rad, rgb, ts } from '../../theme';
@@ -21,6 +21,8 @@
   let boxW = $state(0);
   let boxH = $state(0);
   let aim = $state({ x: 0.5, y: 0.5 });
+  let previewOn = $state(false);
+  let uncut = $state(false);
 
   const p = $derived(app.palette);
   const gifs = $derived<StageGif[]>(
@@ -41,7 +43,8 @@
     const h = boxW / videoAspect;
     return { x: 0, y: (boxH - h) * 0.5, w: boxW, h };
   });
-  const ghost = $derived(placing ? place(placing.width, placing.height, stage.gifCover(), aim.x, aim.y) : null);
+  const style = $derived(stage.gifStyle());
+  const ghost = $derived(placing ? place(placing.width, placing.height, style.cover, aim.x, aim.y) : null);
 
   function place(width: number, height: number, cover: number, x: number, y: number): { x: number; y: number; w: number; h: number; full: boolean } {
     if (cover >= 0.995 || width <= 0 || height <= 0) return { x: 0, y: 0, w: fit.w, h: fit.h, full: true };
@@ -62,12 +65,12 @@
     e.stopPropagation();
     aimAt(e);
     if (!ghost || fit.w <= 0 || fit.h <= 0) return;
-    const at = place(placing!.width, placing!.height, stage.gifCover(), aim.x, aim.y);
+    const at = place(placing!.width, placing!.height, style.cover, aim.x, aim.y);
     stage.placeScreenGif((at.x + at.w * 0.5) / fit.w, (at.y + at.h * 0.5) / fit.h);
   }
 
   function playOnce(node: HTMLElement, gif: StageGif) {
-    const { url, at, ms, plain } = gif;
+    const { url, at, ms, plain, speed } = gif;
     const canvas = node.querySelector('canvas');
     const ctx = canvas?.getContext('2d');
     let raf = 0;
@@ -81,7 +84,7 @@
       let shown = -1;
       const tick = () => {
         const elapsed = Date.now() - at;
-        const index = clip ? clipFrameAt(clip, elapsed) : -1;
+        const index = clip ? clipFrameAt(clip, elapsed * speed) : -1;
         if (clip && ctx && index !== shown) {
           ctx.clearRect(0, 0, clip.width, clip.height);
           ctx.drawImage(clip.frames[index], 0, 0);
@@ -93,11 +96,51 @@
       tick();
     };
     if (plain) run(null);
-    else void gifClip(url).then((clip) => clip && run(clip));
+    else void gifClip(url, gif).then((clip) => clip && run(clip));
     return {
       destroy() {
         gone = true;
         cancelAnimationFrame(raf);
+      },
+    };
+  }
+
+  function preview(node: HTMLCanvasElement, shown: { url: string; style: GifStyle }) {
+    const ctx = node.getContext('2d');
+    let raf = 0;
+    let run = 0;
+    const play = ({ url, style }: { url: string; style: GifStyle }) => {
+      const mine = ++run;
+      void gifClip(url, style).then((clip) => {
+        if (mine !== run || !clip || !ctx) return;
+        cancelAnimationFrame(raf);
+        node.width = clip.width;
+        node.height = clip.height;
+        const span = clipSpan(clip, style);
+        const began = performance.now();
+        let drawn = -1;
+        previewOn = true;
+        uncut = style.cutout && !clip.cut;
+        const tick = () => {
+          const index = clipFrameAt(clip, ((performance.now() - began) % span) * style.speed);
+          if (index !== drawn) {
+            ctx.clearRect(0, 0, clip.width, clip.height);
+            ctx.drawImage(clip.frames[index], 0, 0);
+            drawn = index;
+          }
+          raf = requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    };
+    play(shown);
+    return {
+      update: play,
+      destroy() {
+        run++;
+        cancelAnimationFrame(raf);
+        previewOn = false;
+        uncut = false;
       },
     };
   }
@@ -133,9 +176,10 @@
           oncontextmenu={(e) => e.preventDefault()}
         >
           <div class="ghost" style="left:{ghost.x}px;top:{ghost.y}px;width:{ghost.w}px;height:{ghost.h}px;border-radius:{rad(6)}px;outline:2px dashed {rgb(p.accent)}">
-            <img src={placing.preview} alt="" draggable="false" />
+            {#if !previewOn}<img src={placing.preview} alt="" draggable="false" />{/if}
+            <canvas class:on={previewOn} use:preview={{ url: placing.url, style }}></canvas>
           </div>
-          <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">Clique onde o GIF vai cair · Esc cancela</div>
+          <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">Clique onde o GIF vai cair · Esc cancela{uncut ? ' · o fundo não é sólido, vai inteiro' : ''}</div>
         </div>
       {/if}
     </div>
@@ -196,6 +240,16 @@
     width: 100%;
     height: 100%;
     display: block;
+  }
+  .ghost canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+  .ghost canvas.on {
+    opacity: 1;
   }
   .hint {
     position: absolute;

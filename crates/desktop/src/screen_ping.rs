@@ -115,6 +115,9 @@ pub struct GifRequest {
     pub y: f32,
     pub color: u32,
     pub show_label: bool,
+    pub cutout: bool,
+    pub seconds: f32,
+    pub speed: f32,
 }
 
 struct GifFrames {
@@ -129,11 +132,11 @@ impl GifFrames {
         self.ends.partition_point(|&end| end <= seconds).min(self.frames.len() - 1)
     }
 
-    fn duration(&self) -> f32 {
+    fn span(&self, speed: f32, seconds: f32) -> f32 {
         if self.frames.len() <= 1 {
-            return 3.0;
+            return seconds.min(3.0);
         }
-        self.ends.last().copied().unwrap_or(0.0).clamp(0.1, 5.0)
+        (self.ends.last().copied().unwrap_or(0.0) / speed).clamp(0.1, seconds)
     }
 }
 
@@ -144,10 +147,12 @@ struct ActiveGif {
     avatar_version: i64,
     color: u32,
     show_label: bool,
-    url: String,
+    key: String,
     cover: f32,
     x: f32,
     y: f32,
+    seconds: f32,
+    speed: f32,
     duration: f32,
     requested: Instant,
     started: Option<Instant>,
@@ -182,7 +187,7 @@ enum Command {
     DrawClear(DrawClearRequest),
     Reaction(ReactionRequest),
     Gif(GifRequest),
-    GifLoaded { url: String, frames: Option<Arc<GifFrames>> },
+    GifLoaded { key: String, frames: Option<Arc<GifFrames>> },
     AvatarLoaded {
         user_id: String,
         avatar_version: i64,
@@ -370,6 +375,8 @@ impl ScreenPingOverlay {
         req.cover = req.cover.clamp(0.1, 1.0);
         req.x = req.x.clamp(0.0, 1.0);
         req.y = req.y.clamp(0.0, 1.0);
+        req.seconds = if req.seconds.is_finite() { req.seconds.clamp(0.5, 5.0) } else { 5.0 };
+        req.speed = if req.speed.is_finite() { req.speed.clamp(0.25, 3.0) } else { 1.0 };
         let _ = self.tx.send(Command::Gif(req));
     }
 
@@ -1431,12 +1438,14 @@ fn apply_command(
             if gifs.active.len() >= 4 {
                 gifs.active.remove(0);
             }
-            let frames = gifs.cache.iter().find(|(url, _)| *url == req.url).map(|(_, frames)| frames.clone());
-            if frames.is_none() && gifs.loading.insert(req.url.clone()) {
-                let (tx, url) = (gifs.tx.clone(), req.url.clone());
+            let limit = ((req.seconds * req.speed).ceil() as u32).clamp(1, 15) * 1000;
+            let key = format!("{}|{limit}|{}", req.cutout, req.url);
+            let frames = gifs.cache.iter().find(|(held, _)| *held == key).map(|(_, frames)| frames.clone());
+            if frames.is_none() && gifs.loading.insert(key.clone()) {
+                let (tx, key, url, cutout) = (gifs.tx.clone(), key.clone(), req.url.clone(), req.cutout);
                 thread::spawn(move || {
-                    let frames = load_gif_frames(&url).map(Arc::new);
-                    let _ = tx.send(Command::GifLoaded { url, frames });
+                    let frames = load_gif_frames(&url, cutout, limit).map(Arc::new);
+                    let _ = tx.send(Command::GifLoaded { key, frames });
                 });
             }
             let now = Instant::now();
@@ -1447,11 +1456,13 @@ fn apply_command(
                 avatar_version: req.avatar_version,
                 color: req.color,
                 show_label: req.show_label,
-                url: req.url,
+                key,
                 cover: req.cover,
                 x: req.x,
                 y: req.y,
-                duration: frames.as_ref().map_or(0.0, |frames| frames.duration()),
+                seconds: req.seconds,
+                speed: req.speed,
+                duration: frames.as_ref().map_or(0.0, |frames| frames.span(req.speed, req.seconds)),
                 requested: now,
                 started: frames.is_some().then_some(now),
                 frames,
@@ -1460,19 +1471,19 @@ fn apply_command(
                 presented: None,
             });
         }
-        Command::GifLoaded { url, frames } => {
-            gifs.loading.remove(&url);
+        Command::GifLoaded { key, frames } => {
+            gifs.loading.remove(&key);
             let Some(frames) = frames else {
-                gifs.active.retain(|gif| gif.url != url || gif.frames.is_some());
+                gifs.active.retain(|gif| gif.key != key || gif.frames.is_some());
                 return;
             };
             if gifs.cache.len() >= 2 {
                 gifs.cache.remove(0);
             }
-            gifs.cache.push((url.clone(), frames.clone()));
+            gifs.cache.push((key.clone(), frames.clone()));
             let now = Instant::now();
-            for gif in gifs.active.iter_mut().filter(|gif| gif.url == url && gif.frames.is_none()) {
-                gif.duration = frames.duration();
+            for gif in gifs.active.iter_mut().filter(|gif| gif.key == key && gif.frames.is_none()) {
+                gif.duration = frames.span(gif.speed, gif.seconds);
                 gif.frames = Some(frames.clone());
                 gif.started = Some(now);
             }
@@ -1772,7 +1783,7 @@ fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                     continue;
                 };
                 let elapsed = now.duration_since(started).as_secs_f32();
-                let index = frames.index_at(elapsed);
+                let index = frames.index_at(elapsed * gif.speed);
                 let fade = (elapsed / 0.12).min((gif.duration - elapsed) / 0.2).clamp(0.0, 1.0);
                 let alpha = (fade * 255.0).round() as u8;
                 if gif.painted != Some(index) {
@@ -1804,9 +1815,9 @@ fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
     }
 }
 
-fn load_gif_frames(url: &str) -> Option<GifFrames> {
+fn load_gif_frames(url: &str, cutout: bool, limit: u32) -> Option<GifFrames> {
     let bytes = sealscreen_cloud::media::fetch_media(url, 16_000_000).ok()?;
-    crate::images::limited(|| decode_gif_frames(&bytes))
+    crate::images::limited(|| decode_gif_frames(&bytes, cutout, limit))
 }
 
 fn premultiplied(image: &image::RgbaImage) -> Vec<u32> {
@@ -1822,7 +1833,8 @@ fn premultiplied(image: &image::RgbaImage) -> Vec<u32> {
         .collect()
 }
 
-fn decode_gif_frames(bytes: &[u8]) -> Option<GifFrames> {
+fn decode_gif_frames(bytes: &[u8], cutout: bool, limit: u32) -> Option<GifFrames> {
+    use crate::gif_cutout::{cut_backdrop, solid_backdrop};
     use crate::images::{Animation, browser_ms, shrink, shrunk};
     let side = 512;
     let animation = match Animation::webp(bytes) {
@@ -1831,7 +1843,10 @@ fn decode_gif_frames(bytes: &[u8]) -> Option<GifFrames> {
         None => None,
     };
     let Some(animation) = animation else {
-        let still = shrink(image::load_from_memory(bytes).ok()?.to_rgba8(), side);
+        let mut still = shrink(image::load_from_memory(bytes).ok()?.to_rgba8(), side);
+        if let Some(color) = solid_backdrop(std::slice::from_ref(&still)).filter(|_| cutout) {
+            cut_backdrop(&mut still, color);
+        }
         let (width, height) = (still.width() as usize, still.height() as usize);
         return (width > 0 && height > 0).then(|| GifFrames { width, height, frames: vec![premultiplied(&still)], ends: vec![3.0] });
     };
@@ -1840,11 +1855,16 @@ fn decode_gif_frames(bytes: &[u8]) -> Option<GifFrames> {
     if width == 0 || height == 0 {
         return None;
     }
-    let read = animation.read_start(5000, 8_000_000 / (width * height), browser_ms, |frame| premultiplied(&shrink(frame, side))).ok()?;
-    let mut frames = Vec::with_capacity(read.len());
-    let mut ends = Vec::with_capacity(read.len());
+    let read = animation.read_start(limit, 8_000_000 / (width * height), browser_ms, |frame| shrink(frame, side)).ok()?;
+    let (mut images, times): (Vec<_>, Vec<_>) = read.into_iter().unzip();
+    if let Some(color) = solid_backdrop(&images).filter(|_| cutout) {
+        images.iter_mut().for_each(|image| cut_backdrop(image, color));
+    }
+    let mut frames = Vec::with_capacity(images.len());
+    let mut ends = Vec::with_capacity(images.len());
     let mut total = 0.0f32;
-    for (pixels, ms) in read {
+    for (image, ms) in images.into_iter().zip(times) {
+        let pixels = premultiplied(&image);
         if pixels.len() != width * height {
             return None;
         }
@@ -2608,9 +2628,14 @@ mod tests {
         assert_eq!(frames.index_at(0.05), 0);
         assert_eq!(frames.index_at(0.2), 1);
         assert_eq!(frames.index_at(0.35), 1);
-        assert!((frames.duration() - 0.3).abs() < 0.001);
+        assert!((frames.span(1.0, 5.0) - 0.3).abs() < 0.001);
+        assert!((frames.span(0.5, 5.0) - 0.6).abs() < 0.001);
+        assert!((frames.span(1.0, 0.2) - 0.2).abs() < 0.001);
         let long = GifFrames { width: 2, height: 2, frames: vec![vec![0; 4], vec![0; 4]], ends: vec![4.0, 40.0] };
-        assert!((long.duration() - 5.0).abs() < 0.001);
+        assert!((long.span(1.0, 5.0) - 5.0).abs() < 0.001);
+        assert!((long.span(3.0, 5.0) - 5.0).abs() < 0.001);
+        let still = GifFrames { width: 2, height: 2, frames: vec![vec![0; 4]], ends: vec![3.0] };
+        assert!((still.span(2.0, 1.5) - 1.5).abs() < 0.001);
     }
 }
 
@@ -2686,6 +2711,9 @@ mod imp {
         pub y: f32,
         pub color: u32,
         pub show_label: bool,
+        pub cutout: bool,
+        pub seconds: f32,
+        pub speed: f32,
     }
 
     pub struct ScreenPingOverlay;

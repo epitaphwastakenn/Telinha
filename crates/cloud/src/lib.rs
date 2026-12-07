@@ -791,6 +791,12 @@ pub struct RoomEvent {
     pub gif: Option<ChatGif>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutout: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f32>,
     #[serde(default)]
     pub viewers: std::collections::HashMap<String, String>,
     #[serde(default)]

@@ -8,6 +8,8 @@ mod commands;
 #[cfg(windows)]
 mod dialog;
 mod fonts;
+#[cfg(windows)]
+mod gif_cutout;
 mod hotkeys;
 mod images;
 mod media;
