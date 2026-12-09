@@ -11,6 +11,18 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.2 · 09/12/2026
+> Entre com a sua conta em outro aparelho sem convite, e veja pedidos de amizade e novos integrantes na hora.
+### Novidades
+- **Já tenho uma conta** — A primeira tela agora tem dois caminhos: Tenho um convite e Já tenho uma conta. No segundo, digite o endereço da comunidade e entre com usuário e senha, sem precisar de convite.
+- **Copiar endereço da comunidade** — Em Configurações → Minha conta → Comunidade, o botão Copiar endereço pega o endereço para você usar em outro aparelho.
+### Melhorias
+- **Pedidos de amizade na hora** — Um pedido de amizade chega no mesmo instante para quem está com o app aberto, com som e, se o Telinha estiver em segundo plano, uma notificação que abre os pedidos pendentes.
+- **Pedido enviado aparece na hora** — O pedido que você manda já entra em Pendentes e no cartão da pessoa assim que é enviado.
+### Correções
+- **Novos integrantes** — Quem entra num grupo aparece na lista de integrantes de quem já está com o app aberto, sem precisar reiniciar.
+- **Pedidos que sumiam** — Uma atualização da lista de amigos que chegava atrasada podia esconder um pedido recém-enviado ou recém-aceito.
+
 ## 1.0.1 · 07/12/2026
 > GIF na tela sem fundo, com a duração e a velocidade que você escolher.
 ### Novidades

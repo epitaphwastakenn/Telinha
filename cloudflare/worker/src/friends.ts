@@ -1,5 +1,7 @@
 import { purgeImages } from "./images";
-import { body, Env, error, json, User, USER_COLUMNS } from "./lib";
+import { body, Env, error, json, notifyUser, User, USER_COLUMNS } from "./lib";
+
+const friendsChanged = (env: Env, userId: string) => notifyUser(env, userId, { type: "friends.updated" });
 
 const USERNAME = /^[a-z0-9_]{3,24}$/;
 /// Friends plus pending requests one account can hold.
@@ -76,6 +78,7 @@ export async function sendRequest(request: Request, env: Env, user: User) {
   if (existing) {
     // They already asked us: sending one back accepts it.
     const dm_id = await openDm(env, target.id, user.id);
+    await friendsChanged(env, target.id);
     return json({ status: "accepted", user: target, dm_id });
   }
   const count = await env.DB.prepare("SELECT COUNT(*) count FROM friendships WHERE user_id = ?1 OR friend_id = ?1")
@@ -83,6 +86,7 @@ export async function sendRequest(request: Request, env: Env, user: User) {
   if (count!.count >= FRIENDS_MAX) return error(`limite de ${FRIENDS_MAX} amigos e pedidos atingido`, 409);
   await env.DB.prepare("INSERT INTO friendships (user_id, friend_id, status, dm_id, created_at) VALUES (?, ?, 'pending', NULL, ?)")
     .bind(user.id, target.id, Date.now()).run();
+  await friendsChanged(env, target.id);
   return json({ status: "pending", user: target }, 201);
 }
 
@@ -91,6 +95,7 @@ export async function acceptRequest(env: Env, user: User, requesterId: string) {
     .bind(requesterId, user.id).first<{ status: string }>();
   if (row?.status !== "pending") return error("pedido de amizade não encontrado", 404);
   const dm_id = await openDm(env, requesterId, user.id);
+  await friendsChanged(env, requesterId);
   return json({ status: "accepted", dm_id });
 }
 
@@ -106,5 +111,6 @@ export async function removeFriend(env: Env, user: User, otherId: string) {
     await purgeImages(env, row.dm_id);
   }
   await env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ?").bind(row.user_id, row.friend_id).run();
+  await friendsChanged(env, otherId);
   return new Response(null, { status: 204 });
 }

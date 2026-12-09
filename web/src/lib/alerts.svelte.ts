@@ -10,7 +10,7 @@ import { invoke } from './api';
 import { findLinks, mentionsUser, renderMentions } from './chatText';
 import { memory, pingsMe } from './chatMemory.svelte';
 import { plainPreview } from './markup';
-import { app, playSound } from './state.svelte';
+import { app, FRIENDS_ALERT, playSound } from './state.svelte';
 import { toast } from './toasts.svelte';
 import { groupAdmin } from './groupAdmin.svelte';
 import { settingsUi } from './settings.svelte';
@@ -195,7 +195,12 @@ export function windowActivated(active: boolean) {
 
 /** A Windows toast was clicked: brings the window up on its chat. */
 export function alertClicked(room: string) {
-  openRoom(room);
+  if (room === FRIENDS_ALERT) {
+    if (app.user) {
+      closeOverlays();
+      app.showFriendRequests();
+    }
+  } else openRoom(room);
   if (app.mobile) return;
   const win = getCurrentWindow();
   void win.show().then(() => win.unminimize()).then(() => win.setFocus()).catch(() => {});

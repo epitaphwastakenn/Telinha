@@ -76,6 +76,8 @@ export const hooks: {
 export const MESSAGE_LIMIT = 1000;
 const TYPING_SHOWN = 8000;
 const FRIENDS_POLL = 15000;
+const friendsFreshFor = 2000;
+export const FRIENDS_ALERT = '@friends';
 const quietUpdateEvery = 6 * 3_600_000;
 const quietUpdateCheck = 30 * 60_000;
 
@@ -229,6 +231,9 @@ export class App {
   friends_loaded = false;
   friends_loading = false;
   friends_polled = 0;
+  private friendsEpoch = 0;
+  private friendsStale = false;
+  private groupsRefreshing = new Set<string>();
   dm_rooms = $state<Set<string>>(new Set());
   home = $state(false);
   friends_tab = $state<FriendsTab>('Online');
@@ -370,7 +375,10 @@ export class App {
       this.window_active = active;
       setWindowActive(active);
       hooks.windowActivated?.(active);
-      if (active) this.syncChatRoom();
+      if (active) {
+        this.syncChatRoom();
+        if (this.user && performance.now() - this.friends_polled >= friendsFreshFor) void this.loadFriends();
+      }
     };
     if (this.mobile) {
       // A phone has no window to maximize or focus: the app is active while it is on screen.
@@ -651,16 +659,59 @@ export class App {
   }
 
   async loadFriends() {
+    if (this.friends_loading) {
+      this.friendsStale = true;
+      return;
+    }
     this.friends_loading = true;
     this.friends_polled = performance.now();
     try {
-      this.applyFriends(await invoke<FriendList>('api_friends'));
+      let list: FriendList;
+      let epoch: number;
+      do {
+        this.friendsStale = false;
+        epoch = this.friendsEpoch;
+        list = await invoke<FriendList>('api_friends');
+      } while (this.friendsStale || epoch !== this.friendsEpoch);
+      this.applyFriends(list);
     } catch (e) {
       console.error('[Amigos]', e);
     } finally {
       this.friends_loading = false;
       this.friends_polled = performance.now();
     }
+  }
+
+  friendsTouched() {
+    this.friendsEpoch += 1;
+  }
+
+  noteFriendRequest(user: User) {
+    this.friendsTouched();
+    const list = this.friends;
+    if (list.friends.some((f) => f.user.id === user.id) || list.outgoing.some((r) => r.user.id === user.id)) return;
+    this.friends = { ...list, outgoing: [...list.outgoing, { user }] };
+  }
+
+  showFriendRequests() {
+    this.goHome();
+    this.friends_tab = 'Pending';
+    if (this.mobile) this.mobile_panel = 'none';
+    void invoke('notify_clear', { room: FRIENDS_ALERT }).catch(() => {});
+  }
+
+  private knowsMember(id: string, userId: string): boolean {
+    const group = this.selected?.id === id ? this.selected : this.group_cache[id];
+    return !group || group.members.some((m) => m.id === userId);
+  }
+
+  private refreshGroup(id: string) {
+    if (this.dm_rooms.has(id) || this.groupsRefreshing.has(id)) return;
+    if (this.selected?.id !== id && !this.group_cache[id]) return;
+    this.groupsRefreshing.add(id);
+    void invoke<Group>('api_group', { id })
+      .then((group) => this.groupLoaded(group), (e) => console.error('[Grupo]', e))
+      .finally(() => this.groupsRefreshing.delete(id));
   }
 
   applyFriends(list: FriendList) {
@@ -1046,6 +1097,7 @@ export class App {
         this.room_streams[id] = event.streams;
         this.room_online[id] = [...new Set(event.online)];
         this.room_viewers[id] = event.viewers;
+        if (event.online.some((user) => !this.knowsMember(id, user))) this.refreshGroup(id);
         this.roomBack(id);
         break;
       case 'member.online':
@@ -1053,8 +1105,15 @@ export class App {
           const set = new Set(this.room_online[id] ?? []);
           set.add(event.user_id);
           this.room_online[id] = [...set];
+          if (!this.knowsMember(id, event.user_id)) this.refreshGroup(id);
         }
         break;
+      case 'member.joined':
+        if (event.user_id && event.user_id !== me) this.refreshGroup(id);
+        break;
+      case 'friends.updated':
+        void this.loadFriends();
+        return;
       case 'member.offline':
         if (event.user_id) this.room_online[id] = (this.room_online[id] ?? []).filter((u) => u !== event.user_id);
         hooks.stageRoomEvent?.(id, event);
@@ -1183,6 +1242,8 @@ export class App {
     if (!this.offline_rooms.includes(id)) return;
     this.offline_rooms = this.offline_rooms.filter((room) => room !== id);
     hooks.roomReconnected?.(id);
+    this.refreshGroup(id);
+    if (this.user && performance.now() - this.friends_polled >= friendsFreshFor) void this.loadFriends();
   }
 
   editGroup(id: string, edit: (g: Group) => void) {

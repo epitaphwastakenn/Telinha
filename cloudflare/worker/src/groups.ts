@@ -107,6 +107,7 @@ export async function acceptInvite(env: Env, user: User, value: string) {
       used_at = CASE WHEN use_count + 1 >= max_uses THEN ? ELSE NULL END WHERE id = ?`)
       .bind(user.id, now, invite.id),
   ]);
+  await roomEvent(env, invite.group_id, { type: "member.joined", user_id: user.id });
   return json({ group_id: invite.group_id });
 }
 

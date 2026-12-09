@@ -4808,7 +4808,7 @@ dependencies = [
 
 [[package]]
 name = "sealscreen-cloud"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -4827,7 +4827,7 @@ dependencies = [
 
 [[package]]
 name = "sealscreen-engine"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "cpal",
@@ -5792,7 +5792,7 @@ dependencies = [
 
 [[package]]
 name = "telinha-desktop"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "crossbeam-channel",

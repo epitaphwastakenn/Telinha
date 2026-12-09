@@ -89,6 +89,17 @@ export async function roomEvent(env: Env, groupId: string, event: Record<string,
   });
 }
 
+/// Delivers `event` to `userId` alone, through the first of their rooms they are connected to.
+export async function notifyUser(env: Env, userId: string, event: Record<string, unknown>) {
+  const rooms = await env.DB.prepare("SELECT group_id FROM memberships WHERE user_id = ? ORDER BY joined_at DESC LIMIT 60")
+    .bind(userId).all<{ group_id: string }>();
+  const body = JSON.stringify({ user_id: userId, event });
+  for (const { group_id } of rooms.results) {
+    const sent = await env.ROOMS.get(env.ROOMS.idFromName(group_id)).fetch("https://room/notify", { method: "POST", body });
+    if (sent.ok) return;
+  }
+}
+
 export function match(path: string, pattern: RegExp): RegExpMatchArray | null {
   return path.match(pattern);
 }

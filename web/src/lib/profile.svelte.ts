@@ -392,6 +392,7 @@ class ProfileState {
 
   /** `accept_friend`. */
   acceptFriend(userId: string, name: string) {
+    app.friendsTouched();
     app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
     invoke('api_accept_friend', { user: userId }).then(
       () => toast('success', `Agora você e ${name} são amigos!`),
@@ -403,6 +404,8 @@ class ProfileState {
   requestFriendship(username: string) {
     invoke<{ status: string; user: User | null }>('api_add_friend', { username }).then(
       (added) => {
+        if (added.status === 'pending' && added.user) app.noteFriendRequest(added.user);
+        else app.friendsTouched();
         const name = added.user ? `@${added.user.username}` : 'essa pessoa';
         toast('success', added.status === 'accepted' ? `Pronto! Agora você e ${name} são amigos.` : `Pedido de amizade enviado para ${name}.`);
       },

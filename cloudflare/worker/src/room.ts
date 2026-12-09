@@ -221,6 +221,13 @@ export class Room implements DurableObject {
       if (stillWatching) this.send({ type: "stream.watched", user_id: event.user_id, target: stillWatching });
       return new Response(null, { status: 204 });
     }
+    if (path === "/notify") {
+      const { user_id, event } = await request.json<{ user_id: string; event: unknown }>();
+      const sockets = this.state.getWebSockets(user_id).filter(socket => socket.readyState === WebSocket.OPEN);
+      const text = JSON.stringify(event);
+      for (const socket of sockets) socket.send(text);
+      return new Response(null, { status: sockets.length ? 200 : 404 });
+    }
     if (path === "/revoke") {
       const userId = await request.text();
       // Everyone (including the removed member) learns about it before the socket closes.

@@ -1,4 +1,4 @@
-import { body, bytes, Env, error, hex, json, newUserProfile, sha256, token, User } from "./lib";
+import { body, bytes, Env, error, hex, json, newUserProfile, roomEvent, sha256, token, User } from "./lib";
 
 const ITERATIONS = 100_000;
 const USERNAME = /^[a-z0-9_]{3,24}$/;
@@ -72,6 +72,7 @@ export async function register(request: Request, env: Env) {
       used_at = CASE WHEN use_count + 1 >= max_uses THEN ? ELSE NULL END WHERE id = ?`)
       .bind(created.id, now, invite.id),
   ]);
+  await roomEvent(env, invite.group_id, { type: "member.joined", user_id: created.id });
   const user = newUserProfile(created.id, username, input.display_name.trim());
   const response = await createSession(env, user);
   const data = await response.json<Record<string, unknown>>();

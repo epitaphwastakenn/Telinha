@@ -74,4 +74,51 @@ await api(`/v1/friends/${bia.user.id}`, ana.token, "DELETE", undefined, 204);
 await api(`/v1/groups/${accepted.dm_id}`, ana.token, "GET", undefined, 404);
 assert.equal((await api("/v1/friends", bia.token)).friends.length, 0);
 await api(`/v1/friends/${bia.user.id}`, ana.token, "DELETE", undefined, 404);
-console.log("Friends API: requests by username, auto-accept, private rooms, isolation and removal passed.");
+
+// Live: a request, its answer and a new member reach the people connected, as they happen.
+const live = (token, room) => new Promise((resolve, reject) => {
+  const socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/groups/${room}/live`, { headers: { authorization: `Bearer ${token}` } });
+  const seen = [];
+  const waiting = [];
+  socket.addEventListener("message", ({ data }) => {
+    if (data === "pong") return;
+    seen.push(JSON.parse(data));
+    for (const check of [...waiting]) check();
+  });
+  socket.addEventListener("error", () => reject(new Error("live socket failed")));
+  socket.addEventListener("open", () => resolve({
+    close: () => socket.close(),
+    next: (type) => new Promise((found, late) => {
+      const timer = setTimeout(() => late(new Error(`no ${type} event`)), 5000);
+      const check = () => {
+        const at = seen.findIndex(event => event.type === type);
+        if (at < 0) return;
+        clearTimeout(timer);
+        waiting.splice(waiting.indexOf(check), 1);
+        found(seen.splice(at, 1)[0]);
+      };
+      waiting.push(check);
+      check();
+    }),
+  }));
+});
+const anaLive = await live(ana.token, group.id);
+const biaLive = await live(bia.token, group.id);
+await anaLive.next("room.snapshot");
+await biaLive.next("room.snapshot");
+await api("/v1/friends", ana.token, "POST", { username: "bia" }, 201);
+await biaLive.next("friends.updated");
+await api(`/v1/friends/${ana.user.id}/accept`, bia.token, "POST", {});
+await anaLive.next("friends.updated");
+await api(`/v1/friends/${bia.user.id}`, ana.token, "DELETE", undefined, 204);
+await biaLive.next("friends.updated");
+const dani = await join("dani");
+assert.equal((await anaLive.next("member.joined")).user_id, dani.user.id);
+assert.equal((await biaLive.next("member.joined")).user_id, dani.user.id);
+const second = await api("/v1/groups", ana.token, "POST", { name: "Séries" }, 201);
+const anaSecond = await live(ana.token, second.id);
+const code = (await api(`/v1/groups/${second.id}/invites`, ana.token, "POST", {}, 201)).code;
+await api(`/v1/invites/${code}/accept`, dani.token, "POST", {});
+assert.equal((await anaSecond.next("member.joined")).user_id, dani.user.id);
+for (const socket of [anaLive, biaLive, anaSecond]) socket.close();
+console.log("Friends API: requests by username, auto-accept, private rooms, isolation, removal and live updates passed.");

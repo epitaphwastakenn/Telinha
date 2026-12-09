@@ -4,7 +4,7 @@
 // in `app` (`friends`, `friends_tab`, `friend_menu`, `create_group_open`...) are changed
 // there; what has no field in `app` lives here.
 
-import { app, friendly, type Presence } from './state.svelte';
+import { app, friendly, FRIENDS_ALERT, playSound, type Presence } from './state.svelte';
 import { readInvite, serverHost } from './server';
 import { invoke } from './api';
 import { animating, easeOutOvershoot, progress, smoothstep } from './anim.svelte';
@@ -94,6 +94,7 @@ class FriendsState {
   /** A tab was clicked (or picked by the sidebar). */
   setTab(tab: typeof app.friends_tab) {
     app.friends_tab = tab;
+    if (tab === 'Pending') void invoke('notify_clear', { room: FRIENDS_ALERT }).catch(() => {});
     if (!app.mobile) this.focusField(tab === 'Add' ? 'add_friend' : 'search');
     animating();
   }
@@ -146,6 +147,8 @@ class FriendsState {
     } else {
       outcome = { ok: false, text: friendly(error ?? '') };
     }
+    if (added?.status === 'pending' && added.user) app.noteFriendRequest(added.user);
+    else app.friendsTouched();
     if (fromCard) toast(outcome.ok ? 'success' : 'error', outcome.text);
     else {
       if (outcome.ok) {
@@ -165,6 +168,7 @@ class FriendsState {
     } catch (e) {
       result = { ok: false, text: friendly(String(e)) };
     }
+    app.friendsTouched();
     if (result.ok) {
       if (result.text) toast('success', result.text);
     } else toast('error', result.text);
@@ -172,6 +176,7 @@ class FriendsState {
   }
 
   acceptFriend(userId: string, name: string) {
+    app.friendsTouched();
     app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
     void this.friendJob(`Agora você e ${name} são amigos!`, () => invoke('api_accept_friend', { user: userId }));
   }
@@ -181,6 +186,7 @@ class FriendsState {
     const room = app.friend(userId)?.dm_id;
     if (room) app.forgetGroup(room);
     const list: FriendList = app.friends;
+    app.friendsTouched();
     app.friends = {
       friends: list.friends.filter((f) => f.user.id !== userId),
       incoming: list.incoming.filter((r) => r.user.id !== userId),
@@ -315,13 +321,25 @@ export function knownUser(userId: string): User | undefined {
 export function announceFriends(old: FriendList, list: FriendList) {
   for (const request of list.incoming) {
     if (!old.incoming.some((r) => r.user.id === request.user.id)) {
-      toast('info', `${request.user.display_name} (@${request.user.username}) quer ser seu amigo.`);
+      friendAlert('info', 'Pedido de amizade', `${request.user.display_name} (@${request.user.username}) quer ser seu amigo.`, request.user);
     }
   }
   for (const friend of list.friends) {
     if (old.outgoing.some((r) => r.user.id === friend.user.id)) {
-      toast('success', `${friend.user.display_name} aceitou seu pedido de amizade.`);
+      friendAlert('success', 'Pedido aceito', `${friend.user.display_name} aceitou seu pedido de amizade.`, friend.user);
     }
+  }
+}
+
+function friendAlert(kind: 'info' | 'success', title: string, text: string, user: User) {
+  if (app.window_active) toast(kind, text);
+  if (app.dndOn()) return;
+  playSound('RecebeuMensagem.mp3', app.settings);
+  if (app.window_active) return;
+  if (app.settings.taskbar_flash) void invoke('notify_flash').catch(() => {});
+  if (app.settings.desktop_alerts) {
+    const avatar = user.avatar_version > 0 ? [user.id, user.avatar_version] : null;
+    void invoke('notify_show', { room: FRIENDS_ALERT, title, body: text, avatar }).catch(() => {});
   }
 }
 
