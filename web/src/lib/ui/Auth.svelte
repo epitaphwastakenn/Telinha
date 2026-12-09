@@ -3,7 +3,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app } from '../state.svelte';
-  import { auth, focusField, keepServer, selectServer, submitAuth, switchAuth } from '../auth.svelte';
+  import { auth, focusField, keepServer, selectServer, submitAuth, switchAuth, switchEntry } from '../auth.svelte';
   import { serverHost } from '../server';
   import { deployCommunity, goStage, inspectToken, nextStage, previousStage, setup, type Stage } from '../community.svelte';
   import CommunityGuide from './guide/CommunityGuide.svelte';
@@ -23,6 +23,7 @@
   const busy = $derived(app.loading || auth.recoveryPending);
   const mode = $derived(auth.mode);
   const registering = $derived(mode === 'Register' || mode === 'Bootstrap');
+  const account = $derived(auth.entry === 'account');
 
   const stageHeading: Record<Stage, [string, string]> = {
     intro: ['Criar minha comunidade', 'Ela roda na sua própria conta da Cloudflare, de graça dentro dos limites dela. São três passos e uns cinco minutos.'],
@@ -43,9 +44,14 @@
       case 'Register':
         return ['Criar conta', 'Você precisa de um convite de um grupo.'];
       case 'Community':
-        return app.configured
-          ? ['Trocar de comunidade', 'Cole o link de um convite ou escolha uma comunidade em que você já entrou.']
-          : ['Bem-vindo ao Telinha', 'Cole o link do convite que você recebeu para entrar numa comunidade.'];
+        if (app.configured) {
+          return account
+            ? ['Trocar de comunidade', 'Digite o endereço da comunidade ou escolha uma em que você já entrou.']
+            : ['Trocar de comunidade', 'Cole o link de um convite ou escolha uma comunidade em que você já entrou.'];
+        }
+        return account
+          ? ['Bem-vindo de volta', 'Digite o endereço da sua comunidade e entre com seu usuário e senha. Não precisa de convite.']
+          : ['Bem-vindo ao Telinha', 'Cole o link do convite que você recebeu para criar sua conta numa comunidade.'];
       case 'Create':
         if (setup.working) return ['Montando a comunidade', 'Leva um ou dois minutos. Um endereço novo pode demorar um pouco mais para entrar no ar.'];
         if (setup.stage === 'confirm' && setup.account?.deployed) return ['Atualizar a comunidade', 'Confira os dados e atualize o servidor. Nada do que já existe é apagado.'];
@@ -106,6 +112,28 @@
   }
 </script>
 
+{#snippet segmented(labels: string[], selected: number, pick: (i: number) => void)}
+  <div
+    class="segmented"
+    style="border-radius:{rad(11)}px;background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)};--hover-bg:{hover(p)};--hover-fg:{rgb(p.text)}"
+  >
+    {#each labels as text, i (i)}
+      {@const on = i === selected}
+      <div
+        class="seg pointer"
+        class:on
+        role="button"
+        tabindex="-1"
+        onclick={() => pick(i)}
+        onkeydown={() => {}}
+        style="border-radius:{rad(8)}px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};color:{rgb(on ? p.text : p.muted)};{on ? `background:${rgb(p.elevated)};border:1px solid ${withAlpha(p.accent, 0.5)};box-shadow:${elevationCss(0.35)};` : ''}"
+      >
+        {text}
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="rel" style="width:100%;height:100%" bind:clientWidth={width} bind:clientHeight={height} onkeydown={key}>
   <div
@@ -135,31 +163,26 @@
         </div>
 
         {#if mode === 'Login' || mode === 'Register'}
-          {@const labels = ['Entrar', 'Tenho um convite']}
-          {@const selected = mode === 'Register' ? 1 : 0}
-          <div
-            class="segmented"
-            style="border-radius:{rad(11)}px;background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)};--hover-bg:{hover(p)};--hover-fg:{rgb(p.text)}"
-          >
-            {#each labels as text, i (i)}
-              {@const on = i === selected}
-              <div
-                class="seg pointer"
-                class:on
-                role="button"
-                tabindex="-1"
-                onclick={() => switchAuth(i === 0 ? 'Login' : 'Register')}
-                onkeydown={() => {}}
-                style="border-radius:{rad(8)}px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};color:{rgb(on ? p.text : p.muted)};{on ? `background:${rgb(p.elevated)};border:1px solid ${withAlpha(p.accent, 0.5)};box-shadow:${elevationCss(0.35)};` : ''}"
-              >
-                {text}
-              </div>
-            {/each}
-          </div>
+          {@render segmented(['Entrar', 'Tenho um convite'], mode === 'Register' ? 1 : 0, (i) => switchAuth(i === 0 ? 'Login' : 'Register'))}
+        {:else if mode === 'Community'}
+          {@render segmented(['Tenho um convite', 'Já tenho uma conta'], account ? 1 : 0, (i) => switchEntry(i === 0 ? 'invite' : 'account'))}
         {/if}
 
         {#if mode === 'Community'}
-          <TextField id="auth-target" label="LINK DO CONVITE" placeholder="https://…/i/…" glyph={icons.LINK} secret={false} bind:value={auth.target} onenter={submitAuth} />
+          <TextField
+            id="auth-target"
+            label={account ? 'ENDEREÇO DA COMUNIDADE' : 'LINK DO CONVITE'}
+            placeholder={account ? 'suacomunidade.workers.dev' : 'https://…/i/…'}
+            glyph={account ? icons.PEOPLE : icons.LINK}
+            secret={false}
+            bind:value={auth.target}
+            onenter={submitAuth}
+          />
+          {#if account}
+            <div style="margin-top:-8px;font-size:{ts(FONT_SM)}px;line-height:1.45;color:{rgb(p.muted)}">
+              O endereço aparece em Configurações → Minha conta → Comunidade, no aparelho em que você já entrou. Também pode colar um convite dessa comunidade.
+            </div>
+          {/if}
           {#if others.length > 0}
             <div class="servers">
               <div style="font-size:{ts(10.5)}px;font-weight:700;color:{rgb(p.muted)}">SUAS COMUNIDADES</div>

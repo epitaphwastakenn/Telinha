@@ -29,9 +29,26 @@
   const surface = $derived(mix(contentSolid(p), p.elevated, 0.45));
   const banner = $derived(user.banner_version > 0 ? bannerUrl(user.id, user.banner_version) : null);
   let help = $state<'storage' | 'klipy' | null>(null);
+  let copied = $state(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const adminStep = $derived(steps.find(([id]) => id === admin.step)?.[1] ?? 'Aplicando');
 
-  onMount(() => void loadAdmin());
+  onMount(() => {
+    void loadAdmin();
+    return () => clearTimeout(copiedTimer);
+  });
+
+  async function copyAddress() {
+    if (!app.server) return;
+    try {
+      await navigator.clipboard.writeText(serverHost(app.server));
+    } catch {
+      return;
+    }
+    copied = true;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => (copied = false), 1600);
+  }
 </script>
 
 {#snippet fact(label: string, value: string)}
@@ -120,9 +137,12 @@
   {/snippet}
   {@render action('Novidades', 'Veja o que mudou nas últimas versões do Telinha.', changelog)}
   {#snippet community()}
+    {#if app.server}
+      <Btn tone="ghost" glyph={copied ? icons.CHECK : icons.COPY} text={copied ? 'Copiado' : 'Copiar endereço'} onclick={() => void copyAddress()} />
+    {/if}
     <Btn tone="secondary" glyph={icons.PEOPLE} text="Trocar" onclick={() => void hooks.switchCommunity()} />
   {/snippet}
-  {@render action('Comunidade', app.server ? `Você está em ${serverHost(app.server)}. Sua conta daqui continua salva.` : 'Entre em outra comunidade com um convite.', community)}
+  {@render action('Comunidade', app.server ? `Você está em ${serverHost(app.server)}. Para entrar com esta conta em outro aparelho, escolha Já tenho uma conta e use este endereço.` : 'Entre em outra comunidade com um convite.', community)}
   {#if admin.known}
     <ShellRule />
     <Section label="SERVIDOR DA COMUNIDADE" />

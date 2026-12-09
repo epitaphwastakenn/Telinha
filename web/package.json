@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --test tests/markup.test.ts tests/slash.test.ts tests/videoFilters.test.ts tests/gifCutout.test.ts",
+    "test": "node --test tests/markup.test.ts tests/slash.test.ts tests/videoFilters.test.ts tests/gifCutout.test.ts tests/server.test.ts",
     "tauri": "tauri"
   },
   "devDependencies": {
