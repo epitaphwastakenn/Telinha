@@ -1,5 +1,11 @@
 export const serverHost = (url: string) => url.replace(/^https?:\/\//, '');
 
+export function isAddress(text: string): boolean {
+  const value = text.trim();
+  if (!value || /\s/.test(value)) return false;
+  return value.includes('://') || value.includes('.') || value.toLowerCase().startsWith('localhost');
+}
+
 export const inviteLink = (server: string, code: string) => `${server}/i/${code}`;
 
 export function readInvite(text: string): { host: string | null; code: string } {

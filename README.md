@@ -16,7 +16,11 @@ Os dois se atualizam a partir daqui e só aceitam versões assinadas pelo projet
 
 ## Entrar numa comunidade
 
-Peça um convite a quem já está em uma. O convite é um link como `https://telinha.exemplo.workers.dev/i/AbCdEf`: abra o Telinha, cole o link e crie a sua conta. Você não precisa de conta na Cloudflare para isso.
+Peça um convite a quem já está em uma. O convite é um link como `https://telinha.exemplo.workers.dev/i/AbCdEf`: abra o Telinha, escolha **Tenho um convite**, cole o link e crie a sua conta. Você não precisa de conta na Cloudflare para isso.
+
+### Já tenho uma conta
+
+Para entrar com uma conta que você já tem, num celular ou computador novo, escolha **Já tenho uma conta**, digite o endereço da comunidade (como `telinha.exemplo.workers.dev`) e entre com seu usuário e senha. Não precisa de convite. O endereço aparece em **Configurações → Minha conta → Comunidade**, no aparelho em que você já entrou, com um botão para copiar.
 
 ## Criar a sua comunidade
 

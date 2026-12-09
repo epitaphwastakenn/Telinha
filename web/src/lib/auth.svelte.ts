@@ -7,15 +7,17 @@ import { approach, onFrame } from './anim.svelte';
 import { app } from './state.svelte';
 import { motionSpeed } from './theme';
 import type { Session } from './types';
-import { readInvite, serverHost } from './server';
+import { isAddress, readInvite, serverHost } from './server';
 import { tick } from 'svelte';
 
 export type AuthMode = 'Login' | 'Recover' | 'Register' | 'Bootstrap' | 'Community' | 'Create';
+export type AuthEntry = 'invite' | 'account';
 /** The fields of the sign-in form (ids of the inputs: `auth-<field>`). */
 export type AuthField = 'username' | 'display' | 'recovery' | 'password' | 'confirm' | 'invite' | 'target' | 'token' | 'subdomain';
 
 class Auth {
   mode = $state<AuthMode>('Login');
+  entry = $state<AuthEntry>('invite');
   username = $state('');
   password = $state('');
   passwordConfirm = $state('');
@@ -53,6 +55,13 @@ export function switchAuth(mode: AuthMode) {
   focusField(mode === 'Community' ? 'target' : mode === 'Create' ? 'token' : 'username');
 }
 
+export function switchEntry(entry: AuthEntry) {
+  if (app.loading) return;
+  auth.entry = entry;
+  app.error = null;
+  focusField('target');
+}
+
 interface Joined {
   server: string;
   code: string | null;
@@ -72,7 +81,7 @@ async function enterServer(joined: Joined) {
   }
   app.loading = false;
   auth.invite = joined.code ?? '';
-  auth.mode = joined.code ? 'Register' : 'Login';
+  auth.mode = joined.code && auth.entry === 'invite' ? 'Register' : 'Login';
   focusField('username');
 }
 
@@ -90,6 +99,10 @@ async function joinServer(job: () => Promise<Joined>) {
 
 export function connectServer() {
   if (!auth.target.trim()) return;
+  if (auth.entry === 'account' && !isAddress(auth.target)) {
+    app.error = 'Digite o endereço completo da comunidade, como suacomunidade.workers.dev.';
+    return;
+  }
   void joinServer(() => invoke<Joined>('server_connect', { target: auth.target }));
 }
 
