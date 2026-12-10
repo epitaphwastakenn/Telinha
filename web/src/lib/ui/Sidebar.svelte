@@ -4,8 +4,7 @@
 <script lang="ts">
   import { app, channelsOf, streamChannelOf } from '../state.svelte';
   import { clock, pulseValue, useClockWhen } from '../anim.svelte';
-  import { active, channelSolid, dn, FONT, FONT_SM, hover, rad, railBg, rgb, rgba, ts } from '../theme';
-  import { glowCss } from '../style';
+  import { active, channelSolid, dn, FONT, FONT_SM, hover, onAccent, rad, railBg, rgb, rgba, ts } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
   import { line } from '../icons';
@@ -32,10 +31,6 @@
   const manager = $derived((app.myRole() ?? 'member') !== 'member');
   const isManagerOfGroup = $derived(app.isManager());
 
-  function openInvite() {
-    groupAdmin.toggleInvite();
-  }
-
   const homeFriends = $derived(app.orderedDms());
 
   const openText = $derived(!app.chat.stage_view ? app.currentTextChannel()?.id ?? null : null);
@@ -60,16 +55,16 @@
     class:on
     role="presentation"
     {onclick}
-    style="height:{dn(40)}px;border-radius:{rad(6)}px;font-size:{ts(FONT + 1)}px;color:{rgb(on ? p.text : p.muted)};--hover:{hover(p)};--text:{rgb(p.text)};background:{on ? active(p) : 'transparent'}"
+    style="height:{dn(app.mobile ? 40 : 30)}px;border-radius:{rad(8)}px;font-size:{ts(FONT + 1)}px;color:{rgb(on ? onAccent(p) : p.muted)};--hover:{hover(p)};--text:{rgb(p.text)};background:{on ? rgb(p.accent) : 'transparent'}"
   >
-    <LineIcon name={icon} size={20} color={rgb(on ? p.text : p.muted)} />
+    <LineIcon name={icon} size={16} color={rgb(on ? onAccent(p) : p.muted)} />
     <div class="truncate grow">{label}</div>
     {@render trailing?.()}
   </div>
 {/snippet}
 
 {#snippet section(label: string, add?: { tip: string; onclick: () => void })}
-  <div style="padding:16px 8px 4px;display:flex;align-items:center;font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">
+  <div style="padding:14px 8px 5px;display:flex;align-items:center;font-size:{ts(11)}px;font-weight:700;letter-spacing:0.04em;color:{rgb(p.muted)}">
     <div class="grow">{label}</div>
     {#if add}
       <div class="pointer" use:tip={add.tip} onclick={add.onclick} role="presentation">
@@ -79,7 +74,7 @@
   </div>
 {/snippet}
 
-<div class="col rel noshrink" style="height:100%;width:{app.layout.sidebar}px;padding-top:1px;padding-left:1px">
+<div class="col rel noshrink" style="height:100%;width:{app.layout.sidebar}px;padding-left:1px">
   <ResizeHandle right={true} active={app.resizing_sidebar} kind="sidebar" />
   <div class="col grow" style="overflow:hidden">
     <div class="col grow rel">
@@ -90,7 +85,7 @@
             role="presentation"
             use:tip={{ text: 'Busca rápida', keys: shown(app.settings, 'buscar') }}
             onclick={() => quickSwitcher.show()}
-            style="border-radius:{rad(6)}px;background:{railBg(p)};font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)};--text:{rgb(p.text)}"
+            style="border-radius:{rad(8)}px;border:1px solid {rgba(p.glass_border)};background:{railBg(p)};font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)};--text:{rgb(p.text)}"
           >
             <LineIcon name={line.SEARCH} size={14} color={rgb(p.muted)} />
             <div class="truncate">Encontrar ou começar uma conversa</div>
@@ -137,9 +132,9 @@
               }}
               onpointerenter={() => (artHover = key)}
               onpointerleave={() => artHover === key && (artHover = null)}
-              style="height:{dn(44)}px;border-radius:{rad(6)}px;background:{on ? active(p) : ''};--hover:{on ? active(p) : hover(p)}"
+              style="height:{dn(42)}px;border-radius:{rad(8)}px;background:{on ? active(p) : ''};--hover:{on ? active(p) : hover(p)}"
             >
-              <Nameplate id={user.nameplate} radius={6} t={artT(key)} opacity={offline && !on ? 0.45 : 1} />
+              <Nameplate id={user.nameplate} radius={8} t={artT(key)} opacity={offline && !on ? 0.45 : 1} />
               <div style="opacity:{offline && !on ? 0.55 : 1}" class="rel">
                 <StatusAvatar user={user.id} version={user.avatar_version} size={32} decoration={user.decoration} t={artT(key)} status={color} panel={channelSolid(p)} />
               </div>
@@ -178,16 +173,13 @@
             role="presentation"
             use:tip={manager ? 'Configurações do grupo' : null}
             onclick={() => manager && groupAdmin.openGroupSettings()}
-            style="border-radius:{rad(6)}px;--hover:{hover(p)}"
+            style="border-radius:{rad(8)}px;--hover:{hover(p)}"
           >
             <div class="truncate grow" style="font-size:{ts(15)}px;font-weight:700;color:{rgb(p.text)}">{app.selected?.name ?? ''}</div>
             {#if manager}<Icon glyph={icons.SETTINGS} size={13} color={rgb(p.muted)} />{/if}
           </div>
         </div>
         <div class="body scroll-y">
-          {#if manager}
-            {@render navItem(line.USER_PLUS, 'Convidar pessoas', app.invite_menu_open, openInvite)}
-          {/if}
           {#if app.selected}
             {@const group = app.selected}
             {@render section('CANAIS DE TEXTO', isManagerOfGroup ? { tip: 'Criar canal de texto', onclick: () => groupAdmin.openChannelEditor(false) } : undefined)}
@@ -211,9 +203,9 @@
                   role="presentation"
                   onclick={() => (watching ? stage.stopWatching(stream.user_id) : stage.watchStream(stream.user_id))}
                   use:tip={watching ? 'Parar de assistir' : isMe ? 'Ver prévia da sua tela' : `Assistir ${stream.display_name}`}
-                  style="height:{dn(34)}px;border-radius:{rad(6)}px;background:{watching ? hover(p) : ''};--hover:{hover(p)}"
+                  style="height:{dn(app.mobile ? 36 : 28)}px;border-radius:{rad(8)}px;background:{watching ? active(p) : ''};--hover:{hover(p)}"
                 >
-                  <Avatar user={stream.user_id} version={group.members.find((m) => m.id === stream.user_id)?.avatar_version ?? 0} size={22} />
+                  <Avatar user={stream.user_id} version={group.members.find((m) => m.id === stream.user_id)?.avatar_version ?? 0} size={18} />
                   <div class="truncate grow" style="font-size:{ts(FONT)}px;color:{rgb(watching ? p.text : p.muted)}">
                     {isMe ? 'Você' : stream.display_name}
                   </div>
@@ -233,6 +225,7 @@
 
 {#snippet channelRow(channel: Channel, on: boolean, bold: boolean, unread: number, live = 0, room = '', muted = false)}
   {@const stream = channel.kind === 'stream'}
+  {@const ink = rgb(on ? onAccent(p) : p.muted)}
   <div
     class="nav-item channel"
     class:on
@@ -243,35 +236,30 @@
       e.preventDefault();
       roomMenus.openRoom(room, `#${channel.name}`.toUpperCase(), e.clientX, e.clientY);
     }}
-    style="opacity:{muted && !on ? 0.55 : 1};height:{dn(40)}px;border-radius:{rad(6)}px;font-size:{ts(FONT + 1)}px;color:{rgb(on || bold ? p.text : p.muted)};font-weight:{bold ? 700 : 500};--hover:{hover(p)};--text:{rgb(p.text)};background:{on ? active(p) : 'transparent'}"
+    style="opacity:{muted && !on ? 0.55 : 1};height:{dn(app.mobile ? 40 : 30)}px;border-radius:{rad(8)}px;font-size:{ts(FONT + 1)}px;color:{on ? ink : rgb(bold ? p.text : p.muted)};font-weight:{bold || on ? 600 : 500};--hover:{hover(p)};--text:{rgb(p.text)};background:{on ? rgb(p.accent) : 'transparent'}"
   >
-    <LineIcon name={stream ? line.STAGE : line.HASH} size={20} color={rgb(on ? p.text : p.muted)} />
+    <LineIcon name={stream ? line.STAGE : line.HASH} size={16} color={ink} />
     <div class="truncate grow">{channel.name}</div>
-    {#if room && app.hasDraft(room)}<div class="noshrink" use:tip={'Rascunho salvo'}><LineIcon name={line.PENCIL} size={13} color={rgb(p.muted)} /></div>{/if}
-    {#if muted}<LineIcon name={line.bellOff} size={13} color={rgb(p.muted)} />{/if}
+    {#if room && app.hasDraft(room)}<div class="noshrink" use:tip={'Rascunho salvo'}><LineIcon name={line.PENCIL} size={13} color={ink} /></div>{/if}
+    {#if muted}<LineIcon name={line.bellOff} size={13} color={ink} />{/if}
     {#if channel.restricted}
-      <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={13} color={rgb(p.muted)} /></div>
+      <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={13} color={ink} /></div>
     {/if}
     {#if isManagerOfGroup}
-      <div class="gear center noshrink" role="presentation" onclick={(e) => { e.stopPropagation(); groupAdmin.openChannelEditor(stream, channel.id); }} use:tip={'Editar canal'} style="width:22px;height:22px;border-radius:{rad(5)}px;opacity:{on ? 1 : 0};--hover:{hover(p)}">
-        <LineIcon name={line.GEAR} size={14} color={rgb(p.muted)} />
+      <div class="gear center noshrink" role="presentation" onclick={(e) => { e.stopPropagation(); groupAdmin.openChannelEditor(stream, channel.id); }} use:tip={'Editar canal'} style="width:22px;height:22px;border-radius:{rad(5)}px;opacity:{on ? 1 : 0};--hover:{on ? 'rgb(0 0 0 / 0.16)' : hover(p)}">
+        <LineIcon name={line.GEAR} size={14} color={ink} />
       </div>
     {/if}
     {#if bold && unread > 0}<Badge count={unread} />{/if}
     {#if live > 0}
-      <div
-        class="noshrink"
-        style="padding:0 6px;height:18px;border-radius:{rad(5)}px;display:flex;align-items:center;background:{rgb(p.danger)};font-size:{ts(10)}px;font-weight:700;color:#ffffff"
-      >
-        {live} AO VIVO
-      </div>
+      <div class="noshrink" style="padding:0 5px;height:16px;border-radius:{rad(4)}px;display:flex;align-items:center;background:{rgb(p.danger)};font-size:{ts(9.5)}px;font-weight:700;letter-spacing:0.04em;color:#ffffff">{live} AO VIVO</div>
     {/if}
   </div>
 {/snippet}
 
 <style>
   .header {
-    height: 48px;
+    height: 44px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -280,7 +268,7 @@
   .find {
     flex: 1 1 0%;
     min-width: 0;
-    height: 30px;
+    height: 28px;
     padding: 0 8px;
     display: flex;
     align-items: center;
@@ -299,14 +287,14 @@
     padding: 8px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .nav-item {
     flex-shrink: 0;
-    padding: 0 10px;
+    padding: 0 8px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     cursor: pointer;
     font-weight: 500;
     transition:
@@ -343,7 +331,7 @@
   .group-title {
     flex: 1 1 0%;
     min-width: 0;
-    height: 34px;
+    height: 30px;
     padding: 0 6px;
     display: flex;
     align-items: center;
@@ -357,7 +345,7 @@
     background: var(--hover);
   }
   .stream-row {
-    margin-left: 30px;
+    margin-left: 24px;
     flex-shrink: 0;
     padding: 0 8px;
     display: flex;

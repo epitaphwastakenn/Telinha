@@ -285,7 +285,7 @@
               </div>
               <div
                 class="noshrink"
-                style="height:36px;padding:0 4px;display:flex;align-items:center;border-radius:9999px;background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)}"
+                style="height:36px;padding:0 4px;display:flex;align-items:center;border-radius:var(--ctl);background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)}"
               >
                 {@render step(!(v.uses > 1), '\u{E738}', -1)}
                 <div style="width:32px;height:28px;overflow:hidden;display:flex;align-items:center;justify-content:center">
@@ -350,7 +350,7 @@
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     cursor: pointer;
   }
   .close:hover {
@@ -377,7 +377,7 @@
   .step {
     width: 28px;
     height: 28px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     display: flex;
     align-items: center;
     justify-content: center;

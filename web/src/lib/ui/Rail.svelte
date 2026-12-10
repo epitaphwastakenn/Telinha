@@ -3,9 +3,9 @@
      joins a group. -->
 <script lang="ts">
   import { app, isDm } from '../state.svelte';
-  import { clock, elapsed, pulseValue, useClockWhen } from '../anim.svelte';
-  import { channelBg, mix, motionSpeed, railBg, railSolid, rgb, rgba, SERVER_RAIL_W } from '../theme';
-  import { glowCss, groupColor, gradient, railInitials } from '../style';
+  import { clock, elapsed } from '../anim.svelte';
+  import { active, channelBg, hoverBorder, motionSpeed, rad, railBg, railSolid, rgb, rgba, SERVER_RAIL_W } from '../theme';
+  import { groupColor, railInitials } from '../style';
   import { iconUrl } from '../api';
   import { line } from '../icons';
   import Badge from './Badge.svelte';
@@ -15,7 +15,7 @@
   import { friends } from '../friends.svelte';
   import { roomMenus } from '../roomMenu.svelte';
 
-  const TILE = 48;
+  const TILE = $derived(app.mobile ? 44 : 36);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
 
@@ -47,7 +47,6 @@
     }
     return out;
   });
-  useClockWhen(() => dmShortcuts.some((d) => d.live) || app.groups.some((g) => (app.room_streams[g.id]?.length ?? 0) > 0));
 
   let list: HTMLDivElement;
   let dragged = $state<string | null>(null);
@@ -114,40 +113,37 @@
 {#snippet pill(on: boolean, unread: boolean)}
   <div class="pillbox">
     {#if !on}
-      <div class="pill" style="height:{unread ? 8 : 0}px;background:{rgb(p.text)}"></div>
+      <div class="pill" style="height:{unread ? 6 : 0}px;background:{rgb(p.text)}"></div>
     {/if}
   </div>
 {/snippet}
 
 {#snippet liveDot()}
-  <div
-    class="abs center"
-    style="right:-2px;bottom:-2px;width:16px;height:16px;border-radius:9999px;background:{rgb(p.danger)};border:3px solid {rgb(railSolid(p))};box-shadow:{glowCss(p.danger, 0.3 + pulseValue(t, 0.9) * 0.5, 8)}"
-  ></div>
+  <div class="abs" style="right:-4px;bottom:-4px;width:12px;height:12px;border-radius:4px;border:2px solid {rgb(railSolid(p))};background:{rgb(p.danger)}"></div>
 {/snippet}
 
 {#snippet corner(count: number)}
-  <div class="abs" style="right:-4px;bottom:-4px;padding:3px;border-radius:9999px;background:{railBg(p)}">
+  <div class="abs" style="right:-6px;bottom:-6px;padding:2px;border-radius:calc(var(--ctl-sm) + 2px);background:{railBg(p)}">
     <Badge {count} />
   </div>
 {/snippet}
 
 <div class="rail-col" style="width:{SERVER_RAIL_W}px">
-  <div class="rail scroll-y" bind:this={list}>
+  <div class="rail scroll-y" bind:this={list} style="--tile:{TILE}px">
     {#if app.rail_pill}
       <div
         class="abs"
-        style="left:0;top:0;transform:translate3d(0, {app.rail_pill.top + 4}px, 0);height:{Math.max(app.rail_pill.bottom - app.rail_pill.top - 8, 0)}px;width:4px;border-radius:0 4px 4px 0;background:{rgb(p.text)}"
+        style="left:0;top:0;transform:translate3d(0, {app.rail_pill.top}px, 0);height:{Math.max(app.rail_pill.bottom - app.rail_pill.top, 0)}px;width:3px;border-radius:0 2px 2px 0;background:{rgb(p.accent)}"
       ></div>
     {/if}
-      <div use:tip={'Mensagens diretas e amigos'} class="slot home" bind:this={homeSlot} onclick={() => (app.mobile ? app.goHomeMobile() : app.goHome())} role="presentation" style="--accent:{rgb(p.accent)}">
+      <div use:tip={'Mensagens diretas e amigos'} class="slot home" bind:this={homeSlot} onclick={() => (app.mobile ? app.goHomeMobile() : app.goHome())} role="presentation" style="--hover-border:{hoverBorder(p)}">
         {@render pill(homeOn, false)}
         <div
           class="home-tile rel center"
           class:on={homeOn}
-          style="width:{TILE}px;height:{TILE}px;transform:scale({popScale('home')});background:{homeOn ? rgb(p.accent) : channelBg(p)}"
+          style="width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;transform:scale({popScale('home')});background:{homeOn ? rgb(p.accent) : channelBg(p)};border:1px solid {homeOn ? 'transparent' : rgba(p.glass_border)}"
         >
-          <img src="/brand.png" alt="" width="30" height="30" style="object-fit:contain" />
+          <img src="/brand.png" alt="" width="22" height="22" style="object-fit:contain" />
           {#if alerts > 0}{@render corner(alerts)}{/if}
         </div>
       </div>
@@ -161,7 +157,7 @@
           </div>
         </div>
     {/each}
-    <div class="noshrink" style="width:32px;height:2px;border-radius:9999px;background:{rgba(p.glass_border)}"></div>
+    <div class="noshrink" style="width:20px;height:1px;background:{rgba(p.glass_border)}"></div>
     {#each app.groups as group (group.id)}
       {@const on = !homeOn && selected === group.id}
       {@const online = app.room_online[group.id]?.length ?? 0}
@@ -172,16 +168,11 @@
         <div use:tip={`${group.name} · ${online} online${live > 0 ? ` · ${live} ao vivo` : ''}`} class="slot" class:dragged={dragged === group.id} bind:this={slots[group.id]} onpointerdown={(e) => slotDown(e, group.id)} onclick={() => openGroup(group.id)} oncontextmenu={(e) => { e.preventDefault(); roomMenus.openRoom(group.id, group.name.toUpperCase(), e.clientX, e.clientY, true); }} role="presentation">
           {@render pill(on, app.groupUnread(group.id) > 0)}
           <div class="rel">
-            <div class="tile center" class:on style="opacity:{app.isMuted(group.id) && !on ? 0.5 : 1};width:{TILE}px;height:{TILE}px;transform:scale({scale});--r:{on ? 16 : TILE / 2}px">
+            <div class="tile center" class:dim={!on && live === 0} style="--dim:{app.isMuted(group.id) && !on ? 0.45 : on || live > 0 ? 1 : 0.75};width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;transform:scale({scale})">
               {#if group.icon_version > 0}
                 <img src={iconUrl(group.id, group.icon_version)} alt="" style="width:{TILE}px;height:{TILE}px;object-fit:cover" />
               {:else}
-                <div
-                  class="center"
-                  style="width:100%;height:100%;background:{gradient(150, rgb(mix(color, 0xffffff, 0.18)), 0, rgb(mix(color, 0x000000, 0.12)), 1, TILE, TILE)};color:#ffffff;font-size:17px;font-weight:700"
-                >
-                  {railInitials(group.name)}
-                </div>
+                <div class="center" style="width:100%;height:100%;background:{rgb(color)};color:#ffffff;font-size:13px;font-weight:700">{railInitials(group.name)}</div>
               {/if}
             </div>
             {#if live > 0}{@render liveDot()}{/if}
@@ -189,14 +180,14 @@
           </div>
         </div>
     {/each}
-      <div use:tip={'Criar ou entrar em um grupo'} class="slot add" onclick={openCreate} role="presentation" style="--green:{rgb(p.green)}">
+      <div use:tip={'Criar ou entrar em um grupo'} class="slot add" onclick={openCreate} role="presentation" style="--hover-border:{hoverBorder(p)};--text:{rgb(p.text)}">
         <div
           class="add-tile center"
           class:on={app.create_group_open}
-          style="width:{TILE}px;height:{TILE}px;background:{app.create_group_open ? rgb(p.green) : channelBg(p)}"
+          style="width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;border:1px dashed {app.create_group_open ? hoverBorder(p) : rgba(p.glass_border)};background:{app.create_group_open ? active(p) : 'transparent'}"
         >
-          <div class="plus" style="color:{app.create_group_open ? '#ffffff' : rgb(p.green)}">
-            <LineIcon name={line.PLUS} size={22} />
+          <div class="plus" style="color:{rgb(app.create_group_open ? p.text : p.muted)}">
+            <LineIcon name={line.PLUS} size={16} />
           </div>
         </div>
       </div>
@@ -219,13 +210,13 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
-    padding: 12px 0;
+    gap: 6px;
+    padding: 10px 0;
   }
   .slot {
     position: relative;
-    width: 72px;
-    height: 48px;
+    width: 100%;
+    height: var(--tile);
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -246,58 +237,52 @@
     align-items: center;
   }
   .pill {
-    width: 4px;
-    border-radius: 0 4px 4px 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
     transition: height 0.18s var(--ease);
   }
   .slot:hover .pill {
-    height: 20px !important;
+    height: 16px !important;
   }
   .home-tile {
-    border-radius: 24px;
     transition:
-      border-radius 0.22s var(--ease),
+      border-color var(--hover-time) var(--ease),
       background-color 0.18s var(--ease);
   }
-  .home-tile.on,
-  .slot.home:hover .home-tile {
-    border-radius: 16px;
-  }
-  .slot.home:hover .home-tile {
-    background: var(--accent) !important;
+  .slot.home:hover .home-tile:not(.on) {
+    border-color: var(--hover-border) !important;
   }
   .tile {
     flex-shrink: 0;
     overflow: hidden;
-    border-radius: var(--r);
+    opacity: var(--dim);
     transition:
-      border-radius 0.22s var(--ease),
+      filter 0.18s var(--ease),
       opacity 0.18s var(--ease);
   }
+  .tile.dim {
+    filter: saturate(0.2);
+  }
   .slot:hover .tile {
-    border-radius: 16px;
+    filter: none;
+    opacity: 1;
   }
   .add-tile {
-    border-radius: 24px;
     transition:
-      border-radius 0.22s var(--ease),
+      border-color var(--hover-time) var(--ease),
       background-color 0.18s var(--ease),
       transform 0.15s var(--ease);
   }
   .slot.add:active .add-tile {
     transform: scale(0.95);
   }
-  .add-tile.on,
   .slot.add:hover .add-tile {
-    border-radius: 16px;
-  }
-  .slot.add:hover .add-tile {
-    background: var(--green) !important;
+    border-color: var(--hover-border) !important;
   }
   .plus {
     transition: color 0.18s var(--ease);
   }
   .slot.add:hover .plus {
-    color: #ffffff !important;
+    color: var(--text) !important;
   }
 </style>

@@ -29,7 +29,7 @@
   .chip {
     height: 30px;
     padding: 0 12px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     gap: 8px;

@@ -51,7 +51,7 @@
 
 {#snippet pill(cp: Palette, style: string, body: Snippet)}
   <div
-    style="padding:0 9px;height:24px;display:flex;align-items:center;gap:6px;border-radius:9999px;font-size:{ts(FONT_SM - 0.5)}px;color:{rgb(cp.text)};{style}"
+    style="padding:0 9px;height:24px;display:flex;align-items:center;gap:6px;border-radius:var(--ctl-sm);font-size:{ts(FONT_SM - 0.5)}px;color:{rgb(cp.text)};{style}"
   >
     {@render body()}
   </div>
@@ -285,7 +285,7 @@
         role="presentation"
         use:tip={{ text: 'Fechar', keys: 'Esc' }}
         onclick={() => profile.closeFull()}
-        style="top:12px;right:12px;width:32px;height:32px;border-radius:9999px;cursor:pointer"
+        style="top:12px;right:12px;width:32px;height:32px;border-radius:var(--ctl);cursor:pointer"
       >
         <LineIcon name={line.X} size={16} color="#ffffff" />
       </div>

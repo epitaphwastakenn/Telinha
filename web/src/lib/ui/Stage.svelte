@@ -4,7 +4,7 @@
 <script lang="ts">
   import { app } from '../state.svelte';
   import { clock, lerp } from '../anim.svelte';
-  import { rad, rgba, withAlpha } from '../theme';
+  import { withAlpha } from '../theme';
   import { glowCss } from '../style';
   import { stage } from '../stage.svelte';
   import type { StreamInfo } from '../types';
@@ -89,9 +89,14 @@
   style={cinema
     ? 'gap:8px;'
     : !fullscreen
-      ? `border-radius:${rad(18)}px;background:${withAlpha(p.base, 0.35)};border:1px solid ${rgba(p.glass_border)};padding:8px;gap:8px;`
+      ? 'padding:8px;gap:8px;'
       : ''}
 >
+  {#if !cinema && !fullscreen && streams.length > 0}
+    {#each ['top:0;left:0;border-width:2px 0 0 2px', 'top:0;right:0;border-width:2px 2px 0 0', 'bottom:0;left:0;border-width:0 0 2px 2px', 'bottom:0;right:0;border-width:0 2px 2px 0'] as mark (mark)}
+      <div class="abs" style="{mark};width:14px;height:14px;border-style:solid;border-color:{withAlpha(p.text, 0.38)};pointer-events:none"></div>
+    {/each}
+  {/if}
   {#if streams.length === 0}
     <div class="centered"><StageEmpty /></div>
   {:else if moving}

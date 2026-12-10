@@ -58,7 +58,7 @@
   .pill {
     height: 34px;
     padding: 0 14px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     gap: 8px;

@@ -5,7 +5,6 @@
   import { app, isDm } from '../../state.svelte';
   import { easeOutQuint, popTransition } from '../../anim.svelte';
   import { FONT_SM, rad, rgb, rgba, ts, withAlpha } from '../../theme';
-  import { glowCss } from '../../style';
   import * as icons from '../../icons';
   import { line } from '../../icons';
   import { avatarVersion, DRAW_SWATCHES, DRAW_WIDTHS, keysShown, QUICK_REACTIONS, stage } from '../../stage.svelte';
@@ -121,7 +120,7 @@
   });
 
   const border = $derived(
-    pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.accent, 0.2 + 0.35 * hoverAnim) : rgba(p.glass_border),
+    pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.text, 0.14 + 0.2 * hoverAnim) : rgba(p.glass_border),
   );
 </script>
 
@@ -150,7 +149,7 @@
   }}
   oncontextmenu={(e) => e.preventDefault()}
   style="background:{frame ? '#000000ff' : rgba(p.glass_elevated)};{idle && frame && (fullscreen || bare) ? 'cursor:none;' : ''}{!fullscreen && !bare
-    ? `border-radius:${rad(16)}px;border:1px solid ${border};${hovered ? `box-shadow:${glowCss(p.accent, 0.18 * hoverAnim, 24)};` : ''}`
+    ? `border-radius:${rad(12)}px;border:1px solid ${border};`
     : ''}{extra}"
 >
   {#if frame}
@@ -624,7 +623,7 @@
     width: 26px;
     height: 26px;
     padding: 0;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     border: 1px solid transparent;
     background: transparent;
     display: inline-flex;
@@ -647,7 +646,7 @@
     height: 30px;
     padding: 0;
     border: none;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     background: transparent;
     display: inline-flex;
     align-items: center;

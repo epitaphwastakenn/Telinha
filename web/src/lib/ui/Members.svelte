@@ -132,9 +132,7 @@
     <ResizeHandle right={false} active={app.resizing_members} kind="members" />
     <div style="height:32px;opacity:{fade};display:flex;align-items:center;gap:8px;padding-left:4px">
       <div style="font-size:{ts(FONT)}px;font-weight:700;color:{rgb(p.text)}">Pessoas</div>
-      <div style="padding:0 6px;border-radius:9999px;background:{withAlpha(p.green, 0.14)};font-size:{ts(10)}px;font-weight:600;color:{rgb(p.green)}">
-        {online} online
-      </div>
+      <div style="font-size:{ts(11)}px;color:{withAlpha(p.text, 0.62)}">{online} online</div>
       <div class="grow"></div>
       <div
         class="icon-btn"
@@ -149,7 +147,7 @@
     <div class="list scroll-y" style="opacity:{fade}">
       {#each rows as row, i (row.member.id)}
         {#if i === 0 || rows[i - 1].rank !== row.rank}
-          <div style="padding:10px 4px 4px;display:flex;gap:4px;font-size:{ts(9.5)}px;font-weight:700;color:{rgb(row.rank === 0 ? p.danger : p.muted)}">
+          <div style="padding:10px 4px 4px;display:flex;gap:4px;font-size:{ts(10.5)}px;font-weight:700;letter-spacing:0.04em;color:{rgb(row.rank === 0 ? p.danger : p.muted)}">
             {row.rank === 0 ? 'AO VIVO' : row.rank === 1 ? 'ONLINE' : 'OFFLINE'}
             <div style="opacity:0.7">— {rankCounts[row.rank]}</div>
           </div>
@@ -165,11 +163,11 @@
           onpointerleave={() => artHover === key && (artHover = null)}
           onclick={(e) => profile.openCard(row.member.id, e.clientX, e.clientY)}
           oncontextmenu={(e) => groupAdmin.openMemberMenu(e, row.member.id)}
-          style="height:{dn(46)}px;border-radius:{rad(10)}px;opacity:{row.rank === 2 ? 0.5 : 1};--hover:{hover(p)}"
+          style="height:{dn(app.mobile ? 46 : 40)}px;border-radius:{rad(8)}px;opacity:{row.rank === 2 ? 0.5 : 1};--hover:{hover(p)}"
         >
-          <Nameplate id={row.member.nameplate} radius={10} t={artT(key)} />
+          <Nameplate id={row.member.nameplate} radius={8} t={artT(key)} />
           <div class="rel">
-            <StatusAvatar user={row.member.id} version={row.member.avatar_version} size={30} decoration={row.member.decoration} t={artT(key)} status={row.color} panel={p.panel} />
+            <StatusAvatar user={row.member.id} version={row.member.avatar_version} size={28} decoration={row.member.decoration} t={artT(key)} status={row.color} panel={p.panel} />
           </div>
           <div class="grow rel">
             <div style="display:flex;align-items:center;gap:4px">
@@ -234,7 +232,7 @@
   }
   .panel {
     height: 100%;
-    padding: 10px;
+    padding: 6px 8px 8px;
     gap: 8px;
     display: flex;
     flex-direction: column;
@@ -242,7 +240,7 @@
   .list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     flex: 1 1 0%;
     min-height: 0;
   }

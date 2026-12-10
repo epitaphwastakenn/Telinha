@@ -103,14 +103,14 @@ export const FONT_SM = 12;
 export const FONT = 13;
 export const FONT_MD = 14;
 export const INPUT_H = 38;
-export const BTN_H = 36;
+export const BTN_H = 32;
 export const ACCENT_SWATCHES = [0xf4f4f5, 0xa78bfa, 0x818cf8, 0x60a5fa, 0x38bdf8, 0x2dd4bf, 0x4ade80, 0xfacc15, 0xfb923c, 0xf87171, 0xf472b6];
 export const SIDEBAR_MIN = 210;
 export const SIDEBAR_MAX = 420;
 export const MEMBERS_MIN = 240;
 export const MEMBERS_MAX = 500;
 export const RAIL_W = 64;
-export const SERVER_RAIL_W = 72;
+export const SERVER_RAIL_W = 56;
 
 export interface PhotoBackdrop {
   file: string;
@@ -281,7 +281,7 @@ export function applyMetrics(s: Settings) {
 /** Scaled text size, in px. */
 export const ts = (v: number) => v * metrics.text;
 /** Scaled corner radius. */
-export const rad = (v: number) => v * metrics.radius;
+export const rad = (v: number) => (v >= 900 ? 6 : v >= 20 ? 10 : v >= 11 ? 8 : v >= 7 ? 6 : v >= 5 ? 4 : v > 0 ? 3 : 0) * metrics.radius;
 /** Density-scaled length (row heights, paddings). */
 export const dn = (v: number) => Math.round(v * metrics.density);
 
@@ -394,9 +394,10 @@ export const contentSolid = (p: Palette) => (isLight(p) ? p.panel : mix(p.panel,
 export const railBg = (p: Palette) => glass(p, railSolid(p));
 export const channelBg = (p: Palette) => glass(p, channelSolid(p));
 export const contentBg = (p: Palette) => glass(p, contentSolid(p));
-export const hover = (p: Palette) => withAlpha(p.accent, 0.12);
-export const active = (p: Palette) => withAlpha(p.accent, 0.22);
-export const hoverBorder = (p: Palette) => withAlpha(p.accent, 0.35);
+export const hover = (p: Palette) => withAlpha(p.text, 0.06);
+export const active = (p: Palette) => withAlpha(p.text, 0.1);
+export const hoverBorder = (p: Palette) => withAlpha(p.text, 0.28);
+export const onAccent = (p: Palette) => readableName(0xffffff, p.accent);
 
 // ---- Color helpers ---------------------------------------------------------------
 

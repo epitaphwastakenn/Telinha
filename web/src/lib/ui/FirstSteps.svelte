@@ -69,7 +69,7 @@
   .x {
     width: 26px;
     height: 26px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     cursor: pointer;
   }
   .x:hover {
@@ -98,6 +98,6 @@
     width: 30px;
     height: 30px;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
   }
 </style>

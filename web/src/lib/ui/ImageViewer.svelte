@@ -226,7 +226,7 @@
     width: 46px;
     height: 46px;
     margin-top: -23px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     justify-content: center;
