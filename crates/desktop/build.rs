@@ -33,7 +33,7 @@ fn worker(version: &str) {
     let bundled = Command::new("node")
         .arg(root.join("node_modules/esbuild/bin/esbuild"))
         .arg(root.join("src/index.ts"))
-        .args(["--bundle", "--format=esm", "--target=es2022", "--log-level=warning"])
+        .args(["--bundle", "--format=esm", "--target=es2022", "--log-level=warning", "--minify"])
         .arg(format!("--define:TELINHA_BUILD=\"{build}\""))
         .arg(format!("--define:TELINHA_VERSION=\"{version}\""))
         .arg(format!("--outfile={}", out.join("worker.js").display()))

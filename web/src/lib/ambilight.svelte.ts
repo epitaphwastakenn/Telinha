@@ -1,15 +1,19 @@
 // Ultra-lightweight dynamic Ambilight sampler: reads a tiny 6×4 pixel grid (24 pixels!)
-// from the active watched video stream at ~4.5 Hz (220ms) ONLY while visible, then lets
-// GPU CSS transitions interpolate the 4 edge zones smoothly at full monitor refresh rate.
+// from the active watched video stream every 350ms (500ms on phones, which never read
+// pixels back) ONLY while ambilight is on and a stream is live, then lets GPU CSS
+// transitions interpolate the 4 edge zones smoothly at full monitor refresh rate.
 
+import { untrack } from 'svelte';
 import { isWindowPaused } from './anim.svelte';
 import { app } from './state.svelte';
 import { stage } from './stage.svelte';
+import { getVideoElement } from './ui/stage/FrameView.svelte';
 import { hsvToRgb, mix, rgbToHsv } from './theme';
 
 const SAMPLE_W = 6;
 const SAMPLE_H = 4;
-const SAMPLE_MS = 220;
+const sampleMs = 350;
+const sampleMsMobile = 500;
 
 export interface AmbilightZones {
   top: number;
@@ -64,33 +68,65 @@ class AmbilightState {
   private canvas: OffscreenCanvas | null = null;
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopRoot: (() => void) | null = null;
 
   start(): () => void {
-    if (this.timer) return () => {};
-    this.timer = setInterval(() => this.sample(), SAMPLE_MS);
+    if (this.timer || this.stopRoot) return () => {};
+    this.stopRoot = $effect.root(() => {
+      $effect(() => {
+        const wanted = (app.settings.ambilight || stage.cinema_mode) && (app.frames_live || app.sharing);
+        if (!wanted) {
+          untrack(() => this.deactivate());
+          return;
+        }
+        const timer = setInterval(() => this.sample(), app.mobile ? sampleMsMobile : sampleMs);
+        this.timer = timer;
+        untrack(() => this.sample());
+        return () => {
+          clearInterval(timer);
+          if (this.timer === timer) this.timer = null;
+        };
+      });
+    });
     return () => {
+      this.stopRoot?.();
+      this.stopRoot = null;
       if (this.timer) clearInterval(this.timer);
       this.timer = null;
+      this.deactivate();
     };
   }
 
-  /** Picks the primary watched ImageBitmap on stage (pinned first, then watched friend, then self preview). */
-  private pickBitmap(): ImageBitmap | null {
+  private deactivate() {
+    if (this.zones.active) this.zones = { ...this.zones, active: false, energy: 0 };
+  }
+
+  /** Picks the primary watched picture on stage (pinned first, then watched friend, then self preview). */
+  private pickSource(): ImageBitmap | HTMLVideoElement | null {
+    const sourceOf = (userId: string): ImageBitmap | HTMLVideoElement | null => {
+      const f = stage.frames[userId];
+      if (f instanceof ImageBitmap) return f.width > 0 && f.height > 0 ? f : null;
+      if (f instanceof MediaStream) {
+        const videoEl = getVideoElement(userId);
+        if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0) return videoEl;
+      }
+      return null;
+    };
     if (stage.focused) {
-      const f = stage.frames[stage.focused];
-      if (f instanceof ImageBitmap) return f;
+      const f = sourceOf(stage.focused);
+      if (f) return f;
     }
     const me = app.me();
     for (const s of app.streams) {
       if (s.user_id !== me && app.watching.has(s.user_id)) {
-        const f = stage.frames[s.user_id];
-        if (f instanceof ImageBitmap) return f;
+        const f = sourceOf(s.user_id);
+        if (f) return f;
       }
     }
     for (const s of app.streams) {
       if (app.watching.has(s.user_id)) {
-        const f = stage.frames[s.user_id];
-        if (f instanceof ImageBitmap) return f;
+        const f = sourceOf(s.user_id);
+        if (f) return f;
       }
     }
     return null;
@@ -98,37 +134,29 @@ class AmbilightState {
 
   private sample() {
     if (isWindowPaused() || (!app.settings.ambilight && !stage.cinema_mode)) {
-      if (this.zones.active) this.zones = { ...this.zones, active: false, energy: 0 };
+      this.deactivate();
       return;
     }
 
     const accent = app.palette.accent;
-    // Theme-color Ambilight mode (mode === 1): zero pixel readback needed!
-    if (app.settings.ambilight_mode === 1) {
-      const hasLive = app.frames_live || app.sharing || stage.cinema_mode;
-      if (!hasLive) {
-        if (this.zones.active) this.zones = { ...this.zones, active: false, energy: 0 };
+    if (app.settings.ambilight_mode === 1 || app.mobile) {
+      if (!(app.frames_live || app.sharing || stage.cinema_mode)) {
+        this.deactivate();
         return;
       }
       const [h, s, v] = rgbToHsv(accent);
       const warm = hsvToRgb((h + 34) % 360, s, v);
       const cool = hsvToRgb((h + 326) % 360, s * 0.9, v);
-      this.zones = {
-        top: accent,
-        bottom: mix(warm, cool, 0.5),
-        left: warm,
-        right: cool,
-        primary: accent,
-        secondary: warm,
-        energy: 0.85,
-        active: true,
-      };
+      const bottom = mix(warm, cool, 0.5);
+      const z = this.zones;
+      if (z.active && z.top === accent && z.bottom === bottom && z.left === warm && z.right === cool && z.energy === 0.85) return;
+      this.zones = { top: accent, bottom, left: warm, right: cool, primary: accent, secondary: warm, energy: 0.85, active: true };
       return;
     }
 
-    const bitmap = this.pickBitmap();
-    if (!bitmap || bitmap.width === 0 || bitmap.height === 0) {
-      if (this.zones.active) this.zones = { ...this.zones, active: false, energy: 0 };
+    const source = this.pickSource();
+    if (!source) {
+      this.deactivate();
       return;
     }
 
@@ -138,7 +166,7 @@ class AmbilightState {
         this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
       }
       if (!this.ctx) return;
-      this.ctx.drawImage(bitmap, 0, 0, SAMPLE_W, SAMPLE_H);
+      this.ctx.drawImage(source, 0, 0, SAMPLE_W, SAMPLE_H);
       const data = this.ctx.getImageData(0, 0, SAMPLE_W, SAMPLE_H).data;
 
       const [top, eTop] = avgZone(

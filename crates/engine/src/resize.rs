@@ -5,16 +5,18 @@ use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer
 pub struct Scaler {
     resizer: Resizer,
     options: ResizeOptions,
-    dst: Image<'static>,
+    dst_size: (u32, u32),
+    dst: Option<Image<'static>>,
     out: Vec<u8>,
 }
 
 impl Scaler {
-    pub fn new((dst_w, dst_h): (u32, u32)) -> Self {
+    pub fn new(dst_size: (u32, u32)) -> Self {
         Self {
             resizer: Resizer::new(),
             options: ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)),
-            dst: Image::new(dst_w, dst_h, PixelType::U8x4),
+            dst_size,
+            dst: None,
             out: Vec::new(),
         }
     }
@@ -23,18 +25,18 @@ impl Scaler {
         if frame.nv12 || frame.texture.is_some() {
             return Ok(frame);
         }
-        let (dw, dh) = (self.dst.width(), self.dst.height());
+        let (dw, dh) = self.dst_size;
         let captured_at = frame.captured_at;
         let native_width = frame.native_width;
         let native_height = frame.native_height;
         if frame.width == dw && frame.height == dh {
             return Ok(frame);
         }
+        let dst = self.dst.get_or_insert_with(|| Image::new(dw, dh, PixelType::U8x4));
         let src = Image::from_vec_u8(frame.width, frame.height, frame.data, PixelType::U8x4)?;
-        self.resizer
-            .resize(&src, &mut self.dst, Some(&self.options))?;
+        self.resizer.resize(&src, dst, Some(&self.options))?;
         self.out.clear();
-        self.out.extend_from_slice(self.dst.buffer());
+        self.out.extend_from_slice(dst.buffer());
         Ok(VideoFrame {
             data: std::mem::take(&mut self.out),
             texture: None,

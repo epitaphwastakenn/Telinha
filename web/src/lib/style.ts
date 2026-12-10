@@ -3,6 +3,7 @@
 // and the shared widget looks of crates/app/src/ui/widgets.rs.
 
 import { rgb, rgba, withAlpha, mix } from './theme';
+import { app } from './state.svelte';
 
 export interface Shadow {
   color: string;
@@ -14,7 +15,8 @@ export interface Shadow {
 
 /** A GPUI `BoxShadow` list as CSS `box-shadow`. */
 export function boxShadow(list: Shadow[]): string {
-  return list.map((s) => `${s.x}px ${s.y}px ${s.blur * 2}px ${s.spread}px ${s.color}`).join(', ');
+  const cap = app.mobile ? 24 : Infinity;
+  return list.map((s) => `${s.x}px ${s.y}px ${Math.min(s.blur * 2, cap)}px ${s.spread}px ${s.color}`).join(', ');
 }
 
 /** Soft colored glow, used for primary actions and live elements. */

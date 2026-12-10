@@ -3,7 +3,7 @@
      settings button. -->
 <script lang="ts">
   import { app, isDm } from '../state.svelte';
-  import { clock, pulseValue, useClock } from '../anim.svelte';
+  import { clock, pulseValue, useClockWhen } from '../anim.svelte';
   import { FONT, FONT_SM, hover, mix, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss, gradient } from '../style';
   import { nameStyle } from '../fonts';
@@ -20,7 +20,6 @@
   import { settingsUi } from '../settings.svelte';
   import { roomMenus } from '../roomMenu.svelte';
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const user = $derived(app.user!);
@@ -62,6 +61,7 @@
     }
     return rows;
   });
+  useClockWhen(() => app.settings.motion !== 0 && (!!livePlace || ((!!user.decoration || !!user.nameplate) && (!app.settings.still_art || hovered))));
 </script>
 
 <div

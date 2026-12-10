@@ -1,11 +1,13 @@
 import { invoke } from './api';
 import { mentionsUser } from './chatText';
 import { animating } from './anim.svelte';
+import { untrack } from 'svelte';
 import { app, channelsOf, hooks } from './state.svelte';
 import type { ChatMessage, Group, MessagePage } from './types';
 
 const recentMax = 12;
 const saveDelay = 1500;
+const draftDelay = 350;
 const concurrency = 3;
 
 export function readStore<T>(key: string, fallback: T): T {
@@ -45,6 +47,8 @@ class ChatMemory {
   private seenAtBoot: Record<string, number> = {};
   private user: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private draftTimer: ReturnType<typeof setTimeout> | null = null;
+  private draftRoom: string | null = null;
   private watching = false;
   private run = 0;
 
@@ -63,14 +67,35 @@ class ChatMemory {
     app.chat.drafts = { ...drafts, ...app.chat.drafts };
     if (this.watching) return;
     this.watching = true;
+    addEventListener('pagehide', () => this.saveDrafts());
     $effect.root(() => {
       $effect(() => {
         const open = app.chat.draft_room;
-        const drafts = { ...$state.snapshot(app.chat.drafts) };
-        if (open && app.chat.draft.trim() && !app.chat.editing) drafts[open] = app.chat.draft;
-        this.schedule(() => this.user && writeStore(this.key('drafts'), drafts));
+        void app.chat.draft;
+        void app.chat.editing;
+        for (const room in app.chat.drafts) void app.chat.drafts[room];
+        untrack(() => {
+          if (open === this.draftRoom) return this.queueDrafts();
+          this.draftRoom = open;
+          this.saveDrafts();
+        });
       });
     });
+  }
+
+  private queueDrafts() {
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = setTimeout(() => this.saveDrafts(), draftDelay);
+  }
+
+  private saveDrafts() {
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = null;
+    if (!this.user) return;
+    const open = app.chat.draft_room;
+    const drafts = { ...$state.snapshot(app.chat.drafts) };
+    if (open && app.chat.draft.trim() && !app.chat.editing) drafts[open] = app.chat.draft;
+    writeStore(this.key('drafts'), drafts);
   }
 
   private schedule(save: () => void) {

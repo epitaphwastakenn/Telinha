@@ -1,6 +1,6 @@
 use anyhow::Result;
 use crossbeam_channel::TrySendError;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 use wasapi::{
     AudioClient, DeviceEnumerator, Direction, SampleType, SessionState, StreamMode, WaveFormat,
@@ -211,6 +211,10 @@ fn refresh_process_names(system: &mut sysinfo::System) {
 
 fn desktop_process_ids(system: &mut sysinfo::System) -> Vec<u32> {
     refresh_process_names(system);
+    desktop_candidates(system, &audio_session_pids())
+}
+
+fn audio_session_pids() -> Vec<u32> {
     let _ = wasapi::initialize_mta();
     let Ok(sessions) = DeviceEnumerator::new()
         .and_then(|e| e.get_default_device(&Direction::Render))
@@ -221,13 +225,18 @@ fn desktop_process_ids(system: &mut sysinfo::System) -> Vec<u32> {
     };
     let mut pids = Vec::new();
     for index in 0..sessions.get_count().unwrap_or(0) {
-        let Some(pid) = sessions
-            .get_session(index)
-            .ok()
-            .and_then(|s| s.get_process_id().ok())
-        else {
-            continue;
-        };
+        if let Some(pid) = sessions.get_session(index).ok().and_then(|s| s.get_process_id().ok())
+            && !pids.contains(&pid)
+        {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+fn desktop_candidates(system: &sysinfo::System, sessions: &[u32]) -> Vec<u32> {
+    let mut pids = Vec::new();
+    for &pid in sessions {
         let Some((_, root)) = application_root(system, pid) else {
             continue;
         };
@@ -530,21 +539,46 @@ fn start_live_mix(
         let mut system = sysinfo::System::new();
         let mut target = initial;
         let mut open: Vec<u32> = Vec::new();
+        let mut last_target: Option<AudioShareTarget> = None;
+        let mut known_pids: HashSet<u32> = HashSet::new();
+        let mut last_sessions: Vec<u32> = Vec::new();
+        let mut selected: Vec<u32> = Vec::new();
         loop {
             while let Ok(next) = target_rx.try_recv() {
                 target = next;
             }
+            let changed = last_target.as_ref() != Some(&target);
+            if changed {
+                last_target = Some(target.clone());
+            }
             let desired = match &target {
                 AudioShareTarget::Muted => Vec::new(),
                 AudioShareTarget::Desktop => {
-                    let candidates = desktop_process_ids(&mut system);
-                    select_sources(&system, candidates)
+                    let sessions = audio_session_pids();
+                    known_pids.retain(|pid| sessions.contains(pid));
+                    let fresh = sessions.iter().any(|pid| !known_pids.contains(pid));
+                    if changed || fresh {
+                        refresh_process_names(&mut system);
+                        known_pids.extend(sessions.iter().copied());
+                    }
+                    if changed || fresh || sessions != last_sessions {
+                        selected = select_sources(&system, desktop_candidates(&system, &sessions));
+                        last_sessions = sessions;
+                    }
+                    selected.clone()
                 }
                 AudioShareTarget::Processes(pids) => {
-                    refresh_process_names(&mut system);
-                    select_sources(&system, pids.clone())
+                    if changed || !selected.iter().all(|pid| open.contains(pid)) {
+                        refresh_process_names(&mut system);
+                        selected = select_sources(&system, pids.clone());
+                    }
+                    selected.clone()
                 }
             };
+            if !matches!(target, AudioShareTarget::Desktop) {
+                last_sessions.clear();
+                known_pids.clear();
+            }
             for pid in open.iter().filter(|pid| !desired.contains(pid)) {
                 let _ = source_tx.send(SourceChange::Remove(*pid));
             }

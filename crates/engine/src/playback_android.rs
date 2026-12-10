@@ -5,9 +5,10 @@
 use anyhow::{Context, Result, anyhow};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::cell::UnsafeCell;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::realtime::AudioPacket;
@@ -34,17 +35,73 @@ fn soft_clip(x: f32) -> f32 {
     if magnitude <= KNEE { x } else { x.signum() * (KNEE + (1. - KNEE) * ((magnitude - KNEE) / (1. - KNEE)).tanh()) }
 }
 
+const RING_CAPACITY: usize = 32_768;
+
+struct RingBuf {
+    buf: Box<[UnsafeCell<f32>]>,
+    mask: usize,
+    read: AtomicUsize,
+    write: AtomicUsize,
+}
+
+unsafe impl Sync for RingBuf {}
+
+impl RingBuf {
+    fn new(capacity: usize) -> Self {
+        let capacity = capacity.next_power_of_two();
+        Self { buf: (0..capacity).map(|_| UnsafeCell::new(0.)).collect(), mask: capacity - 1, read: AtomicUsize::new(0), write: AtomicUsize::new(0) }
+    }
+
+    fn len(&self) -> usize {
+        self.write.load(Ordering::Acquire).wrapping_sub(self.read.load(Ordering::Acquire))
+    }
+
+    fn push(&self, samples: &[f32]) -> bool {
+        let write = self.write.load(Ordering::Relaxed);
+        let read = self.read.load(Ordering::Acquire);
+        if self.buf.len() - write.wrapping_sub(read) < samples.len() {
+            return false;
+        }
+        for (i, &sample) in samples.iter().enumerate() {
+            unsafe { *self.buf[write.wrapping_add(i) & self.mask].get() = sample };
+        }
+        self.write.store(write.wrapping_add(samples.len()), Ordering::Release);
+        true
+    }
+
+    fn pop_into(&self, out: &mut [f32], map: impl Fn(f32) -> f32) -> usize {
+        let read = self.read.load(Ordering::Relaxed);
+        let write = self.write.load(Ordering::Acquire);
+        let count = write.wrapping_sub(read).min(out.len());
+        for (i, slot) in out[..count].iter_mut().enumerate() {
+            *slot = map(unsafe { *self.buf[read.wrapping_add(i) & self.mask].get() });
+        }
+        self.read.store(read.wrapping_add(count), Ordering::Release);
+        count
+    }
+
+    fn skip_to(&self, keep: usize) {
+        let read = self.read.load(Ordering::Relaxed);
+        let write = self.write.load(Ordering::Acquire);
+        let excess = write.wrapping_sub(read).saturating_sub(keep);
+        if excess > 0 {
+            self.read.store(read.wrapping_add(excess), Ordering::Release);
+        }
+    }
+}
+
 /// What the device callback and the decoding thread share.
 struct Queue {
     /// Interleaved stereo samples waiting for the device.
-    samples: Mutex<VecDeque<f32>>,
+    samples: RingBuf,
     /// The device plays only once enough is queued, and goes quiet again when starved.
     playing: AtomicBool,
+    trim: AtomicBool,
 }
 
 /// Plays the Opus packets until the sender goes away, at `volume` (0 to 2, read live).
 pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Result<()> {
-    let queue = Arc::new(Queue { samples: Mutex::new(VecDeque::new()), playing: AtomicBool::new(false) });
+    let queue = Arc::new(Queue { samples: RingBuf::new(RING_CAPACITY), playing: AtomicBool::new(false), trim: AtomicBool::new(false) });
     let device = cpal::default_host().default_output_device().context("sem saída de áudio")?;
     let config = cpal::StreamConfig {
         channels: 2,
@@ -58,21 +115,18 @@ pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Resu
                 &config,
                 move |out: &mut [f32], _| {
                     let vol = f32::from_bits(volume.load(Ordering::Relaxed));
-                    let mut samples = queue.samples.lock().unwrap_or_else(PoisonError::into_inner);
-                    if !queue.playing.load(Ordering::Relaxed) {
+                    if queue.trim.swap(false, Ordering::Acquire) {
+                        queue.samples.skip_to(PREFILL_FRAMES * 2);
+                    }
+                    if !queue.playing.load(Ordering::Acquire) {
                         out.fill(0.);
                         return;
                     }
-                    for sample in out.iter_mut() {
-                        *sample = match samples.pop_front() {
-                            Some(_) if vol <= 0.001 => 0.,
-                            Some(value) => soft_clip(value * vol),
-                            None => {
-                                // Starved: stay quiet until the queue refills.
-                                queue.playing.store(false, Ordering::Relaxed);
-                                0.
-                            }
-                        };
+                    let filled = queue.samples.pop_into(out, |value| if vol <= 0.001 { 0. } else { soft_clip(value * vol) });
+                    if filled < out.len() {
+                        // Starved: stay quiet until the queue refills.
+                        out[filled..].fill(0.);
+                        queue.playing.store(false, Ordering::Release);
                     }
                 },
                 |error| eprintln!("[Áudio] {error}"),
@@ -92,7 +146,8 @@ pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Resu
     let mut disconnected = false;
 
     loop {
-        match packets.recv_timeout(Duration::from_millis(10)) {
+        let wait = if waiting.is_empty() { Duration::from_millis(250) } else { Duration::from_millis(10) };
+        match packets.recv_timeout(wait) {
             Ok(packet) => {
                 waiting.insert(packet.sequence_number, packet);
                 while let Ok(packet) = packets.try_recv() {
@@ -117,12 +172,9 @@ pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Resu
         waiting.retain(|s, _| s.wrapping_sub(seq) < 0x8000);
 
         loop {
-            let queued = queue.samples.lock().unwrap_or_else(PoisonError::into_inner).len();
-            if queued >= MAX_QUEUED_FRAMES * 2 {
+            if queue.samples.len() >= MAX_QUEUED_FRAMES * 2 {
                 // The device stalled: let the oldest sound go and fade back in.
-                let mut samples = queue.samples.lock().unwrap_or_else(PoisonError::into_inner);
-                let excess = samples.len().saturating_sub(PREFILL_FRAMES * 2);
-                samples.drain(..excess);
+                queue.trim.store(true, Ordering::Release);
                 declick = true;
             }
             let seq = expected.unwrap();
@@ -155,9 +207,7 @@ pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Resu
                 declick = true;
             }
             // Restarting after the device went quiet: fade in from zero.
-            if !queue.playing.load(Ordering::Relaxed)
-                && queue.samples.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
-            {
+            if !queue.playing.load(Ordering::Acquire) && queue.samples.len() == 0 {
                 last = [0.; 2];
                 declick = true;
             }
@@ -171,12 +221,9 @@ pub fn play_opus(packets: Receiver<AudioPacket>, volume: Arc<AtomicU32>) -> Resu
                 last[i % 2] = *sample;
             }
             declick = corrupt;
-            {
-                let mut samples = queue.samples.lock().unwrap_or_else(PoisonError::into_inner);
-                samples.extend(pcm[..frames * 2].iter().copied());
-                if samples.len() >= PREFILL_FRAMES * 2 {
-                    queue.playing.store(true, Ordering::Relaxed);
-                }
+            queue.samples.push(&pcm[..frames * 2]);
+            if queue.samples.len() >= PREFILL_FRAMES * 2 {
+                queue.playing.store(true, Ordering::Release);
             }
             expected = Some(seq.wrapping_add(1));
         }

@@ -1,10 +1,10 @@
 <!-- The emoji picker (`chat::emoji_panel`): search, category tabs, the grid of emojis in
      rows of nine, and a footer naming the emoji under the mouse. -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { app } from '../state.svelte';
   import { extras } from '../chatExtras.svelte';
-  import { CATEGORIES, code, emojiRows, find, search } from '../emoji';
+  import { CATEGORIES, code, emojiRows, ensureEmojis, find, search } from '../emoji';
   import { FONT, FONT_SM, hover, rad, railBg, rgb, rgba, ts } from '../theme';
   import { line, SEARCH } from '../icons';
   import { tip } from '../tooltip.svelte';
@@ -17,6 +17,8 @@
   /** Size of the emojis in the picker. */
   const EMOJI_GLYPH = 26;
 
+  onMount(() => void ensureEmojis().catch(() => []));
+
   const p = $derived(app.palette);
   const built = $derived(emojiRows(extras.emoji_query, app.settings.recent_emojis));
   const rows = $derived(built.rows);
@@ -25,7 +27,25 @@
   const hasRecent = $derived(app.settings.recent_emojis.length > 0);
   const tabs = $derived([['Usados recentemente', 'clock'] as [string, string], ...CATEGORIES]);
 
+  const overscan = 5;
+
   let scroller = $state<HTMLDivElement>();
+  let scrollTop = $state(0);
+  let viewH = $state(0);
+  const top = $derived(Math.max(0, Math.min(scrollTop, rows.length * EMOJI_CELL - viewH)));
+  const first = $derived(Math.max(0, Math.floor(top / EMOJI_CELL) - overscan));
+  const last = $derived(Math.min(rows.length, Math.ceil((top + (viewH || 600)) / EMOJI_CELL) + overscan));
+  const shown = $derived(rows.slice(first, last));
+
+  $effect(() => {
+    scrollTop = scroller?.scrollTop ?? 0;
+  });
+
+  function hoverAt(e: PointerEvent) {
+    const glyph = (e.target as HTMLElement).closest<HTMLElement>('[data-glyph]')?.dataset.glyph;
+    if (glyph && extras.emoji_hover !== glyph) extras.emoji_hover = glyph;
+  }
+
   let field = $state<HTMLInputElement | null>(null);
 
   // `set_field(EmojiSearch)`: the search takes the keyboard when the picker opens.
@@ -78,26 +98,30 @@
         <div style="font-size:{ts(FONT)}px;color:{rgb(p.muted)}">Nenhum emoji encontrado.</div>
       {:else}
         <div class="grow col rel">
-          <div class="list scroll-y" bind:this={scroller}>
-            {#each rows as row, i (i)}
-              {#if 'title' in row}
-                <div class="title" style="height:{EMOJI_CELL}px;font-size:{ts(11)}px;color:{rgb(p.muted)}">{row.title}</div>
-              {:else}
-                <div class="emojis" style="height:{EMOJI_CELL}px;padding:0 {EMOJI_PAD}px">
-                  {#each row.glyphs as glyph (glyph)}
-                    <div
-                      class="cell"
-                      role="presentation"
-                      onpointermove={() => {
-                        if (extras.emoji_hover !== glyph) extras.emoji_hover = glyph;
-                      }}
-                      onclick={() => extras.pickEmoji(glyph)}
-                      style="width:{EMOJI_CELL}px;height:{EMOJI_CELL}px;font-size:{ts(EMOJI_GLYPH)}px;border-radius:{rad(6)}px;background:{extras.emoji_hover === glyph ? hover(p) : 'transparent'}"
-                    >{glyph}</div>
-                  {/each}
-                </div>
-              {/if}
-            {/each}
+          <div
+            class="list scroll-y"
+            role="presentation"
+            bind:this={scroller}
+            bind:clientHeight={viewH}
+            onscroll={() => (scrollTop = scroller?.scrollTop ?? 0)}
+            onpointerover={hoverAt}
+            style="--hover:{hover(p)};--cell-radius:{rad(6)}px;--glyph-size:{ts(EMOJI_GLYPH)}px"
+          >
+            <div class="rel" style="height:{rows.length * EMOJI_CELL}px">
+              <div class="abs" style="left:0;right:0;top:{first * EMOJI_CELL}px">
+                {#each shown as row, k (first + k)}
+                  {#if 'title' in row}
+                    <div class="title" style="height:{EMOJI_CELL}px;font-size:{ts(11)}px;color:{rgb(p.muted)}">{row.title}</div>
+                  {:else}
+                    <div class="emojis" style="height:{EMOJI_CELL}px;padding:0 {EMOJI_PAD}px">
+                      {#each row.glyphs as glyph (glyph)}
+                        <div class="cell" role="presentation" data-glyph={glyph} onclick={() => extras.pickEmoji(glyph)} style="width:{EMOJI_CELL}px;height:{EMOJI_CELL}px">{glyph}</div>
+                      {/each}
+                    </div>
+                  {/if}
+                {/each}
+              </div>
+            </div>
           </div>
         </div>
       {/if}
@@ -162,6 +186,11 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    font-size: var(--glyph-size);
+    border-radius: var(--cell-radius);
+  }
+  .cell:hover {
+    background: var(--hover);
   }
   .footer {
     height: 52px;

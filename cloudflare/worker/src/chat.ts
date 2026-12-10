@@ -91,13 +91,19 @@ async function repliedTo(env: Env, rows: Row[]) {
 /// newest of its group (`dm`: a private conversation), which show by themselves.
 async function hydrate(env: Env, rows: Row[], groupId: string, dm: boolean) {
   if (!rows.length) return [];
-  const replies = await repliedTo(env, rows);
-  const recent = rows.some(r => r.image) ? await recentImages(env, groupId, dm) : new Set<string>();
-  const authorIds = [...new Set([...rows.map(r => r.author_id), ...[...replies.values()].map(r => r.author_id)])];
-  const authors = await env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users u WHERE u.id IN (${marks(authorIds.length)})`)
-    .bind(...authorIds).all<User>();
+  const people = async () => {
+    const replies = await repliedTo(env, rows);
+    const authorIds = [...new Set([...rows.map(r => r.author_id), ...[...replies.values()].map(r => r.author_id)])];
+    const authors = await env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users u WHERE u.id IN (${marks(authorIds.length)})`)
+      .bind(...authorIds).all<User>();
+    return { replies, authors };
+  };
+  const [{ replies, authors }, recent, reactions] = await Promise.all([
+    people(),
+    rows.some(r => r.image) ? recentImages(env, groupId, dm) : new Set<string>(),
+    reactionsFor(env, rows.map(r => r.id))
+  ]);
   const byId = new Map(authors.results.map(a => [a.id, a]));
-  const reactions = await reactionsFor(env, rows.map(r => r.id));
   return Promise.all(rows.map(async r => {
     const replied = r.reply_to ? replies.get(r.reply_to) : undefined;
     return {
@@ -144,15 +150,16 @@ export async function listMessages(url: URL, env: Env, user: User, groupId: stri
   const before = Number(url.searchParams.get("before"));
   const beforeId = url.searchParams.get("before_id") ?? "";
   const channel = access.channel?.id ?? null;
-  const rows = before > 0
-    ? await env.DB.prepare(`SELECT ${ROW} FROM messages
+  const [rows, counted] = await Promise.all([before > 0
+    ? env.DB.prepare(`SELECT ${ROW} FROM messages
         WHERE group_id = ? AND channel_id IS ? AND (created_at < ? OR (created_at = ? AND id < ?))
         ORDER BY created_at DESC, id DESC LIMIT ?`).bind(groupId, channel, before, before, beforeId, PAGE + 1).all<Row>()
-    : await env.DB.prepare(`SELECT ${ROW} FROM messages
-        WHERE group_id = ? AND channel_id IS ? ORDER BY created_at DESC, id DESC LIMIT ?`).bind(groupId, channel, PAGE + 1).all<Row>();
+    : env.DB.prepare(`SELECT ${ROW} FROM messages
+        WHERE group_id = ? AND channel_id IS ? ORDER BY created_at DESC, id DESC LIMIT ?`).bind(groupId, channel, PAGE + 1).all<Row>(),
+    total(env, groupId, access.channel)]);
   const page = rows.results.slice(0, PAGE).reverse();
   return json({ messages: await hydrate(env, page, groupId, access.channel === null), has_more: rows.results.length > PAGE,
-    total: await total(env, groupId, access.channel), limit: MAX_MESSAGES });
+    total: counted, limit: MAX_MESSAGES });
 }
 
 export async function sendMessage(request: Request, env: Env, user: User, groupId: string, channelId: string | null = null) {

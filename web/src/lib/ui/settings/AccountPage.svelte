@@ -35,6 +35,7 @@
 
   onMount(() => {
     void loadAdmin();
+    void app.loadUsage();
     return () => clearTimeout(copiedTimer);
   });
 

@@ -8,6 +8,7 @@
   import { easeOutQuint } from '../anim.svelte';
   import { active, FONT_MD, FONT_SM, hover, hoverBorder, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss, glowCss } from '../style';
+  import { frostCss, GLASS_BLUR } from '../shell';
   import * as icons from '../icons';
   import {
     AUDIO_ALL_APPS,
@@ -117,15 +118,15 @@
 
 {#if anim > 0.01}
   <div class="wrap" role="presentation" style="pointer-events:{app.share_open ? 'auto' : 'none'}" onmousedown={(e) => app.share_open && e.button === 0 && stage.closeShare()}>
-    <!-- The app behind, dimmed and softly blurred on the GPU compositor. -->
-    <div class="scrim" style="background:{withAlpha(0, 0.36 * anim)};opacity:{eased};backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)"></div>
+    <!-- The app behind, dimmed. -->
+    <div class="scrim" style="background:{withAlpha(0, 0.36 * anim)};opacity:{eased}"></div>
     <div
       class="modal"
       use:snap={{ moves: eased, set: (t) => (snapShift = t) }}
       role="dialog"
       tabindex="-1"
       onmousedown={(e) => e.stopPropagation()}
-      style="translate:{snapShift};transform:translate3d(0, {(1 - eased) * 20}px, 0) scale({0.97 + 0.03 * eased});border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.64)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};color:{rgb(p.text)};opacity:{eased};backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);will-change:transform,opacity"
+      style="translate:{snapShift};transform:translate3d(0, {(1 - eased) * 20}px, 0) scale({0.97 + 0.03 * eased});border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.64)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};color:{rgb(p.text)};opacity:{eased};backdrop-filter:{frostCss(GLASS_BLUR)};-webkit-backdrop-filter:{frostCss(GLASS_BLUR)};will-change:transform,opacity"
     >
       <div class="head" style="border-bottom:1px solid {rgba(p.glass_border)}">
         <div

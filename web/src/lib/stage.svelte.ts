@@ -8,6 +8,8 @@
 
 import { Channel } from '@tauri-apps/api/core';
 import { h264Decoder, jpegFrames, videoChannel, type Decoder, type VideoMessage } from './videoDecode';
+import { createRtcViewer, type RtcViewer } from './rtcViewer';
+import { getVideoElement } from './ui/stage/FrameView.svelte';
 import { chatGifOf, extras } from './chatExtras.svelte';
 import { clipSpan, gifClip, gifSeconds, gifSpeed, type GifStyle } from './gifClip';
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -390,6 +392,7 @@ class Stage {
   stream_volume_levels = $state<Record<string, number>>({});
   stream_muted = $state<Record<string, boolean>>({});
   stream_stats = $state<Record<string, { fps: number; mbps: number }>>({});
+  frame_dims = $state<Record<string, { w: number; h: number }>>({});
   shutter = $state<{ id: string; at: number } | null>(null);
   private counters: Record<string, { frames: number; bytes: number }> = {};
   private statsTimer: ReturnType<typeof setInterval> | null = null;
@@ -428,6 +431,8 @@ class Stage {
   private visible_bits: Record<string, number> = {};
   private drag_stop: (() => void) | null = null;
   private decoders: Record<string, Decoder> = {};
+  private rtcViewers: Record<string, RtcViewer> = {};
+  private window_hidden = false;
 
   // ------------------------------------------------------------------ frames
 
@@ -440,15 +445,47 @@ class Stage {
   private startStats() {
     if (this.statsTimer) return;
     this.statsTimer = setInterval(() => {
+      if (app.watching.size === 0) {
+        this.stopStats();
+        return;
+      }
       if (!app.settings.stream_stats) return;
       const next: Record<string, { fps: number; mbps: number }> = {};
       for (const [user, counter] of Object.entries(this.counters)) {
-        if (this.frames[user]) next[user] = { fps: counter.frames, mbps: (counter.bytes * 8) / 1_000_000 };
+        if (this.frames[user] && !this.rtcViewers[user]) next[user] = { fps: counter.frames, mbps: (counter.bytes * 8) / 1_000_000 };
         counter.frames = 0;
         counter.bytes = 0;
       }
-      this.stream_stats = next;
+      const viewers = Object.entries(this.rtcViewers);
+      if (viewers.length === 0) {
+        this.stream_stats = next;
+        return;
+      }
+      void Promise.all(viewers.map(async ([user, viewer]) => [user, viewer, await viewer.getStats()] as const)).then((results) => {
+        for (const [user, viewer, stats] of results) {
+          if (!stats || this.rtcViewers[user] !== viewer || !this.frames[user]) continue;
+          next[user] = { fps: stats.fps, mbps: stats.mbps };
+          if (stats.width > 0 && stats.height > 0) this.setFrameDims(user, stats.width, stats.height);
+        }
+        if (this.statsTimer) this.stream_stats = next;
+      });
     }, 1000);
+  }
+
+  private stopStats() {
+    if (this.statsTimer) clearInterval(this.statsTimer);
+    this.statsTimer = null;
+    this.stream_stats = {};
+  }
+
+  setFrameDims(user: string, w: number, h: number) {
+    const old = this.frame_dims[user];
+    if (old && old.w === w && old.h === h) return;
+    this.frame_dims[user] = { w, h };
+  }
+
+  notifyFirstFrame(user: string) {
+    this.rtcViewers[user]?.notifyFirstFrame();
   }
 
   toggleStats() {
@@ -810,16 +847,19 @@ class Stage {
 
   async printStream(id: string) {
     const frame = this.frames[id];
-    if (!(frame instanceof ImageBitmap)) {
+    const videoEl = frame instanceof MediaStream ? getVideoElement(id) : undefined;
+    const image = frame instanceof ImageBitmap ? frame : videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0 ? videoEl : null;
+    if (!image) {
       toast('info', 'Ainda não há imagem para capturar.');
       return;
     }
-    const canvas = new OffscreenCanvas(frame.width, frame.height);
+    const [width, height] = image instanceof ImageBitmap ? [image.width, image.height] : [image.videoWidth, image.videoHeight];
+    const canvas = new OffscreenCanvas(width, height);
     const cctx = canvas.getContext('2d');
     if (cctx) {
       const cssFilter = buildCssFilter(this.filterOf(id));
       if (cssFilter) cctx.filter = cssFilter;
-      cctx.drawImage(frame, 0, 0);
+      cctx.drawImage(image, 0, 0);
     }
     this.shutter = { id, at: performance.now() };
     const blob = await canvas.convertToBlob({ type: 'image/png' });
@@ -1146,7 +1186,9 @@ class Stage {
   }
 
   private sendVolume(user: string) {
-    if (app.watching.has(user)) void invoke('watch_volume', { user, volume: this.volumeValue(user) }).catch(() => {});
+    const viewer = this.rtcViewers[user];
+    if (viewer) viewer.setVolume(this.volumeValue(user));
+    else if (app.watching.has(user)) void invoke('watch_volume', { user, volume: this.volumeValue(user) }).catch(() => {});
   }
 
   setStreamVolume(user: string, level: number) {
@@ -1210,13 +1252,32 @@ class Stage {
     if (!room) return;
     app.watch_rooms[userId] = room;
     this.setWatching(userId, true);
-    this.visible_bits[userId] = ON_STAGE;
-    void invoke('watch_start', {
+    this.rtcViewers[userId]?.stop(true);
+    let sounded = false;
+    const viewer = createRtcViewer({
       room,
       user: userId,
       volume: this.volumeValue(userId),
-      onFrame: this.frameChannel(userId, room, 'h264'),
-    }).catch((e) => this.watchEnded(userId, String(e)));
+      owner: 'main',
+      onStream: (stream) => {
+        if (this.rtcViewers[userId] !== viewer) return;
+        if (stream) this.setFrame(userId, stream);
+        else this.removeFrame(userId);
+      },
+      onFirstFrame: () => {
+        if (this.rtcViewers[userId] !== viewer) return;
+        if (!sounded) {
+          sounded = true;
+          playSound('SomeoneStartedWatchingYourStream.mp3', app.settings);
+        }
+        void invoke('watch_ready', { room, user: userId }).catch(() => {});
+      },
+      onEnded: (error) => {
+        if (this.rtcViewers[userId] === viewer) this.watchEnded(userId, error);
+      },
+    });
+    this.rtcViewers[userId] = viewer;
+    this.startStats();
     this.updateWatchVisibility();
   }
 
@@ -1231,8 +1292,10 @@ class Stage {
       user: userId,
       monitor: this.sharing_monitor,
       fps,
-      onFrame: this.frameChannel(userId, null, 'jpeg'),
+      onFrame: this.frameChannel(userId, null, 'h264'),
     }).catch((e) => this.watchEnded(userId, String(e)));
+    this.visible_bits[userId] = ON_STAGE;
+    this.updateWatchVisibility();
   }
 
   restartSelfPreviewIfWatching() {
@@ -1244,23 +1307,47 @@ class Stage {
 
   /** `Message::Watching`: the thread of a watched stream ended (`error` when it failed). */
   watchEnded(user: string, error: string | null) {
+    this.dropViewer(user, false);
     this.setWatching(user, false);
     delete app.watch_rooms[user];
     this.dropDecoder(user);
     this.removeFrame(user);
     delete this.visible_bits[user];
+    delete this.frame_dims[user];
     delete this.stream_zooms[user];
+    if (app.watching.size === 0) this.stopStats();
     if (error) app.error = error;
     app.loading = false;
   }
 
+  private dropViewer(user: string, paused: boolean) {
+    const viewer = this.rtcViewers[user];
+    if (!viewer) return false;
+    delete this.rtcViewers[user];
+    viewer.stop(paused);
+    return true;
+  }
+
+  /** The main window was minimized, hidden to the tray or put in the background (and back). */
+  setWindowHidden(hidden: boolean, immediate = false) {
+    if (this.window_hidden === hidden && !immediate) return;
+    this.window_hidden = hidden;
+    this.updateWatchVisibility(immediate);
+  }
+
   /** Tells each watching thread whether its stream is on screen right now. */
-  updateWatchVisibility() {
+  updateWatchVisibility(immediate = false) {
     const group = app.selected;
     const open = group?.id ?? null;
     const onStageView = !!group && (isDm(group) || app.chat.stage_view);
     const pinned = this.focused && app.streams.some((s) => s.user_id === this.focused) ? this.focused : null;
     const pip = this.pip?.user_id ?? null;
+    for (const [id, viewer] of Object.entries(this.rtcViewers)) {
+      if (!app.watching.has(id)) continue;
+      const here = (app.watch_rooms[id] ?? null) === open;
+      const onStage = here && onStageView && app.streams.some((s) => s.user_id === id) && (pinned == null || pinned === id);
+      viewer.setVisible(onStage && !this.window_hidden, immediate);
+    }
     for (const id of Object.keys(this.visible_bits)) {
       if (!app.watching.has(id)) {
         delete this.visible_bits[id];
@@ -1290,12 +1377,14 @@ class Stage {
   }
 
   stopWatching(userId: string) {
-    void invoke('watch_stop', { user: userId }).catch(() => {});
+    if (!this.dropViewer(userId, false)) void invoke('watch_stop', { user: userId }).catch(() => {});
     this.setWatching(userId, false);
     delete app.watch_rooms[userId];
     this.dropDecoder(userId);
     this.removeFrame(userId);
     delete this.visible_bits[userId];
+    delete this.frame_dims[userId];
+    if (app.watching.size === 0) this.stopStats();
     delete this.stage_pings[userId];
     for (const k of Object.keys(this.stage_lasers)) {
       if (k.startsWith(`${userId}:`)) delete this.stage_lasers[k];
@@ -1319,6 +1408,7 @@ class Stage {
    *  (waited for a moment, so the capture is released before the page starts over). */
   async stopAll() {
     this.closePip();
+    for (const user of Object.keys(this.rtcViewers)) this.dropViewer(user, false);
     for (const user of [...app.watching]) this.stopWatching(user);
     const sharing = this.stream_stop;
     void invoke('streams_stop_all').catch(() => {});
@@ -1859,7 +1949,7 @@ class Stage {
     // capabilities cover `pip-*`).
     const room = app.watch_rooms[userId] ?? '';
     const window = new WebviewWindow(`pip-${++this.pip_count}`, {
-      url: `index.html?pip=${encodeURIComponent(userId)}&room=${encodeURIComponent(room)}`,
+      url: `index.html?pip=${encodeURIComponent(userId)}&room=${encodeURIComponent(room)}${userId === app.me() ? '&self=1' : ''}`,
       title: `${name} · Telinha`,
       width,
       height,
@@ -3098,19 +3188,26 @@ export function installStage(): () => void {
 
   stops.push(onFrame((dt) => stage.step(dt)));
 
+  const visibility = () => stage.setWindowHidden(document.hidden, document.hidden);
+  document.addEventListener('visibilitychange', visibility);
+  stops.push(() => document.removeEventListener('visibilitychange', visibility));
+  unlisten.push(listen<boolean>('window-minimized', ({ payload }) => stage.setWindowHidden(payload)));
+
   if (!app.mobile) {
-    const win = getCurrentWindow();
-    const hiddenCheck = () => {
-      if (stage.pipWaiting()) void Promise.all([win.isMinimized(), win.isVisible()]).then(([min, visible]) => (min || !visible) && stage.windowHidden()).catch(() => {});
-    };
-    unlisten.push(
-      win.onFocusChanged(({ payload }) => {
-        if (payload) stage.windowFocused();
-        else setTimeout(hiddenCheck, 300);
-      }),
-      win.onResized(hiddenCheck),
-      listen('hidden-to-tray', () => stage.windowHidden()),
-    );
+    try {
+      const win = getCurrentWindow();
+      const hiddenCheck = () => {
+        if (stage.pipWaiting()) void Promise.all([win.isMinimized(), win.isVisible()]).then(([min, visible]) => (min || !visible) && stage.windowHidden()).catch(() => {});
+      };
+      unlisten.push(
+        win.onFocusChanged(({ payload }) => {
+          if (payload) stage.windowFocused();
+          else setTimeout(hiddenCheck, 300);
+        }),
+        win.onResized(hiddenCheck),
+        listen('hidden-to-tray', () => stage.windowHidden()),
+      );
+    } catch {}
   }
 
   hooks.watchStream = (id) => stage.watchStream(id);
@@ -3241,7 +3338,11 @@ export function installStage(): () => void {
  *  invoke('share_sources_cancel')                                      (drops the lookup)
  *  invoke('share_start', { group, monitor, width, height, fps, audioProcesses, channelId, userId, displayName })
  *  invoke('share_stop')                                                stream_stop.send(())
- *  invoke('watch_start', { room, user, volume, onFrame: Channel<ArrayBuffer | 'reconnected'> })
+ *  invoke('rtc_session', { room }) -> sessionId                        (watched streams: see `rtcViewer.ts`)
+ *  invoke('rtc_subscribe', { room, sessionId, publisherId, owner }) -> { sdp, subscription_id, mids }
+ *  invoke('rtc_subscribe_audio', { room, sessionId, publisherId }) -> { sdp, subscription_id, mids } | null
+ *  invoke('rtc_renegotiate', { room, sessionId, sdp })
+ *  invoke('rtc_close_subscriber', { room, sessionId, mids, subscriptionId, publisherId, paused })
  *  invoke('watch_self', { user, monitor, fps, onFrame })
  *  invoke('watch_stop', { user })
  *  invoke('watch_ready', { room, user })                               (first frame of a connection)
@@ -3250,5 +3351,5 @@ export function installStage(): () => void {
  *  invoke('pip_frames', { user, onFrame }) -> 'h264' | 'jpeg'          (picture-in-picture window's own channel)
  *  invoke('pip_release', { user })                                     (the window is gone)
  *  invoke('streams_stop_all')                                          (logging out)
- *  events: 'share' { kind: 'started' | 'failed' | 'stopped' }, 'watch' { user, error }
+ *  events: 'share' { kind: 'started' | 'failed' | 'stopped' }, 'watch' { user, error }, 'window-minimized' boolean
  */

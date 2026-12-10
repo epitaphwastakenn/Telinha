@@ -1,10 +1,95 @@
 <!-- A canvas painting animated profile art (avatar borders, nameplates) at time `t`
      (`anim::art_frame`): only while on screen, frozen while the window is in the back,
      at the still pose for art held still until hovered. -->
+<script lang="ts" module>
+  import { isWindowPaused } from '../anim.svelte';
+
+  const sized = new WeakMap<Element, (w: number, h: number) => void>();
+  const seen = new WeakMap<Element, (v: boolean) => void>();
+  let sizeObserver: ResizeObserver | null = null;
+  let seenObserver: IntersectionObserver | null = null;
+
+  export function observeSize(el: Element, onSize: (w: number, h: number) => void): () => void {
+    sizeObserver ??= new ResizeObserver((entries) => {
+      for (const entry of entries) sized.get(entry.target)?.(entry.contentRect.width, entry.contentRect.height);
+    });
+    sized.set(el, onSize);
+    sizeObserver.observe(el);
+    return () => {
+      sizeObserver?.unobserve(el);
+      sized.delete(el);
+    };
+  }
+
+  export function observeVisible(el: Element, onVisible: (v: boolean) => void): () => void {
+    seenObserver ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) seen.get(entry.target)?.(entry.isIntersecting);
+    });
+    seen.set(el, onVisible);
+    seenObserver.observe(el);
+    return () => {
+      seenObserver?.unobserve(el);
+      seen.delete(el);
+    };
+  }
+
+  export function canvasScale(mobile: boolean): number {
+    return Math.min(devicePixelRatio || 1, mobile ? 1.25 : 1.5);
+  }
+
+  export function holdFrame(): boolean {
+    return isWindowPaused() || (typeof document !== 'undefined' && document.hidden);
+  }
+
+  const frameLimit = 32;
+  const stillLimit = 48;
+  let frameAt = NaN;
+  const frameSources = new Map<string, HTMLCanvasElement>();
+  const holding = new WeakMap<HTMLCanvasElement, string>();
+  const stillFrames = new Map<string, HTMLCanvasElement>();
+
+  function frameSource(key: string, at: number): HTMLCanvasElement | undefined {
+    if (at !== frameAt) {
+      frameAt = at;
+      frameSources.clear();
+      return undefined;
+    }
+    const source = frameSources.get(key);
+    return source && holding.get(source) === `${key}@${at}` ? source : undefined;
+  }
+
+  function keepFrame(key: string, at: number, canvas: HTMLCanvasElement) {
+    holding.set(canvas, `${key}@${at}`);
+    if (frameSources.size < frameLimit) frameSources.set(key, canvas);
+  }
+
+  function stillFrame(key: string, pw: number, ph: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+    const cached = stillFrames.get(key);
+    if (cached) {
+      stillFrames.delete(key);
+      stillFrames.set(key, cached);
+      return cached;
+    }
+    let frame: HTMLCanvasElement | undefined;
+    if (stillFrames.size >= stillLimit) {
+      const oldest = stillFrames.keys().next().value!;
+      frame = stillFrames.get(oldest);
+      stillFrames.delete(oldest);
+    }
+    frame ??= document.createElement('canvas');
+    frame.width = pw;
+    frame.height = ph;
+    paint(frame.getContext('2d')!);
+    stillFrames.set(key, frame);
+    return frame;
+  }
+</script>
+
 <script lang="ts">
   import { artTime } from '../anim.svelte';
+  import { app } from '../state.svelte';
   import { Pen } from '../art/pen';
-  import { paintDecoration, MARGIN } from '../art/decorations';
+  import { decorationPending, paintDecoration, MARGIN } from '../art/decorations';
   import { paintNameplate } from '../art/nameplates';
 
   let {
@@ -31,44 +116,66 @@
   let box = $state({ w: 0, h: 0 });
   let visible = $state(true);
   const time = $derived(artTime(t));
+  let painted = false;
 
   $effect(() => {
     if (!canvas) return;
-    const resize = new ResizeObserver(([entry]) => {
-      const r = entry.contentRect;
-      box = { w: r.width, h: r.height };
-    });
-    resize.observe(canvas);
-    const seen = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting));
-    seen.observe(canvas);
+    const el = canvas;
+    const stopSize = observeSize(el, (w, h) => (box = { w, h }));
+    const stopSeen = observeVisible(el, (v) => (visible = v));
     return () => {
-      resize.disconnect();
-      seen.disconnect();
+      stopSize();
+      stopSeen();
     };
   });
 
   $effect(() => {
-    const [w, h, at] = [box.w, box.h, time];
+    const [w, h, at, still] = [box.w, box.h, time, t < 0];
     if (!canvas || !visible || !(w > 0 && h > 0)) return;
-    const dpr = devicePixelRatio || 1;
+    const dpr = canvasScale(app.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
-    if (canvas.width !== pw || canvas.height !== ph) {
+    const resized = canvas.width !== pw || canvas.height !== ph;
+    if (!still && painted && !resized && holdFrame()) return;
+    if (resized) {
       canvas.width = pw;
       canvas.height = ph;
+      holding.delete(canvas);
     }
     const ctx = canvas.getContext('2d')!;
+    const paint = (target: CanvasRenderingContext2D) => {
+      target.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (kind === 'decoration') {
+        const pen = new Pen(target, w, h);
+        pen.shift(size * MARGIN, size * MARGIN);
+        paintDecoration(id, pen, front, size, at);
+      } else if (kind === 'nameplate') {
+        const pen = new Pen(target, w, h);
+        if (flat) pen.flatBottom();
+        paintNameplate(id, pen, radius, at);
+      }
+    };
+    const key = kind === 'decoration' && !decorationPending(id) ? `${id}|${front ? 1 : 0}|${size}|${w}|${h}|${pw}|${ph}` : '';
+    if (key && !still) {
+      const source = frameSource(key, at);
+      if (source === canvas) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      if (source && source.width === pw && source.height === ph) {
+        ctx.drawImage(source, 0, 0);
+        holding.set(canvas, `${key}@${at}`);
+      } else {
+        paint(ctx);
+        keepFrame(key, at, canvas);
+      }
+      painted = true;
+      return;
+    }
+    holding.delete(canvas);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pw, ph);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (kind === 'decoration') {
-      const pen = new Pen(ctx, w, h);
-      pen.shift(size * MARGIN, size * MARGIN);
-      paintDecoration(id, pen, front, size, at);
-    } else if (kind === 'nameplate') {
-      const pen = new Pen(ctx, w, h);
-      if (flat) pen.flatBottom();
-      paintNameplate(id, pen, radius, at);
-    }
+    if (key) ctx.drawImage(stillFrame(key, pw, ph, paint), 0, 0);
+    else paint(ctx);
+    painted = true;
   });
 </script>
 

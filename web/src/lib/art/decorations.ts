@@ -1,7 +1,7 @@
 // Animated avatar decorations (crates/app/src/ui/decorations.rs): vector art painted
 // behind and in front of the avatar, scaled with it and driven by the time `t`.
 
-import { byDecoration } from './registry';
+import { byDecoration, decorationPending } from './registry';
 import { cycle, fade, grad, hash, Pen, PI, polar, solid, TAU, wave, type Pt } from './pen';
 
 /** (id stored on the profile, name shown in the editor) */
@@ -15,6 +15,8 @@ export const DECORATIONS: [string, string][] = [
 
 /** How far the art may reach past the avatar, as a fraction of its size. */
 export const MARGIN = 0.45;
+
+export { decorationPending };
 
 export function knownDecoration(id: string | null | undefined): string | null {
   if (!id) return null;

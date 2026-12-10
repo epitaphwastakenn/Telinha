@@ -11,6 +11,19 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.3 · 09/12/2026
+> Telinha muito mais leve, rápido e econômico — especialmente em celulares mais fracos, tanto navegando quanto assistindo transmissões.
+### Melhorias
+- **Transmissões mais leves e lisas** — Assistir a uma tela agora usa o decodificador de vídeo nativo do aparelho direto na tela, reduzindo bastante o uso de processador, memória e bateria. Ao minimizar o app, o vídeo pausa sozinho e o áudio continua tocando.
+- **Interface mais fluida no celular e no PC** — Luzes de fundo, Ambilight, bordas animadas e painéis foram redesenhados para consumir uma fração da placa de vídeo e pausar completamente quando nada está em movimento ou quando o app vai para segundo plano.
+- **Abertura bem mais rápida** — O app agora abre sem travas na tela inicial, carrega dados da conta em paralelo e só baixa temas, emojis e telas pesadas quando você abre cada uma delas.
+- **Menos bateria e internet em segundo plano** — Todas as salas passaram a compartilhar uma única conexão assíncrona, as respostas vêm comprimidas e avatares, banners e fotos ficam em cache controlado em memória e no disco.
+- **Chat e seletores mais ágeis** — Rolar conversas longas, abrir emojis, favoritos de GIFs e trocar de sala ficou bem mais leve. Enviar fotos pelo celular agora reduz imagens enormes antes de subir.
+- **Transmitir no PC gasta menos recurso** — Assistir à própria transmissão reaproveita o vídeo já codificado sem capturar a tela duas vezes, e o envio de vídeo e áudio ficou mais estável.
+### Correções
+- **Travamentos progressivos no Android** — Eliminados vazamentos de memória ao assistir transmissões, exibir GIFs na tela e enviar imagens pelo chat.
+- **Gesto de deslizar no celular** — Rolar o chat para cima e para baixo não trava mais esperando a detecção de gestos laterais, e os painéis fechados não continuam desenhando atrás da conversa.
+
 ## 1.0.2 · 09/12/2026
 > Entre com a sua conta em outro aparelho sem convite, e veja pedidos de amizade e novos integrantes na hora.
 ### Novidades

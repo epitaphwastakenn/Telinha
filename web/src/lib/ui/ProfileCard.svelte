@@ -3,7 +3,7 @@
      `profile.card` is set. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, easeOutBack, useClock } from '../anim.svelte';
+  import { clock, easeOutBack, useClockWhen } from '../anim.svelte';
   import { AVATAR, AVATAR_RING, BANNER_H, CARD_W, cardPalette, profile, profileInfo } from '../profile.svelte';
   import { readableName, rgb, withAlpha } from '../theme';
   import * as icons from '../icons';
@@ -14,7 +14,7 @@
   import ProfileCardBody from './profile/ProfileCardBody.svelte';
   import ThemedBtn from './profile/ThemedBtn.svelte';
 
-  useClock();
+  useClockWhen(() => !!profile.card);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const card = $derived(profile.card);

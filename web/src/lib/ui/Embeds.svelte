@@ -23,13 +23,14 @@
   /** Longest description shown, in characters. */
   const DESCRIPTION_MAX = 350;
 
-  let { message, room }: { message: ChatMessage; room: string } = $props();
+  let { message, room, isRecent }: { message: ChatMessage; room: string; isRecent?: boolean } = $props();
   const p = $derived(app.palette);
 
   const links = $derived(messageLinks(message));
   const embeds = $derived(links.map((url) => extras.embeds[url]).filter((e): e is Embed => !!e));
   /** Only the links of the newest messages are looked up. */
   const recent = $derived.by(() => {
+    if (isRecent !== undefined) return isRecent;
     const list = app.chat.rooms[room]?.messages;
     if (!list) return false;
     for (let i = list.length - 1; i >= Math.max(0, list.length - RECENT); i--) if (list[i].id === message.id) return true;
@@ -76,7 +77,7 @@
     style="width:{w}px;height:{h}px;border-radius:{rad(8)}px;background:{withAlpha(p.elevated, 0.5)}"
   >
     {#if image}
-      <img src={image.url} alt="" draggable="false" onload={onload(image.url)} style="opacity:{loaded[image.url] ? 1 : 0}" />
+      <img src={image.url} alt="" draggable="false" loading="lazy" decoding="async" onload={onload(image.url)} style="opacity:{loaded[image.url] ? 1 : 0}" />
     {/if}
     {#if !image || !loaded[image.url]}
       <div class="abs center" style="inset:0"><LoadingDots color={p.accent} /></div>
@@ -130,7 +131,7 @@
             onclick={() => extras.openImage(thumb.url, embed.url)}
             style="width:80px;height:80px;border-radius:{rad(6)}px"
           >
-            <img src={thumb.url} alt="" draggable="false" />
+            <img src={thumb.url} alt="" draggable="false" loading="lazy" decoding="async" />
           </div>
         {/if}
       </div>
@@ -147,7 +148,7 @@
               onclick={() => openUrl(embed.url)}
               style="width:{w}px;height:{h}px;border-radius:{rad(6)}px;background:#000"
             >
-              <img src={pic.url} alt="" draggable="false" />
+              <img src={pic.url} alt="" draggable="false" loading="lazy" decoding="async" />
               {@render badge()}
             </div>
           {/if}
@@ -159,7 +160,7 @@
             onclick={() => extras.openImage(pic.url, embed.url)}
             style="width:{w}px;height:{h}px;border-radius:{rad(6)}px;background:{withAlpha(p.base, 0.4)}"
           >
-            <img src={pic.url} alt="" draggable="false" onload={onload(pic.url)} />
+            <img src={pic.url} alt="" draggable="false" loading="lazy" decoding="async" onload={onload(pic.url)} />
           </div>
         {/if}
       {/if}
@@ -167,7 +168,7 @@
   </div>
   <!-- The small picture shows once it is loaded, like Rust's, which draws it only once decoded. -->
   {#if small && pic && !loaded[pic.url]}
-    <img src={pic.url} alt="" style="display:none" onload={onload(pic.url)} />
+    <img src={pic.url} alt="" decoding="async" style="display:none" onload={onload(pic.url)} />
   {/if}
 {/snippet}
 

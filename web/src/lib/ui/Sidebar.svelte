@@ -3,7 +3,7 @@
      is live on each. -->
 <script lang="ts">
   import { app, channelsOf, streamChannelOf } from '../state.svelte';
-  import { clock, pulseValue, useClock } from '../anim.svelte';
+  import { clock, pulseValue, useClockWhen } from '../anim.svelte';
   import { active, channelSolid, dn, FONT, FONT_SM, hover, rad, railBg, rgb, rgba, ts } from '../theme';
   import { glowCss } from '../style';
   import { nameStyle } from '../fonts';
@@ -27,7 +27,6 @@
   import { roomMenus } from '../roomMenu.svelte';
   import { shown } from '../shortcuts';
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const manager = $derived((app.myRole() ?? 'member') !== 'member');
@@ -50,6 +49,9 @@
 
   let artHover = $state<string | null>(null);
   const artT = (key: string) => app.artT(artHover === key, t);
+  const homeArt = $derived(app.home && homeFriends.some(({ friend }) => !!friend.user.decoration || !!friend.user.nameplate));
+  const homeLive = $derived(app.home && homeFriends.some(({ presence }) => presence.kind === 'live' && presence.private));
+  useClockWhen(() => app.settings.motion !== 0 && (homeLive || (homeArt && (!app.settings.still_art || artHover != null))));
 </script>
 
 {#snippet navItem(icon: string, label: string, on: boolean, onclick: () => void, trailing?: import('svelte').Snippet)}

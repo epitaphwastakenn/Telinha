@@ -1,17 +1,23 @@
 //! Downloads GIFs for animated avatars from Tenor share links or direct URLs.
 
 use anyhow::{Context, Result, bail, ensure};
-use std::{io::Read, time::Duration};
+use std::{io::Read, sync::OnceLock, time::Duration};
 
 const MAX_GIF_BYTES: u64 = 16_000_000;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Telinha";
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(6))
-        .timeout_read(Duration::from_secs(20))
-        .user_agent(USER_AGENT)
-        .build()
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::AgentBuilder::new()
+                .max_idle_connections_per_host(4)
+                .timeout_connect(Duration::from_secs(6))
+                .timeout_read(Duration::from_secs(20))
+                .user_agent(USER_AGENT)
+                .build()
+        })
+        .clone()
 }
 
 fn is_tenor_media(url: &str) -> bool {

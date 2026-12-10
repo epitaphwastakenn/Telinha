@@ -2,7 +2,7 @@
 // 16.0.3, MIT): emoji for the picker, `:shortcode:` completion and the jumbo rule (the
 // jumbo rule itself lives in chatText.ts), plus the picker's rows (`chat::emoji_rows`).
 
-import raw from './data/emoji.tsv?raw';
+import { createSubscriber } from 'svelte/reactivity';
 import { fold } from './chatText';
 
 export interface Emoji {
@@ -26,23 +26,87 @@ export const CATEGORIES: [string, string][] = [
   ['Bandeiras', 'flag'],
 ];
 
-let cache: Emoji[] | null = null;
+interface Indexed {
+  emoji: Emoji;
+  nameFold: string;
+  codesLower: string;
+  codeList: string[];
+  tagWords: string[];
+}
 
-export function all(): Emoji[] {
+interface Index {
+  list: Emoji[];
+  entries: Indexed[];
+  byGlyph: Map<string, Emoji>;
+  byShortcode: Map<string, Emoji>;
+  byCategory: string[][];
+}
+
+let cache: Index | null = null;
+let raw: string | null = null;
+let loading: Promise<Emoji[]> | null = null;
+const waiting = new Set<() => void>();
+const track = createSubscriber((update) => {
+  waiting.add(update);
+  return () => waiting.delete(update);
+});
+const empty: Index = { list: [], entries: [], byGlyph: new Map(), byShortcode: new Map(), byCategory: CATEGORIES.map(() => []) };
+
+export function emojisLoaded(): boolean {
+  return raw != null;
+}
+
+export function ensureEmojis(): Promise<Emoji[]> {
+  loading ??= import('./data/emoji.tsv?raw').then(
+    (m) => {
+      raw = m.default;
+      cache = null;
+      for (const update of waiting) update();
+      return index().list;
+    },
+    (e) => {
+      loading = null;
+      throw e;
+    },
+  );
+  return loading;
+}
+
+function index(): Index {
   if (cache) return cache;
+  if (raw == null) {
+    track();
+    ensureEmojis().catch((e) => console.error('emoji', e));
+    return empty;
+  }
   const list: Emoji[] = [];
+  const entries: Indexed[] = [];
+  const byGlyph = new Map<string, Emoji>();
+  const byShortcode = new Map<string, Emoji>();
+  const byCategory: string[][] = CATEGORIES.map(() => []);
   for (const line of raw.split(/\r?\n/)) {
     if (!line || line.startsWith('#')) continue;
     const cols = line.split('\t');
     const category = Number.parseInt(cols[1] ?? '', 10);
     if (!cols[0] || Number.isNaN(category) || cols[2] === undefined) continue;
-    list.push({ glyph: cols[0], category, name: cols[2], codes: cols[3] ?? '', tags: cols[4] ?? '' });
+    const emoji: Emoji = { glyph: cols[0], category, name: cols[2], codes: cols[3] ?? '', tags: cols[4] ?? '' };
+    list.push(emoji);
+    const codesLower = emoji.codes.toLowerCase();
+    const codeList = codesLower.split(',');
+    entries.push({ emoji, nameFold: fold(emoji.name), codesLower, codeList, tagWords: fold(emoji.tags).split(' ') });
+    if (!byGlyph.has(emoji.glyph)) byGlyph.set(emoji.glyph, emoji);
+    for (const c of emoji.codes.split(',')) if (c !== '' && !byShortcode.has(c)) byShortcode.set(c, emoji);
+    byCategory[category]?.push(emoji.glyph);
   }
-  return (cache = list);
+  return (cache = { list, entries, byGlyph, byShortcode, byCategory });
+}
+
+export function all(): Emoji[] {
+  return index().list;
 }
 
 export function find(glyph: string): Emoji | undefined {
-  return all().find((e) => e.glyph === glyph);
+  return index().byGlyph.get(glyph);
 }
 
 /** The shortcode shown in the picker footer (`:joy:`), or the name. */
@@ -56,18 +120,15 @@ export function search(query: string, limit: number): Emoji[] {
   const q = fold(query.trim().replace(/^:+|:+$/g, ''));
   if (!q) return [];
   const scored: [number, number, Emoji][] = [];
-  all().forEach((e, i) => {
-    const codes = e.codes.toLowerCase();
-    const list = codes.split(',');
-    const name = fold(e.name);
+  index().entries.forEach(({ emoji, nameFold, codesLower, codeList, tagWords }, i) => {
     let score: number;
-    if (list.some((c) => c === q)) score = 0;
-    else if (list.some((c) => c.startsWith(q))) score = 1;
-    else if (name.startsWith(q)) score = 2;
-    else if (name.includes(q) || codes.includes(q)) score = 3;
-    else if (fold(e.tags).split(' ').some((t) => t.startsWith(q))) score = 4;
+    if (codeList.includes(q)) score = 0;
+    else if (codeList.some((c) => c.startsWith(q))) score = 1;
+    else if (nameFold.startsWith(q)) score = 2;
+    else if (nameFold.includes(q) || codesLower.includes(q)) score = 3;
+    else if (tagWords.some((t) => t.startsWith(q))) score = 4;
     else return;
-    scored.push([score, i, e]);
+    scored.push([score, i, emoji]);
   });
   scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   return scored.slice(0, limit).map(([, , e]) => e);
@@ -75,8 +136,7 @@ export function search(query: string, limit: number): Emoji[] {
 
 /** Emoji for an exact shortcode (`joy`, `+1`), if any. */
 export function byCode(code: string): Emoji | undefined {
-  const c = code.toLowerCase();
-  return all().find((e) => e.codes.split(',').some((x) => x === c));
+  return index().byShortcode.get(code.toLowerCase());
 }
 
 /** Replaces known `:shortcode:`s with their emoji, like Discord does when sending. */
@@ -142,8 +202,8 @@ export function emojiRows(query: string, recent: string[]): { rows: Row[]; start
   const hasRecent = recents.length > 0;
   push('USADOS RECENTEMENTE', recents);
   if (!hasRecent) starts.push(0);
-  CATEGORIES.forEach(([label], index) => {
-    push(label.toUpperCase(), all().filter((e) => e.category === index).map((e) => e.glyph));
+  CATEGORIES.forEach(([label], category) => {
+    push(label.toUpperCase(), index().byCategory[category] ?? []);
   });
   return { rows, starts };
 }

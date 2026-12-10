@@ -2,24 +2,15 @@
 //! `sealscreen_cloud::Api`, the same code (and the same saved session and settings)
 //! the GPUI app uses.
 
-use sealscreen_cloud::{Api, FriendList, GroupList, Usage, User, server};
+use sealscreen_cloud::{Api, FriendList, GroupList, LiveRoomHandle, Usage, User, server};
 use serde::Serialize;
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{fs, path::PathBuf, sync::Mutex};
 
 #[derive(Default)]
 pub struct State {
     api: Mutex<Option<Api>>,
-    /// Per watched room, whether its live connection is still wanted.
-    rooms: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
-    /// Per watched room, its outbound WebSocket sender and fast-poll flag.
-    room_senders: Mutex<std::collections::HashMap<String, (crossbeam_channel::Sender<String>, Arc<AtomicBool>)>>,
+    /// Per watched room, its live connection (dropping it closes the socket).
+    rooms: Mutex<std::collections::HashMap<String, LiveRoomHandle>>,
     /// Topmost click-through monitor overlay for stage pings on the shared screen.
     pub screen_ping: crate::screen_ping::ScreenPingOverlay,
 }
@@ -47,50 +38,29 @@ impl State {
     }
 
     fn disconnect(&self) {
-        for (_, live) in self.rooms.lock().unwrap().drain() {
-            live.store(false, Ordering::Relaxed);
-        }
-        self.room_senders.lock().unwrap().clear();
+        let rooms: Vec<_> = self.rooms.lock().unwrap().drain().collect();
+        drop(rooms);
         self.screen_ping.clear();
     }
 
     /// A room joined again gets a new connection; one still open from before is let go.
-    pub fn watch(
-        &self,
-        room: &str,
-        outbound: crossbeam_channel::Sender<String>,
-        fast_poll: Arc<AtomicBool>,
-    ) -> Arc<AtomicBool> {
-        let live = Arc::new(AtomicBool::new(true));
-        if let Some(old) = self.rooms.lock().unwrap().insert(room.to_string(), live.clone()) {
-            old.store(false, Ordering::Relaxed);
-        }
-        self.room_senders
-            .lock()
-            .unwrap()
-            .insert(room.to_string(), (outbound, fast_poll));
-        live
+    pub fn watch(&self, room: &str, live: LiveRoomHandle) {
+        let old = self.rooms.lock().unwrap().insert(room.to_string(), live);
+        drop(old);
     }
 
     pub fn unwatch(&self, room: &str) {
-        if let Some(live) = self.rooms.lock().unwrap().remove(room) {
-            live.store(false, Ordering::Relaxed);
-        }
-        self.room_senders.lock().unwrap().remove(room);
+        let old = self.rooms.lock().unwrap().remove(room);
+        drop(old);
     }
 
     pub fn signal(&self, room: &str, payload: String) {
-        if let Some((tx, fast_poll)) = self.room_senders.lock().unwrap().get(room) {
-            fast_poll.store(true, Ordering::Relaxed);
-            let _ = tx.send(payload);
+        if let Some(live) = self.rooms.lock().unwrap().get(room) {
+            live.send(payload);
         }
     }
 
-    pub fn set_fast_poll(&self, room: &str, fast: bool) {
-        if let Some((_, fast_poll)) = self.room_senders.lock().unwrap().get(room) {
-            fast_poll.store(fast, Ordering::Relaxed);
-        }
-    }
+    pub fn set_fast_poll(&self, _room: &str, _fast: bool) {}
 }
 
 #[derive(Serialize)]
@@ -106,7 +76,8 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub fn app_info() -> AppInfo {
-    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server: server::current(), servers: server::known() }
+    let (server, servers) = server::listing();
+    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server, servers }
 }
 
 #[tauri::command]
@@ -147,13 +118,17 @@ pub fn settings_load() -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn settings_save(settings: serde_json::Value) -> Result<(), String> {
-    let path = settings_path();
-    let _ = fs::create_dir_all(path.parent().unwrap());
-    // Written beside it and swapped in, so the file is never left half written.
-    let partial = path.with_extension("json.partial");
-    fs::write(&partial, serde_json::to_vec(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    fs::rename(&partial, &path).map_err(|e| e.to_string())
+pub async fn settings_save(settings: serde_json::Value) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = settings_path();
+        let _ = fs::create_dir_all(path.parent().unwrap());
+        // Written beside it and swapped in, so the file is never left half written.
+        let partial = path.with_extension("json.partial");
+        fs::write(&partial, serde_json::to_vec(&settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        fs::rename(&partial, &path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Whether a session was saved, so the splash covers the account load.
@@ -166,24 +141,43 @@ pub fn session_load(state: tauri::State<'_, State>) -> bool {
 pub struct Account {
     user: User,
     groups: GroupList,
-    usage: Usage,
+    usage: Option<Usage>,
     /// Optional so an older Worker without friends still signs in.
     friends: Option<FriendList>,
     features: Option<server::Features>,
+}
+
+fn joined<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> anyhow::Result<T> {
+    handle.join().map_err(|_| anyhow::anyhow!("a consulta da conta falhou"))
 }
 
 #[tauri::command]
 pub async fn account_load(state: tauri::State<'_, State>) -> Result<Account, String> {
     let api = state.api();
     tauri::async_runtime::spawn_blocking(move || {
-        (|| {
-            let features = server::features(api.server())?;
-            Ok(Account { user: api.me()?, groups: api.groups()?, usage: api.usage()?, friends: api.friends().ok(), features })
-        })()
+        std::thread::scope(|scope| {
+            let features = scope.spawn(|| server::features(api.server()));
+            let groups = scope.spawn(|| api.groups());
+            let friends = scope.spawn(|| api.friends().ok());
+            let user = api.me();
+            (|| {
+                let features = joined(features)??;
+                let user = user?;
+                let groups = joined(groups)??;
+                let friends = joined(friends)?;
+                Ok(Account { user, groups, usage: None, friends, features })
+            })()
+        })
         .map_err(|e: anyhow::Error| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn api_usage(state: tauri::State<'_, State>) -> Result<Usage, String> {
+    let api = state.api();
+    tauri::async_runtime::spawn_blocking(move || api.usage().map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize, Clone)]
@@ -325,14 +319,46 @@ pub fn debug_dump() -> Option<String> {
     std::env::var("TELINHA_DUMP").ok()
 }
 
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.split_once("base64,").map_or(text, |(_, data)| data).trim_end_matches('=');
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let input: Vec<u8> = text.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    if input.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(input.len() / 4 * 3 + 2);
+    for chunk in input.chunks(4) {
+        let mut word = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            word |= value(c)? << (18 - 6 * i);
+        }
+        let bytes = word.to_be_bytes();
+        out.extend_from_slice(&bytes[1..chunk.len()]);
+    }
+    Some(out)
+}
+
 /// The bytes a command was sent as its body: raw where the IPC carries them so (Windows);
-/// Android's carries JSON only, where the page's bytes arrive as an array (or an object
-/// keyed by index).
+/// Android's carries JSON only, where the page sends them as base64 (`{ b64 }` or a bare
+/// string), or older pages as an array (or an object keyed by index).
 pub fn body_bytes(request: &tauri::ipc::Request<'_>) -> Option<Vec<u8>> {
     use tauri::ipc::InvokeBody;
     let byte = |value: &serde_json::Value| value.as_u64().and_then(|n| u8::try_from(n).ok());
     match request.body() {
         InvokeBody::Raw(bytes) => Some(bytes.clone()),
+        InvokeBody::Json(serde_json::Value::String(b64)) => decode_base64(b64),
+        InvokeBody::Json(serde_json::Value::Object(map)) if map.contains_key("b64") => {
+            map.get("b64").and_then(serde_json::Value::as_str).and_then(decode_base64)
+        }
         InvokeBody::Json(serde_json::Value::Array(items)) => items.iter().map(byte).collect(),
         InvokeBody::Json(serde_json::Value::Object(map)) => {
             let mut bytes = vec![0u8; map.len()];
@@ -342,5 +368,22 @@ pub fn body_bytes(request: &tauri::ipc::Request<'_>) -> Option<Vec<u8>> {
             Some(bytes)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_base64;
+
+    #[test]
+    fn decodes_base64() {
+        assert_eq!(decode_base64("").unwrap(), b"");
+        assert_eq!(decode_base64("Zg==").unwrap(), b"f");
+        assert_eq!(decode_base64("Zm8=").unwrap(), b"fo");
+        assert_eq!(decode_base64("Zm9v").unwrap(), b"foo");
+        assert_eq!(decode_base64("Zm9vYmFy").unwrap(), b"foobar");
+        assert_eq!(decode_base64("data:image/png;base64,/+8A").unwrap(), [0xFF, 0xEF, 0x00]);
+        assert!(decode_base64("Zm9v!").is_none());
+        assert!(decode_base64("Z").is_none());
     }
 }

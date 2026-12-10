@@ -16,14 +16,17 @@
     const cinema = stage.cinema_mode ? 1.38 : 1;
     return Math.min(0.92, 0.42 * base * cinema * (0.35 + 0.65 * z.energy));
   });
+
+  const halo = (color: number, a: number, at: string, size: string) =>
+    `radial-gradient(${size} at ${at}, ${withAlpha(color, a)} 0%, ${withAlpha(color, a * 0.6)} 30%, ${withAlpha(color, a * 0.22)} 60%, transparent 100%)`;
 </script>
 
 {#if s.ambilight || stage.cinema_mode}
   <div class="ambi-wrap" style="opacity:{enabled ? 1 : 0}" aria-hidden="true">
-    <div class="glow top" style="background:{withAlpha(z.top, strength)}"></div>
-    <div class="glow bottom" style="background:{withAlpha(z.bottom, strength * 0.95)}"></div>
-    <div class="glow left" style="background:{withAlpha(z.left, strength * 0.9)}"></div>
-    <div class="glow right" style="background:{withAlpha(z.right, strength * 0.9)}"></div>
+    <div class="glow" style="background:{halo(z.top, strength, '50% 0%', '46% 150px')}"></div>
+    <div class="glow" style="background:{halo(z.bottom, strength * 0.95, '50% 100%', '46% 150px')}"></div>
+    <div class="glow" style="background:{halo(z.left, strength * 0.9, '0% 50%', '170px 42%')}"></div>
+    <div class="glow" style="background:{halo(z.right, strength * 0.9, '100% 50%', '170px 42%')}"></div>
   </div>
 {/if}
 
@@ -38,33 +41,6 @@
   }
   .glow {
     position: absolute;
-    border-radius: 9999px;
-    filter: blur(54px);
-    will-change: background-color;
-    transition: background-color 0.55s linear;
-  }
-  .glow.top {
-    top: -36px;
-    left: 10%;
-    right: 10%;
-    height: 150px;
-  }
-  .glow.bottom {
-    bottom: -36px;
-    left: 10%;
-    right: 10%;
-    height: 150px;
-  }
-  .glow.left {
-    left: -40px;
-    top: 12%;
-    bottom: 12%;
-    width: 170px;
-  }
-  .glow.right {
-    right: -40px;
-    top: 12%;
-    bottom: 12%;
-    width: 170px;
+    inset: 0;
   }
 </style>

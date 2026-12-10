@@ -5,6 +5,8 @@
   import { Pen, mix } from '../art/pen';
   import { findTheme } from '../art/profileThemes';
   import { byTheme } from '../art/registry';
+  import { app } from '../state.svelte';
+  import { observeSize, observeVisible, canvasScale, holdFrame } from './ArtCanvas.svelte';
 
   let { id, radius = 0, t, style = '' }: { id: string; radius?: number; t: number; style?: string } = $props();
 
@@ -12,28 +14,28 @@
   let box = $state({ w: 0, h: 0 });
   let visible = $state(true);
   const time = $derived(artTime(t));
+  let painted = false;
 
   $effect(() => {
     if (!canvas) return;
-    const resize = new ResizeObserver(([entry]) => {
-      const r = entry.contentRect;
-      box = { w: r.width, h: r.height };
-    });
-    resize.observe(canvas);
-    const seen = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting));
-    seen.observe(canvas);
+    const el = canvas;
+    const stopSize = observeSize(el, (w, h) => (box = { w, h }));
+    const stopSeen = observeVisible(el, (v) => (visible = v));
     return () => {
-      resize.disconnect();
-      seen.disconnect();
+      stopSize();
+      stopSeen();
     };
   });
 
   $effect(() => {
     const [w, h, at, themeId, r] = [box.w, box.h, time, id, radius];
     if (!canvas || !visible || !(w > 0 && h > 0)) return;
-    const dpr = devicePixelRatio || 1;
+    const dpr = canvasScale(app.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
-    if (canvas.width !== pw || canvas.height !== ph) {
+    const resized = canvas.width !== pw || canvas.height !== ph;
+    if (t >= 0 && painted && !resized && holdFrame()) return;
+    painted = true;
+    if (resized) {
       canvas.width = pw;
       canvas.height = ph;
     }

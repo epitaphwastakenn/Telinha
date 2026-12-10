@@ -10,7 +10,7 @@
        pointer with a smooth comet trail and user badge. -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { clock as frameClock, seconds } from '../../anim.svelte';
+  import { clock as frameClock } from '../../anim.svelte';
   import { app } from '../../state.svelte';
   import {
     annotationScaleOf,
@@ -68,6 +68,8 @@
     if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) {
       return frame.width / frame.height;
     }
+    const dims = stage.frame_dims[streamId];
+    if (frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0) return dims.w / dims.h;
     return aspect > 0 ? aspect : 16 / 9;
   });
 
@@ -95,13 +97,6 @@
   const zoomPanX = $derived(zoom?.panX ?? 0);
   const zoomPanY = $derived(zoom?.panY ?? 0);
   const isZoomed = $derived(zoomScale > 1.01);
-
-  // Subscribe to the global animation clock so ping rings & laser trails animate at 60fps.
-  const clock = $derived.by(() => {
-    void seconds();
-    void frameClock.frame;
-    return performance.now();
-  });
 
   const strokeOpacity = (updated: number) =>
     overrideDrawings ? 1 : Math.min(1, Math.max(0, (strokeLifetimeMs - (clock - updated)) / strokeFadeMs));
@@ -131,6 +126,14 @@
         ? overrideDrawings
         : (stage.stage_drawings[streamId] ?? []),
   );
+
+  const annotating = $derived(activePings.length > 0 || activeLasers.length > 0 || activeDrawings.length > 0);
+
+  const clock = $derived.by(() => {
+    if (!annotating) return 0;
+    void frameClock.frame;
+    return performance.now();
+  });
 
   const laserModeOn = $derived(interactive && stage.laser_mode === streamId);
   const drawModeOn = $derived(interactive && stage.draw_mode === streamId);
@@ -789,7 +792,6 @@
     align-items: center;
     gap: 6px;
     background: rgb(12 14 20 / 0.9);
-    backdrop-filter: blur(8px);
     white-space: nowrap;
   }
   .laser-halo {
@@ -818,7 +820,6 @@
     align-items: center;
     gap: 5px;
     background: rgb(12 14 20 / 0.88);
-    backdrop-filter: blur(6px);
     white-space: nowrap;
   }
 </style>

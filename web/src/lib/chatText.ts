@@ -113,12 +113,17 @@ export function typedMention(before: string): string | null {
   return starts && !/\s/.test(partial) && [...partial].length <= 32 ? partial : null;
 }
 
+const foldMap: Record<string, string> = {
+  á: 'a', à: 'a', â: 'a', ã: 'a', ä: 'a', é: 'e', è: 'e', ê: 'e', ë: 'e', í: 'i', ì: 'i', î: 'i', ï: 'i',
+  ó: 'o', ò: 'o', ô: 'o', õ: 'o', ö: 'o', ú: 'u', ù: 'u', û: 'u', ü: 'u', ç: 'c',
+};
+const foldChars = /[áàâãäéèêëíìîïóòôõöúùûüç]/g;
+const foldOne = (c: string) => foldMap[c];
+const nonAscii = /[^\x00-\x7f]/;
+
 export function fold(text: string): string {
-  const map: Record<string, string> = {
-    á: 'a', à: 'a', â: 'a', ã: 'a', ä: 'a', é: 'e', è: 'e', ê: 'e', ë: 'e', í: 'i', ì: 'i', î: 'i', ï: 'i',
-    ó: 'o', ò: 'o', ô: 'o', õ: 'o', ö: 'o', ú: 'u', ù: 'u', û: 'u', ü: 'u', ç: 'c',
-  };
-  return [...text.toLowerCase()].map((c) => map[c] ?? c).join('');
+  const lower = text.toLowerCase();
+  return nonAscii.test(lower) ? lower.replace(foldChars, foldOne) : lower;
 }
 
 export function matchingPeople(people: Person[], partial: string, max: number): Person[] {

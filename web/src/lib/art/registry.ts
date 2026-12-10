@@ -1,25 +1,8 @@
 // Each profile theme's art (crates/app/src/ui/themes/mod.rs): the nameplate scene, the
 // avatar border (behind and in front of the photo) and the card's animated layer.
 
+import { createSubscriber } from 'svelte/reactivity';
 import type { Pen } from './pen';
-import * as galaxia from './themes/galaxia';
-import * as aurora from './themes/aurora';
-import * as por_do_sol from './themes/por_do_sol';
-import * as brasas from './themes/brasas';
-import * as oceano from './themes/oceano';
-import * as sakura from './themes/sakura';
-import * as neon from './themes/neon';
-import * as vagalumes from './themes/vagalumes';
-import * as ouro from './themes/ouro';
-import * as coracoes from './themes/coracoes';
-import * as neve from './themes/neve';
-import * as tempestade from './themes/tempestade';
-import * as arcade from './themes/arcade';
-import * as arco_iris from './themes/arco_iris';
-import * as eclipse from './themes/eclipse';
-import * as gatinho from './themes/gatinho';
-import * as hacker from './themes/hacker';
-import * as astrolabio from './themes/astrolabio';
 
 export interface Art {
   nameplate: (p: Pen, r: number, t: number) => void;
@@ -28,31 +11,63 @@ export interface Art {
 }
 
 /** (theme and nameplate id, decoration id, art) */
-const ALL: [string, string, Art][] = [
-  ['galaxia', 'galaxia', galaxia],
-  ['aurora', 'aurora', aurora],
-  ['por-do-sol', 'por-do-sol', por_do_sol],
-  ['brasas', 'fogo', brasas],
-  ['oceano', 'oceano', oceano],
-  ['sakura', 'sakura', sakura],
-  ['neon', 'neon', neon],
-  ['vagalumes', 'vagalumes', vagalumes],
-  ['ouro', 'ouro', ouro],
-  ['coracoes', 'coracoes', coracoes],
-  ['neve', 'neve', neve],
-  ['tempestade', 'tempestade', tempestade],
-  ['arcade', 'arcade', arcade],
-  ['arco-iris', 'arco-iris', arco_iris],
-  ['eclipse', 'eclipse', eclipse],
-  ['gatinho', 'gatinho', gatinho],
-  ['hacker', 'hacker', hacker],
-  ['astrolabio', 'astrolabio', astrolabio],
+const ALL: [string, string, () => Promise<Art>][] = [
+  ['galaxia', 'galaxia', () => import('./themes/galaxia')],
+  ['aurora', 'aurora', () => import('./themes/aurora')],
+  ['por-do-sol', 'por-do-sol', () => import('./themes/por_do_sol')],
+  ['brasas', 'fogo', () => import('./themes/brasas')],
+  ['oceano', 'oceano', () => import('./themes/oceano')],
+  ['sakura', 'sakura', () => import('./themes/sakura')],
+  ['neon', 'neon', () => import('./themes/neon')],
+  ['vagalumes', 'vagalumes', () => import('./themes/vagalumes')],
+  ['ouro', 'ouro', () => import('./themes/ouro')],
+  ['coracoes', 'coracoes', () => import('./themes/coracoes')],
+  ['neve', 'neve', () => import('./themes/neve')],
+  ['tempestade', 'tempestade', () => import('./themes/tempestade')],
+  ['arcade', 'arcade', () => import('./themes/arcade')],
+  ['arco-iris', 'arco-iris', () => import('./themes/arco_iris')],
+  ['eclipse', 'eclipse', () => import('./themes/eclipse')],
+  ['gatinho', 'gatinho', () => import('./themes/gatinho')],
+  ['hacker', 'hacker', () => import('./themes/hacker')],
+  ['astrolabio', 'astrolabio', () => import('./themes/astrolabio')],
 ];
 
+const loaded = new Map<string, Art>();
+const loading = new Set<string>();
+const waiting = new Set<() => void>();
+const track = createSubscriber((update) => {
+  waiting.add(update);
+  return () => waiting.delete(update);
+});
+
+function art(entry: [string, string, () => Promise<Art>] | undefined): Art | undefined {
+  if (!entry) return undefined;
+  const [key, , load] = entry;
+  const found = loaded.get(key);
+  if (found) return found;
+  track();
+  if (!loading.has(key)) {
+    loading.add(key);
+    load().then(
+      (module) => {
+        loaded.set(key, module);
+        for (const update of waiting) update();
+      },
+      (e) => console.error('art', key, e),
+    ).finally(() => loading.delete(key));
+  }
+  return undefined;
+}
+
 export function byTheme(id: string): Art | undefined {
-  return ALL.find(([key]) => key === id)?.[2];
+  return art(ALL.find(([key]) => key === id));
 }
 
 export function byDecoration(id: string): Art | undefined {
-  return ALL.find(([, key]) => key === id)?.[2];
+  return art(ALL.find(([, key]) => key === id));
+}
+
+export function decorationPending(id: string): boolean {
+  const entry = ALL.find(([, key]) => key === id);
+  return !!entry && !art(entry);
 }

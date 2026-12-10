@@ -1,20 +1,25 @@
 <!-- The signed-in layout on a phone: the same pieces as Room, one at a time, like Discord's
      app. The content fills the screen; sliding it right (or the header's menu button)
      shows the groups and channels under it, sliding it left shows the members. -->
+<script module lang="ts">
+  import { lazy } from '../lazy.svelte';
+
+  const shareView = lazy(() => import('./ShareModal.svelte'));
+  const profileEditorView = lazy(() => import('./ProfileEditor.svelte'));
+</script>
+
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { app, isDm, MOBILE_PEEK } from '../state.svelte';
   import { contentBg, rgb } from '../theme';
-  import { onFrame, spring } from '../anim.svelte';
+  import { animating, onFrame, spring } from '../anim.svelte';
   import ActiveNow from './ActiveNow.svelte';
-  import Backdrop from './Backdrop.svelte';
   import DmProfile from './DmProfile.svelte';
   import FriendsPage from './FriendsPage.svelte';
   import LeftColumn from './LeftColumn.svelte';
   import Members from './Members.svelte';
-  import ProfileEditor from './ProfileEditor.svelte';
+  import Lazy from './Lazy.svelte';
   import RoomContent from './RoomContent.svelte';
-  import ShareModal from './ShareModal.svelte';
 
   const p = $derived(app.palette);
   const leftW = $derived(app.viewport_w - MOBILE_PEEK);
@@ -25,7 +30,7 @@
   // Where the content is (px to the right), and how fast it moves.
   let x = $state(0);
   let velocity = 0;
-  let drag: { startX: number; startY: number; from: number; moving: boolean; last: number; at: number; vx: number } | null = null;
+  let drag: { id: number; startX: number; startY: number; from: number; moving: boolean; last: number; at: number; vx: number } | null = null;
   /** A drag just ended: the click it makes must not reach what is under the finger. */
   let swallowClick = false;
 
@@ -36,6 +41,11 @@
   });
   onDestroy(stop);
 
+  $effect(() => {
+    void target;
+    animating();
+  });
+
   // A panel sliding in puts the keyboard away (it belongs to the chat underneath).
   $effect(() => {
     if (app.mobile_panel !== 'none') (document.activeElement as HTMLElement | null)?.blur?.();
@@ -43,12 +53,10 @@
 
   const clampX = (v: number) => Math.min(Math.max(v, hasRight ? -rightW : 0), leftW);
 
-  // The gesture, from a finger (touch events: Android's web view keeps sending those once
-  // a slide has begun, and the page's scroll can be held off) or the mouse (the preview).
-  function begin(clientX: number, clientY: number, at: number, target: EventTarget | null) {
+  function begin(id: number, clientX: number, clientY: number, at: number, target: EventTarget | null) {
     // Typing and picking keep their own gestures.
     if ((target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable], .no-swipe')) return;
-    drag = { startX: clientX, startY: clientY, from: x, moving: false, last: clientX, at, vx: 0 };
+    drag = { id, startX: clientX, startY: clientY, from: x, moving: false, last: clientX, at, vx: 0 };
   }
 
   /** True while the finger slides the content (its scrolling is to be held off). */
@@ -95,42 +103,39 @@
     // A fling never skips over the content to the other panel.
     if (best[1] !== 0 && x !== 0 && Math.sign(best[1]) !== Math.sign(x)) best = ['none', 0];
     app.mobile_panel = best[0];
+    animating();
   }
 
   function swipe(node: HTMLElement) {
-    const touchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp, e.target);
-      else drag = null;
+    const down = (e: PointerEvent) => {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) {
+        drag = null;
+        return;
+      }
+      begin(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.target);
     };
-    const touchMove = (e: TouchEvent) => {
-      const t = e.touches[0];
-      if (t && moveTo(t.clientX, t.clientY, e.timeStamp) && e.cancelable) e.preventDefault();
+    const move = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) moveTo(e.clientX, e.clientY, e.timeStamp);
     };
-    const mouseDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button === 0) begin(e.clientX, e.clientY, e.timeStamp, e.target);
+    const up = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) end();
     };
-    const mouseMove = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') moveTo(e.clientX, e.clientY, e.timeStamp);
+    const cancel = (e: PointerEvent) => {
+      if (drag && e.pointerId === drag.id) {
+        if (drag.moving) end();
+        else drag = null;
+      }
     };
-    const mouseUp = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') end();
-    };
-    node.addEventListener('touchstart', touchStart, { passive: true });
-    node.addEventListener('touchmove', touchMove, { passive: false });
-    node.addEventListener('touchend', end);
-    node.addEventListener('touchcancel', end);
-    node.addEventListener('pointerdown', mouseDown);
-    addEventListener('pointermove', mouseMove);
-    addEventListener('pointerup', mouseUp);
+    node.addEventListener('pointerdown', down, { passive: true });
+    addEventListener('pointermove', move, { passive: true });
+    addEventListener('pointerup', up, { passive: true });
+    addEventListener('pointercancel', cancel, { passive: true });
     return {
       destroy() {
-        node.removeEventListener('touchstart', touchStart);
-        node.removeEventListener('touchmove', touchMove);
-        node.removeEventListener('touchend', end);
-        node.removeEventListener('touchcancel', end);
-        node.removeEventListener('pointerdown', mouseDown);
-        removeEventListener('pointermove', mouseMove);
-        removeEventListener('pointerup', mouseUp);
+        node.removeEventListener('pointerdown', down);
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', cancel);
       },
     };
   }
@@ -145,32 +150,31 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="layout"
+  class="layout mobile-swipe"
   use:swipe
   onclickcapture={click}
 >
-  <div class="panel" style="left:0;width:{leftW}px;visibility:{x > 0.5 ? 'visible' : 'hidden'}">
-    <LeftColumn />
-  </div>
-  <div class="panel" style="right:0;width:{rightW}px;visibility:{x < -0.5 ? 'visible' : 'hidden'}">
-    {#if app.selected}
-      {@const partner = app.dmPartner()}
-      {#if partner}<DmProfile friend={partner} />
-      {:else if !isDm(app.selected)}<Members />{/if}
-    {:else if app.home}
-      <ActiveNow />
-    {/if}
-  </div>
+  {#if x > 0.5 || app.mobile_panel === 'left'}
+    <div class="panel" style="left:0;width:{leftW}px;visibility:{x > 0.5 ? 'visible' : 'hidden'}">
+      <LeftColumn />
+    </div>
+  {/if}
+  {#if x < -0.5 || (app.mobile_panel === 'right' && hasRight)}
+    <div class="panel" style="right:0;width:{rightW}px;visibility:{x < -0.5 ? 'visible' : 'hidden'}">
+      {#if app.selected}
+        {@const partner = app.dmPartner()}
+        {#if partner}<DmProfile friend={partner} />
+        {:else if !isDm(app.selected)}<Members />{/if}
+      {:else if app.home}
+        <ActiveNow />
+      {/if}
+    </div>
+  {/if}
   <div
     class="content"
     style="translate:{x}px 0;{Math.abs(x) > 0.5 ? 'box-shadow:0 0 28px rgba(0,0,0,0.45);' : ''}"
   >
-    <!-- Its own copy of what is behind the glass, on the solid base, so the panel it slides
-         over never shows through it; held still on the screen as the content slides, so it is the same picture
-         as the one behind the panels. -->
-    <div class="inset0" style="overflow:clip;background:{rgb(p.base)}">
-      <div class="inset0" style="translate:{-x}px 0"><Backdrop /></div>
-    </div>
+    {#if Math.abs(x) > 0.5}<div class="inset0" style="background:{rgb(p.base)}"></div>{/if}
     <div class="inset0" style="background:{contentBg(p)}"></div>
     {#if app.selected}
       <RoomContent />
@@ -182,8 +186,8 @@
       <div class="shield" role="presentation" onclick={() => (app.mobile_panel = 'none')}></div>
     {/if}
   </div>
-  {#if app.selected}<ShareModal />{/if}
-  <ProfileEditor />
+  {#if app.selected}<Lazy view={shareView} when={app.share_open || app.share_modal_anim > 0.01} />{/if}
+  <Lazy view={profileEditorView} when={app.profile_open || app.profile_anim > 0.01} />
 </div>
 
 <style>
@@ -194,7 +198,10 @@
     min-height: 0;
     /* Clipped, never scrolled: focusing a field behind a panel would slide it all aside. */
     overflow: clip;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
+  }
+  :global(:where(.mobile-swipe) :where(*:not(input, textarea, [contenteditable], .no-swipe, .no-swipe *))) {
+    touch-action: pan-y pinch-zoom;
   }
   .panel {
     position: absolute;

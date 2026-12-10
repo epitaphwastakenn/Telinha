@@ -33,7 +33,7 @@
 
 {#if first}
   <div class="bar pop" style="border-bottom:1px solid {rgba(p.glass_border)};background:{withAlpha(p.danger, 0.1)};animation-duration:{motionMs(app.settings, 200)}ms">
-    <div class="dot" style="background:{rgb(p.danger)};--glow:{withAlpha(p.danger, 0.5)}"></div>
+    <div class="dot" style="background:{rgb(p.danger)}"></div>
     <div class="faces">
       {#each streams.slice(0, 3) as stream, i (stream.user_id)}
         <div style="margin-left:{i === 0 ? 0 : -8}px"><Avatar user={stream.user_id} version={avatarVersion(stream.user_id)} size={24} /></div>
@@ -65,7 +65,8 @@
   }
   @keyframes live-pulse {
     50% {
-      box-shadow: 0 0 0 5px var(--glow);
+      opacity: 0.6;
+      transform: scale(1.3);
     }
   }
   .faces {

@@ -288,21 +288,19 @@ pub async fn api_delete_group(state: tauri::State<'_, State>, group: String) -> 
 /// (`{ room, event }` or `{ room, error }`) until `room_unwatch`.
 #[tauri::command]
 pub fn room_watch(app: AppHandle, state: tauri::State<'_, State>, room: String) -> Out<()> {
-    let (events, outbound, fast_poll) = state.api().live_room(&room).map_err(|e| e.to_string())?;
-    let live = state.watch(&room, outbound, fast_poll);
-    std::thread::spawn(move || {
-        while let Ok(event) = events.recv() {
-            // Leaving the loop drops the receiver, which ends the live connection.
-            if !live.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
-            }
+    let name = room.clone();
+    let live = state
+        .api()
+        .spawn_live_room(&room, move |event| {
             let payload = match event {
-                Ok(event) => serde_json::json!({ "room": room, "event": event }),
-                Err(error) => serde_json::json!({ "room": room, "error": error }),
+                Ok(event) => serde_json::json!({ "room": name, "event": event }),
+                Err(error) => serde_json::json!({ "room": name, "error": error }),
             };
             let _ = app.emit("room", payload);
-        }
-    });
+            true
+        })
+        .map_err(|e| e.to_string())?;
+    state.watch(&room, live);
     Ok(())
 }
 

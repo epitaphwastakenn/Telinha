@@ -1,6 +1,6 @@
 // A `Slider` (the springy highlight of the dialogs' navigation columns) wired to the DOM:
 // `use:nav.origin` on the list, `use:nav.select={on}` on each item (the selected one is the
-// target). It measures the selected item against the list each frame and springs the
+// target). It measures the selected item against the list when the selection or sizes change and springs the
 // highlight there at 1100/420 stiffness (`settings_nav.step(dt, m, 1100., 420.)`).
 
 import { animating, onFrame } from './anim.svelte';
@@ -13,6 +13,7 @@ export class NavSlider {
   private list: HTMLElement | null = null;
   private target: HTMLElement | null = null;
   private watch: ResizeObserver | null = null;
+  private rect: [number, number, number, number] | null = null;
 
   constructor(private leading = 1100, private trailing = 420) {
     onFrame((dt) => this.step(dt));
@@ -21,14 +22,16 @@ export class NavSlider {
   /** `use:nav.origin` — the list the highlight lives in (give it `position: relative`). */
   origin = (node: HTMLElement) => {
     this.list = node;
-    this.watch = new ResizeObserver(() => animating());
+    this.watch = new ResizeObserver(() => this.remeasure());
     this.watch.observe(node);
-    animating();
+    if (this.target) this.watch.observe(this.target);
+    this.remeasure();
     return {
       destroy: () => {
         if (this.list === node) this.list = null;
         this.watch?.disconnect();
         this.watch = null;
+        this.remeasure();
       },
     };
   };
@@ -42,17 +45,22 @@ export class NavSlider {
       } else if (this.target === node) {
         this.target = null;
       }
-      animating();
+      this.remeasure();
     };
     apply(on);
     return {
       update: apply,
       destroy: () => {
         if (this.target === node) this.target = null;
-        animating();
+        this.remeasure();
       },
     };
   };
+
+  private remeasure() {
+    this.rect = this.measure();
+    animating();
+  }
 
   /** Where the selected item is, relative to the list: [left, right, top, bottom]. */
   private measure(): [number, number, number, number] | null {
@@ -66,6 +74,6 @@ export class NavSlider {
 
   private step(dt: number) {
     if (!this.list && !this.slider.place) return;
-    this.slider.step(dt, motionSpeed(app.settings), this.leading, this.trailing, this.measure());
+    this.slider.step(dt, motionSpeed(app.settings), this.leading, this.trailing, this.rect);
   }
 }

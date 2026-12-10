@@ -17,7 +17,7 @@ use sealscreen_cloud::StreamInfo;
 use sealscreen_engine::{audio::AudioApplication, capture};
 use serde::Serialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
@@ -65,6 +65,28 @@ pub struct Streams {
     pub minimized: AtomicBool,
     share_quality: AtomicU8,
     share_viewers: AtomicU32,
+    web_sessions: Mutex<HashMap<String, WebSession>>,
+    web_announced: Mutex<HashSet<(String, String)>>,
+    #[cfg(windows)]
+    self_preview: Mutex<Option<SelfPreview>>,
+}
+
+struct WebSession {
+    room: String,
+    publisher_id: String,
+    subscription_id: String,
+    mids: Vec<String>,
+    owner: String,
+}
+
+#[cfg(windows)]
+struct SelfPreview {
+    user: String,
+    id: u64,
+    video: Frames,
+    pip: Arc<Mutex<Option<Frames>>>,
+    visible: Arc<AtomicU8>,
+    keyframe: Arc<AtomicBool>,
 }
 
 struct Watch {
@@ -113,6 +135,55 @@ fn forward(video: &Frames, pip: &Mutex<Option<Frames>>, body: InvokeResponseBody
     video.send(body).is_ok()
 }
 
+fn has_idr(data: &[u8]) -> bool {
+    let mut i = 0;
+    while i + 3 < data.len() {
+        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            if data[i + 3] & 0x1f == 5 {
+                return true;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+struct Gate {
+    on: bool,
+    waiting: bool,
+}
+
+impl Gate {
+    fn new(on: bool) -> Self {
+        Self { on, waiting: false }
+    }
+
+    fn set(&mut self, on: bool) -> bool {
+        let rising = on && !self.on;
+        if rising {
+            self.waiting = true;
+        }
+        self.on = on;
+        rising
+    }
+
+    fn pass(&mut self, data: &[u8]) -> bool {
+        if !self.on {
+            return false;
+        }
+        if self.waiting && has_idr(data) {
+            self.waiting = false;
+        }
+        !self.waiting
+    }
+}
+
+fn stage_on(place: u8, minimized: bool) -> bool {
+    place & ON_STAGE != 0 && !minimized
+}
+
 impl Streams {
     /// A watch's thread is done: forgets it, unless another watch of the same person took
     /// its place meanwhile (then nothing about it is news). True when `watching` should say it ended.
@@ -133,6 +204,34 @@ impl Streams {
 /// (a new connection has its own parameter sets and keyframe, and announces itself again).
 fn reconnected() -> InvokeResponseBody {
     InvokeResponseBody::Json("\"reconnected\"".into())
+}
+
+#[cfg(windows)]
+impl Streams {
+    fn preview_outputs(&self) -> Option<(bool, bool, bool)> {
+        let preview = self.self_preview.lock().unwrap();
+        let preview = preview.as_ref()?;
+        let place = preview.visible.load(Ordering::Relaxed);
+        let stage = stage_on(place, self.minimized.load(Ordering::Relaxed));
+        let pip = place & IN_PIP != 0 && preview.pip.lock().unwrap().is_some();
+        let key = (stage || pip) && preview.keyframe.swap(false, Ordering::Relaxed);
+        Some((stage, pip, key))
+    }
+
+    fn preview_send(&self, encoded: &[u8], stage: bool, pip: bool) -> Option<(String, u64)> {
+        let mut preview = self.self_preview.lock().unwrap();
+        let current = preview.as_ref()?;
+        if pip {
+            let mut channel = current.pip.lock().unwrap();
+            if channel.as_ref().is_some_and(|c| c.send(InvokeResponseBody::Raw(encoded.to_vec())).is_err()) {
+                *channel = None;
+            }
+        }
+        if stage && current.video.send(InvokeResponseBody::Raw(encoded.to_vec())).is_err() {
+            return preview.take().map(|dead| (dead.user, dead.id));
+        }
+        None
+    }
 }
 
 impl Streams {
@@ -452,6 +551,8 @@ pub fn share_start(
                 let mut awake = Instant::now();
                 let mut last_sent = Instant::now();
                 let mut was_idle = false;
+                let mut stage_gate = Gate::new(false);
+                let mut pip_gate = Gate::new(false);
                 loop {
                     crossbeam_channel::select! {
                         recv(stop_rx) -> _ => break,
@@ -562,7 +663,11 @@ pub fn share_start(
                             if wanted {
                                 awake = Instant::now();
                             }
+                            let (preview_stage, preview_pip, preview_key) = shared.preview_outputs().unwrap_or_default();
+                            let preview_rising = stage_gate.set(preview_stage) | pip_gate.set(preview_pip);
+                            let preview_visible = preview_stage || preview_pip;
                             let idle = activated
+                                && !preview_visible
                                 && shared.share_viewers.load(Ordering::Relaxed) == 0
                                 && awake.elapsed() >= Duration::from_secs(8);
                             if idle && last_sent.elapsed() < Duration::from_secs(1) {
@@ -586,7 +691,7 @@ pub fn share_start(
                                 encoder = Some(enc);
                             }
                             let encoder = encoder.as_mut().unwrap();
-                            if wanted || woke {
+                            if wanted || woke || preview_key || preview_rising {
                                 encoder.force_keyframe();
                             }
                             let encoded = encoder.encode_frame(&frame)?;
@@ -608,6 +713,15 @@ pub fn share_start(
                             }
                             if encoded.is_empty() {
                                 continue;
+                            }
+                            if preview_visible {
+                                let (stage, pip) = (stage_gate.pass(&encoded), pip_gate.pass(&encoded));
+                                if (stage || pip)
+                                    && let Some((user, id)) = shared.preview_send(&encoded, stage, pip)
+                                    && shared.finished(&user, id)
+                                {
+                                    let _ = app.emit("watch", WatchEnded { user, error: None });
+                                }
                             }
                             match publisher.send_h264(encoded, frame_dur) {
                                 Ok(()) => {
@@ -639,6 +753,12 @@ pub fn share_start(
             let publisher_result = publisher.stop();
             run_result.and(capture_result).and(publisher_result)
         })();
+        let preview = shared.self_preview.lock().unwrap().take();
+        if let Some(preview) = preview
+            && shared.finished(&preview.user, preview.id)
+        {
+            let _ = app.emit("watch", WatchEnded { user: preview.user, error: None });
+        }
         let event = match result {
             Ok(()) => ShareEvent::Stopped { error: None },
             Err(e) if started => ShareEvent::Stopped { error: Some(format!("{e:#}")) },
@@ -809,6 +929,11 @@ pub fn watch_start(
                 }
                 connections += 1;
                 let started = Instant::now();
+                let mut received_any = false;
+                let mut first_sent: Option<Instant> = None;
+                let mut key_pending = false;
+                let mut stage_gate = Gate::new(true);
+                let mut pip_gate = Gate::new(false);
                 let mut last_pli = Instant::now();
                 let mut hidden_since: Option<Instant> = None;
                 let (mut window_bytes, mut window_start, mut window_count) = (0usize, Instant::now(), 0u32);
@@ -837,24 +962,36 @@ pub fn watch_start(
                         {
                             let _ = subscriber.pause_video();
                         }
+                        let minimized = streams.minimized.load(Ordering::Relaxed);
+                        let pip_on = place & IN_PIP != 0 && pip.lock().unwrap().is_some();
+                        if stage_gate.set(stage_on(place, minimized)) | pip_gate.set(pip_on) {
+                            key_pending = true;
+                        }
                         // The web view asks for a keyframe when it cannot decode.
-                        if keyframe.swap(false, Ordering::Relaxed)
+                        key_pending |= keyframe.swap(false, Ordering::Relaxed);
+                        if key_pending
                             && !subscriber.video_paused()
                             && last_pli.elapsed() >= Duration::from_millis(1500)
                         {
                             subscriber.request_keyframe();
                             last_pli = Instant::now();
+                            key_pending = false;
                         }
+                        let stalled = |first_sent: Option<Instant>, received_any: bool| match first_sent {
+                            Some(at) => at.elapsed() >= Duration::from_secs(6),
+                            None => !received_any && started.elapsed() >= Duration::from_secs(6),
+                        };
                         let data = crossbeam_channel::select! {
                             recv(stop_rx) -> _ => return Ok(true),
                             recv(subscriber.video) -> data => match data { Ok(data) => data, Err(_) => return Ok(false) },
                             default(Duration::from_millis(250)) => {
-                                if !shown.load(Ordering::Relaxed) && started.elapsed() >= Duration::from_secs(6) {
+                                if !shown.load(Ordering::Relaxed) && stalled(first_sent, received_any) {
                                     return Ok(false);
                                 }
                                 continue;
                             }
                         };
+                        received_any = true;
                         window_bytes += data.len();
                         if window_start.elapsed() >= Duration::from_secs(30) {
                             window_count += 1;
@@ -863,10 +1000,19 @@ pub fn watch_start(
                             }
                             (window_bytes, window_start) = (0, Instant::now());
                         }
-                        if !forward(&video, &pip, InvokeResponseBody::Raw(data)) {
-                            return Ok(true);
+                        if pip_gate.pass(&data) {
+                            let mut channel = pip.lock().unwrap();
+                            if channel.as_ref().is_some_and(|c| c.send(InvokeResponseBody::Raw(data.clone())).is_err()) {
+                                *channel = None;
+                            }
                         }
-                        if !shown.load(Ordering::Relaxed) && started.elapsed() >= Duration::from_secs(6) {
+                        if stage_gate.pass(&data) {
+                            if video.send(InvokeResponseBody::Raw(data)).is_err() {
+                                return Ok(true);
+                            }
+                            first_sent.get_or_insert_with(Instant::now);
+                        }
+                        if !shown.load(Ordering::Relaxed) && stalled(first_sent, received_any) {
                             return Ok(false);
                         }
                     }
@@ -907,16 +1053,37 @@ pub fn watch_stop(streams: tauri::State<'_, Arc<Streams>>, user: String) {
     if let Some(watch) = streams.watches.lock().unwrap().remove(&user) {
         let _ = watch.stop.send(());
     }
+    #[cfg(windows)]
+    {
+        let mut preview = streams.self_preview.lock().unwrap();
+        if preview.as_ref().is_some_and(|p| p.user == user) {
+            *preview = None;
+        }
+    }
 }
 
 /// Ends the share and every watch (logging out): nothing keeps capturing or playing.
 #[tauri::command]
-pub fn streams_stop_all(streams: tauri::State<'_, Arc<Streams>>) {
+pub fn streams_stop_all(state: tauri::State<'_, State>, streams: tauri::State<'_, Arc<Streams>>) {
     for (_, watch) in streams.watches.lock().unwrap().drain() {
         let _ = watch.stop.send(());
     }
     if let Some(stop) = streams.share_stop.lock().unwrap().take() {
         let _ = stop.send(());
+    }
+    #[cfg(windows)]
+    {
+        *streams.self_preview.lock().unwrap() = None;
+    }
+    streams.web_announced.lock().unwrap().clear();
+    let sessions: Vec<(String, WebSession)> = streams.web_sessions.lock().unwrap().drain().collect();
+    if !sessions.is_empty() {
+        let api = state.api();
+        thread::spawn(move || {
+            for (session_id, session) in sessions {
+                let _ = api.close_subscriber(&session.room, &session_id, &session.mids, &session.subscription_id, &session.publisher_id);
+            }
+        });
     }
 }
 
@@ -929,14 +1096,18 @@ pub fn watch_ready(
     room: String,
     user: String,
 ) {
-    if let Some(watch) = streams.watches.lock().unwrap().get(&user) {
-        watch.shown.store(true, Ordering::Relaxed);
-        if !watch.announced.swap(true, Ordering::Relaxed) {
-            let api = state.api();
-            thread::spawn(move || {
-                let _ = api.stream_ready(&room, &user);
-            });
+    let announce = match streams.watches.lock().unwrap().get(&user) {
+        Some(watch) => {
+            watch.shown.store(true, Ordering::Relaxed);
+            !watch.announced.swap(true, Ordering::Relaxed)
         }
+        None => streams.web_announced.lock().unwrap().insert((room.clone(), user.clone())),
+    };
+    if announce {
+        let api = state.api();
+        thread::spawn(move || {
+            let _ = api.stream_ready(&room, &user);
+        });
     }
 }
 
@@ -970,9 +1141,22 @@ pub fn pip_frames(streams: tauri::State<'_, Arc<Streams>>, user: String, on_fram
 
 /// The picture-in-picture window is gone: its channel is let go.
 #[tauri::command]
-pub fn pip_release(streams: tauri::State<'_, Arc<Streams>>, user: String) {
+pub fn pip_release(state: tauri::State<'_, State>, streams: tauri::State<'_, Arc<Streams>>, user: String) {
     if let Some(watch) = streams.watches.lock().unwrap().get(&user) {
         *watch.pip.lock().unwrap() = None;
+    }
+    let leaked: Vec<(String, WebSession)> = {
+        let mut sessions = streams.web_sessions.lock().unwrap();
+        let ids: Vec<String> = sessions.iter().filter(|(_, s)| s.publisher_id == user && s.owner == "pip").map(|(id, _)| id.clone()).collect();
+        ids.into_iter().filter_map(|id| sessions.remove(&id).map(|s| (id, s))).collect()
+    };
+    if !leaked.is_empty() {
+        let api = state.api();
+        thread::spawn(move || {
+            for (session_id, session) in leaked {
+                let _ = api.pause_subscriber(&session.room, &session_id, &session.mids, &session.subscription_id, &session.publisher_id);
+            }
+        });
     }
 }
 
@@ -982,8 +1166,8 @@ pub fn watch_volume(streams: tauri::State<'_, Arc<Streams>>, user: String, volum
     streams.volume(&user).store(volume.clamp(0., 2.).to_bits(), Ordering::Relaxed);
 }
 
-/// Mirrors the monitor being shared from a local capture (`watch_self`): JPEG frames go
-/// to `video`, no network, no audio.
+/// Mirrors the stream being shared (`watch_self`): the share's own H.264 goes to `video`
+/// while the preview is on screen, no second capture, no network, no audio.
 #[cfg(windows)]
 #[tauri::command]
 pub fn watch_self(
@@ -994,51 +1178,132 @@ pub fn watch_self(
     fps: u32,
     on_frame: Channel<tauri::ipc::InvokeResponseBody>,
 ) -> Result<(), String> {
-    let video = on_frame;
-    let (stop_tx, stop_rx) = bounded::<()>(1);
-    let watch = Watch::new(stop_tx, "jpeg");
-    let (id, pip) = (watch.id, watch.pip.clone());
-    if let Some(old) = streams.watches.lock().unwrap().insert(user.clone(), watch) {
+    let _ = (app, monitor, fps);
+    if streams.share_stop.lock().unwrap().is_none() {
+        return Err("a transmissão não está ativa".into());
+    }
+    let (stop_tx, _) = bounded::<()>(1);
+    let watch = Watch::new(stop_tx, "h264");
+    let preview = SelfPreview {
+        user: user.clone(),
+        id: watch.id,
+        video: on_frame,
+        pip: watch.pip.clone(),
+        visible: watch.visible.clone(),
+        keyframe: watch.keyframe.clone(),
+    };
+    preview.keyframe.store(true, Ordering::Relaxed);
+    if let Some(old) = streams.watches.lock().unwrap().insert(user, watch) {
         let _ = old.stop.send(());
     }
-    let streams = streams.inner().clone();
-    thread::spawn(move || {
-        let result = (|| -> anyhow::Result<()> {
-            let (frame_tx, frames) = bounded(1);
-            let session = capture::start(monitor, fps.clamp(15, 60), frame_tx, None).context("falha ao iniciar a prévia local")?;
-            loop {
-                crossbeam_channel::select! {
-                    recv(stop_rx) -> _ => break,
-                    recv(frames) -> frame => {
-                        let Ok(frame) = frame else { break };
-                        let Some(image) = image::RgbaImage::from_raw(frame.width, frame.height, bgra_to_rgba(frame.data)) else { continue };
-                        // Large monitors are halved to keep it cheap, as the GPUI app does.
-                        let image = if frame.width > 1920 {
-                            image::imageops::thumbnail(&image, frame.width / 2, frame.height / 2)
-                        } else {
-                            image
-                        };
-                        let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
-                        let mut jpeg = Vec::new();
-                        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85);
-                        if encoder.encode_image(&rgb).is_ok() && !forward(&video, &pip, InvokeResponseBody::Raw(jpeg)) {
-                            break;
-                        }
-                    }
-                }
-            }
-            session.stop()
-        })();
-        if streams.finished(&user, id) {
-            let _ = app.emit("watch", WatchEnded { user, error: result.err().map(|e| format!("{e:#}")) });
-        }
-    });
+    *streams.self_preview.lock().unwrap() = Some(preview);
     Ok(())
 }
 
 /// The share dialog stopped listening (its channel is dropped with it).
 #[tauri::command]
 pub fn share_sources_cancel() {}
+
+// ------------------------------------------------------------------ web view viewers
+
+#[derive(Serialize, Clone)]
+pub struct RtcSubscribeResult {
+    pub sdp: String,
+    pub subscription_id: String,
+    pub mids: Vec<String>,
+}
+
+async fn blocking<T: Send + 'static>(call: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || call().map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
+}
+
+fn subscribe_result(offer: sealscreen_cloud::RealtimeAnswer) -> Result<Option<RtcSubscribeResult>, String> {
+    let Some(description) = offer.session_description else { return Ok(None) };
+    let subscription_id = offer.subscription_id.ok_or("assinatura Realtime ausente")?;
+    let mids = offer.tracks.iter().filter_map(|t| t.mid.clone()).collect();
+    Ok(Some(RtcSubscribeResult { sdp: description.sdp, subscription_id, mids }))
+}
+
+fn remember(streams: &Streams, session_id: String, room: String, publisher_id: String, owner: String, result: &RtcSubscribeResult) {
+    let session = WebSession { room, publisher_id, subscription_id: result.subscription_id.clone(), mids: result.mids.clone(), owner };
+    streams.web_sessions.lock().unwrap().insert(session_id, session);
+}
+
+#[tauri::command]
+pub async fn rtc_session(state: tauri::State<'_, State>, room: String) -> Result<String, String> {
+    let api = state.api();
+    blocking(move || api.realtime_session(&room)).await.map(|session| session.session_id)
+}
+
+#[tauri::command]
+pub async fn rtc_subscribe(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    publisher_id: String,
+    owner: String,
+) -> Result<RtcSubscribeResult, String> {
+    let api = state.api();
+    let (r, s, p) = (room.clone(), session_id.clone(), publisher_id.clone());
+    let offer = blocking(move || api.subscribe(&r, &s, &p)).await?;
+    let result = subscribe_result(offer)?.ok_or("a transmissão foi encerrada pelo transmissor ou a resposta não contém SDP")?;
+    remember(&streams, session_id, room, publisher_id, owner, &result);
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn rtc_subscribe_audio(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    publisher_id: String,
+) -> Result<Option<RtcSubscribeResult>, String> {
+    let api = state.api();
+    let (r, s, p) = (room.clone(), session_id.clone(), publisher_id.clone());
+    let offer = blocking(move || api.subscribe_audio(&r, &s, &p)).await?;
+    let result = subscribe_result(offer)?;
+    if let Some(result) = &result {
+        remember(&streams, session_id, room, publisher_id, "main-audio".into(), result);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn rtc_renegotiate(state: tauri::State<'_, State>, room: String, session_id: String, sdp: String) -> Result<(), String> {
+    let api = state.api();
+    let description = sealscreen_cloud::SessionDescription { sdp, kind: "answer".into() };
+    blocking(move || api.renegotiate(&room, &session_id, description)).await.map(|_| ())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn rtc_close_subscriber(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    mids: Vec<String>,
+    subscription_id: String,
+    publisher_id: String,
+    paused: bool,
+) -> Result<(), String> {
+    streams.web_sessions.lock().unwrap().remove(&session_id);
+    if !paused {
+        streams.web_announced.lock().unwrap().remove(&(room.clone(), publisher_id.clone()));
+    }
+    let api = state.api();
+    blocking(move || {
+        if paused {
+            api.pause_subscriber(&room, &session_id, &mids, &subscription_id, &publisher_id)
+        } else {
+            api.close_subscriber(&room, &session_id, &mids, &subscription_id, &publisher_id)
+        }
+    })
+    .await
+    .map(|_| ())
+}
 
 // ------------------------------------------------------------------ the phone
 // No capture here: the same commands exist, and answer that sharing is for the PC.

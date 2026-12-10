@@ -8,7 +8,7 @@
 // The picker's open/close flag and animation (`picker`, `picker_anim`) and the menu's
 // animation (`menu_anim`) stay where `SealScreenApp` has them: on `app.chat`.
 
-import { bytesOf, pickFiles } from './filePick';
+import { bytesOf, encodeBinaryBody, pickFiles, type BinaryBody } from './filePick';
 import { tick } from 'svelte';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { animating, approach, onFrame } from './anim.svelte';
@@ -36,6 +36,7 @@ export const MAX_ATTACHMENTS = 4;
 const PER_MESSAGE = 3;
 /** Pages fetched at once. */
 const LOADING_MAX = 4;
+const embedsKept = 300;
 /** Messages from the bottom of the chat whose links are previewed. */
 export const RECENT = 60;
 /** Width of the message menu. */
@@ -381,8 +382,10 @@ class ChatExtras {
     this.gif_results = result;
   }
 
+  favoriteGifUrls = $derived(new Set((app.settings.favorite_gifs as GifResult[]).map((g) => g.url)));
+
   isFavoriteGif(url: string): boolean {
-    return (app.settings.favorite_gifs as GifResult[]).some((g) => g.url === url);
+    return this.favoriteGifUrls.has(url);
   }
 
   /** Stars or unstars a GIF, from the picker or from a message. */
@@ -454,6 +457,7 @@ class ChatExtras {
     try {
       const message = await call;
       chat.pending = chat.pending.filter((p) => p.nonce !== nonce);
+      if (nonce in this.pending_pictures) delete this.pending_pictures[nonce];
       if (!chat.messages.some((m) => m.id === message.id)) chat.messages.push(message);
     } catch (e) {
       const p = chat.pending.find((p) => p.nonce === nonce);
@@ -601,6 +605,8 @@ class ChatExtras {
     ).then((embed) => {
       this.embeds_loading.delete(url);
       this.embeds[url] = embed;
+      const known = Object.keys(this.embeds);
+      for (let i = 0; i < known.length - embedsKept; i++) delete this.embeds[known[i]];
       for (const next of this.embeds_waiting) {
         if (this.embeds_loading.size >= LOADING_MAX) break;
         this.embeds_waiting.delete(next);
@@ -740,12 +746,10 @@ class ChatExtras {
   }
 
   /** Attaches a pasted picture. */
-  attachBytes(bytes: Uint8Array, name = 'imagem colada') {
-    if (this.attachmentRoom()) {
-      this.startAttachment(name, (id) =>
-        invoke<Prepared>('image_prepare_bytes', bytes, { headers: { 'x-id': String(id) } }),
-      );
-    }
+  attachBytes(bytes: BinaryBody, name = 'imagem colada') {
+    if (!this.attachmentRoom()) return;
+    const body = bytes instanceof Uint8Array ? encodeBinaryBody(bytes, app.mobile) : bytes;
+    this.startAttachment(name, (id) => invoke<Prepared>('image_prepare_bytes', body, { headers: { 'x-id': String(id) } }));
   }
 
   /** `paste` on the composer: attaches the pictures on the clipboard; true when there were. */
@@ -756,7 +760,7 @@ class ChatExtras {
       .filter((f): f is File => f != null);
     if (files.length === 0) return false;
     e.preventDefault();
-    for (const file of files) void file.arrayBuffer().then((buffer) => this.attachBytes(new Uint8Array(buffer)));
+    for (const file of files) void bytesOf(file).then((bytes) => this.attachBytes(bytes));
     return true;
   }
 

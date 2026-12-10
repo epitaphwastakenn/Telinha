@@ -85,10 +85,10 @@
   const activeBrushColor = $derived(stage.effectiveDrawColor(id));
   const stats = $derived(app.settings.stream_stats ? stage.stream_stats[id] : undefined);
   const shutter = $derived(stage.shutter?.id === id ? stage.shutter.at : null);
+  const dims = $derived(stage.frame_dims[id]);
+  const frameSize = $derived(frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0 ? { w: frame.width, h: frame.height } : frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0 ? dims : null);
   const streamAspect = $derived.by(() => {
-    if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) {
-      return frame.width / frame.height;
-    }
+    if (frameSize) return frameSize.w / frameSize.h;
     return stream.width > 0 && stream.height > 0 ? stream.width / stream.height : 16 / 9;
   });
 
@@ -155,7 +155,13 @@
 >
   {#if frame}
     <VideoFilterDefs scope="main" streamId={id} config={filterCfg} />
-    <FrameView source={frame} style="{frameZoomStyle}{videoCssFilter ? `filter:${videoCssFilter};` : ''}" />
+    <FrameView
+      source={frame}
+      streamId={id}
+      onMeta={(w, h) => stage.setFrameDims(id, w, h)}
+      onFirstFrame={() => stage.notifyFirstFrame(id)}
+      style="{frameZoomStyle}{videoCssFilter ? `filter:${videoCssFilter};` : ''}"
+    />
     <ScreenGifs streamId={id} {frame} aspect={streamAspect} frameStyle={frameZoomStyle} />
     <StreamAnnotations streamId={id} {frame} aspect={streamAspect} interactive={watching} />
     <FloatingReactions streamId={id} />
@@ -176,7 +182,7 @@
     {/if}
     {#if stats}
       <div class="pill stats" style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.62)};font-size:{ts(10)}px;font-weight:600">
-        {frame instanceof ImageBitmap ? `${frame.width}×${frame.height} · ` : ''}{stats.fps} FPS · {stats.mbps.toFixed(1)} Mbps
+        {frameSize ? `${frameSize.w}×${frameSize.h} · ` : ''}{stats.fps} FPS · {stats.mbps.toFixed(1)} Mbps
       </div>
     {/if}
     {#if viewers > 0}
@@ -584,8 +590,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgb(12 14 20 / 0.88);
-    backdrop-filter: blur(12px);
+    background: rgba(14, 14, 18, 0.86);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
     pointer-events: auto;
     will-change: transform, opacity;

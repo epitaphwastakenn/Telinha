@@ -12,8 +12,8 @@
 // can still be a pixel off: `nudge` says by how much.
 
 import { invoke } from './api';
+import { SvelteMap } from 'svelte/reactivity';
 import { APP_FONTS, NAME_FONTS } from './fonts';
-import substitutes from './fontSubstitutes.json';
 
 const PHI = 1.618034;
 
@@ -36,7 +36,7 @@ interface LineMetrics {
 }
 
 /** Per family: GPUI's ascent and descent (fractions of the size), and Blink's overrides. */
-const fitted = new Map<string, { ascent: number; descent: number; a: number; d: number }>();
+const fitted = new SvelteMap<string, { ascent: number; descent: number; a: number; d: number }>();
 
 /** Blink's LayoutUnit: 1/64 px, truncated. */
 const lu = (v: number) => Math.floor(v * 64) / 64;
@@ -52,22 +52,43 @@ const blinkBaseline = (size: number, lh: number, a: number, d: number) => {
 const SIZES: [number, number][] = [];
 for (let s = 7; s <= 40; s += 0.5) SIZES.push([s, s >= 9.5 && s <= 16 ? 10 : s <= 24 ? 4 : 1]);
 
+const offsets: number[] = [];
+for (let v = -0.15; v <= 0.15; v += 0.002) offsets.push(v);
+
 function fit(ascent: number, descent: number) {
-  const misses = (a: number, d: number) => {
+  const n = SIZES.length;
+  const size = new Float64Array(n);
+  const weight = new Float64Array(n);
+  const lineBox = new Float64Array(n);
+  const target = new Float64Array(n);
+  SIZES.forEach(([s, w], k) => {
+    const lh = s * PHI;
+    size[k] = s;
+    weight[k] = w;
+    lineBox[k] = lu(lh);
+    target[k] = gpuiBaseline(s, lh, ascent, descent);
+  });
+  const misses = (a: number, d: number, limit: number) => {
     let cost = 0;
-    for (const [s, weight] of SIZES) {
-      const lh = s * PHI;
-      if (gpuiBaseline(s, lh, ascent, descent) !== blinkBaseline(s, lh, a, d)) cost += weight;
+    for (let k = 0; k < n; k++) {
+      const ra = Math.round(a * size[k]);
+      const rd = Math.round(d * size[k]);
+      if (Math.floor((lineBox[k] - ra - rd) / 2) + ra === target[k]) continue;
+      cost += weight[k];
+      if (cost >= limit) break;
     }
     return cost;
   };
-  let best = { cost: misses(ascent, descent), a: ascent, d: descent };
-  for (let da = -0.15; best.cost > 0 && da <= 0.15; da += 0.002) {
-    for (let dd = -0.15; dd <= 0.15; dd += 0.002) {
+  let best = { cost: misses(ascent, descent, Infinity), a: ascent, d: descent };
+  if (best.cost === 0) return best;
+  for (const da of offsets) {
+    for (const dd of offsets) {
       const d = descent + dd;
       if (d < 0) continue;
+      const distance = Math.abs(da) + Math.abs(dd);
+      if (distance >= best.cost) continue;
       // A miss outweighs any distance from the font's own metrics.
-      const cost = misses(ascent + da, d) + Math.abs(da) + Math.abs(dd);
+      const cost = misses(ascent + da, d, best.cost - distance) + Math.abs(da) + Math.abs(dd);
       if (cost < best.cost) best = { cost, a: ascent + da, d };
     }
   }
@@ -84,60 +105,84 @@ export function nudge(family: string | null | undefined, size: number, lh: numbe
 
 const quote = (name: string) => `local('${name.replaceAll("'", "\\'")}')`;
 
-export async function declareGpuiFonts() {
-  const families = new Set<string>(['Segoe UI', 'Segoe Fluent Icons', 'Segoe MDL2 Assets', 'Segoe UI Emoji']);
-  for (const [, family] of APP_FONTS) if (family) families.add(family);
-  for (const [, , family] of NAME_FONTS) if (family) families.add(family);
-  const metrics = await invoke<LineMetrics[]>('font_metrics', { families: [...families] });
+const coreFamilies = ['Segoe UI', 'Segoe Fluent Icons', 'Segoe MDL2 Assets', 'Segoe UI Emoji'];
+
+export async function declareGpuiFonts(activeAppFont?: string | null) {
+  const core = new Set<string>(coreFamilies);
+  if (activeAppFont) core.add(activeAppFont);
+  const metrics = await invoke<LineMetrics[]>('font_metrics', { families: [...core] });
   // Not on Windows (the phone): free stand-ins under the Windows fonts' names.
   if (metrics.length === 0) return declareSubstitutes();
-  await Promise.all(
-    metrics.map(async (m) => {
-      const { a, d } = fit(m.ascent, m.descent);
-      fitted.set(m.family, { ascent: m.ascent, descent: m.descent, a, d });
-      const descriptors = {
-        ascentOverride: `${(a * 100).toFixed(4)}%`,
-        descentOverride: `${(d * 100).toFixed(4)}%`,
-        lineGapOverride: '0%',
-      };
-      const loaded = await Promise.all(
-        m.faces.map(async (face) => {
-          const font = new FontFace(m.family, `${quote(face.full)}, ${quote(face.postscript)}`, {
-            ...descriptors,
-            weight: String(face.weight),
-            style: face.italic ? 'italic' : 'normal',
-            stretch: STRETCH[face.stretch] ?? '100%',
-          });
-          try {
-            await font.load();
-            document.fonts.add(font);
-            return true;
-          } catch {
-            return false;
-          }
-        }),
-      );
-      // Named instances of a variable font may not be found by `local()`: the family's
-      // regular face then covers every weight, the font itself varying them.
-      if (loaded.some((ok) => !ok)) {
-        const regular =
-          m.faces.find((f, i) => loaded[i] && !f.italic && f.weight === 400) ?? m.faces.find((_, i) => loaded[i]);
-        for (const italic of [false, true]) {
-          const font = new FontFace(m.family, regular ? `${quote(regular.full)}, ${quote(m.family)}` : quote(m.family), {
-            ...descriptors,
-            weight: '1 1000',
-            style: italic ? 'italic' : 'normal',
-          });
-          try {
-            await font.load();
-            document.fonts.add(font);
-          } catch {
-            /* the family keeps Windows' own faces */
-          }
-        }
+  await Promise.all(metrics.map(declareFamily));
+  const rest = new Set<string>();
+  for (const [, family] of APP_FONTS) if (family && !core.has(family)) rest.add(family);
+  for (const [, , family] of NAME_FONTS) if (family && !core.has(family)) rest.add(family);
+  if (rest.size > 0) setTimeout(() => void declareLater([...rest]), 0);
+}
+
+const idle = () =>
+  new Promise<void>((resolve) => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 500 });
+    else setTimeout(resolve, 0);
+  });
+
+async function declareLater(families: string[]) {
+  try {
+    const metrics = await invoke<LineMetrics[]>('font_metrics', { families });
+    for (let i = 0; i < metrics.length; i += 2) {
+      await idle();
+      await Promise.all(metrics.slice(i, i + 2).map(declareFamily));
+    }
+  } catch (e) {
+    console.error('fonts', e);
+  }
+}
+
+async function declareFamily(m: LineMetrics) {
+  if (fitted.has(m.family)) return;
+  const { a, d } = fit(m.ascent, m.descent);
+  const descriptors = {
+    ascentOverride: `${(a * 100).toFixed(4)}%`,
+    descentOverride: `${(d * 100).toFixed(4)}%`,
+    lineGapOverride: '0%',
+  };
+  const loaded = await Promise.all(
+    m.faces.map(async (face) => {
+      const font = new FontFace(m.family, `${quote(face.full)}, ${quote(face.postscript)}`, {
+        ...descriptors,
+        weight: String(face.weight),
+        style: face.italic ? 'italic' : 'normal',
+        stretch: STRETCH[face.stretch] ?? '100%',
+      });
+      try {
+        await font.load();
+        document.fonts.add(font);
+        return true;
+      } catch {
+        return false;
       }
     }),
   );
+  // Named instances of a variable font may not be found by `local()`: the family's
+  // regular face then covers every weight, the font itself varying them.
+  if (loaded.some((ok) => !ok)) {
+    const regular =
+      m.faces.find((f, i) => loaded[i] && !f.italic && f.weight === 400) ?? m.faces.find((_, i) => loaded[i]);
+    for (const italic of [false, true]) {
+      const font = new FontFace(m.family, regular ? `${quote(regular.full)}, ${quote(m.family)}` : quote(m.family), {
+        ...descriptors,
+        weight: '1 1000',
+        style: italic ? 'italic' : 'normal',
+      });
+      try {
+        await font.load();
+        document.fonts.add(font);
+      } catch {
+        /* the family keeps Windows' own faces */
+      }
+    }
+  }
+  fitted.set(m.family, { ascent: m.ascent, descent: m.descent, a, d });
 }
 
 /** CSS moving such a line onto GPUI's baseline (empty when it is already there). */
@@ -149,6 +194,7 @@ export function nudgeCss(family: string | null | undefined, size: number, lh: nu
 /** The stand-ins for Windows' fonts (see public/fonts/README.md), declared under the
  * Windows names so every style that names those fonts finds them. */
 async function declareSubstitutes() {
+  const { default: substitutes } = await import('./fontSubstitutes.json');
   await Promise.all(
     substitutes.map(async (face) => {
       const font = new FontFace(face.family, `url(/fonts/${face.file}) format('woff2')`, {

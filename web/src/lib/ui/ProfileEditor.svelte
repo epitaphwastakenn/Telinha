@@ -3,7 +3,7 @@
 <script lang="ts">
   import ShellNavBack from './ShellNavBack.svelte';
   import { app } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { CARD_W, PROFILE_TABS, profile, tabInfo } from '../profile.svelte';
   import { FONT_SM, FONT_MD, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import * as icons from '../icons';
@@ -27,7 +27,7 @@
   import ProfileShellNavItem from './profile/ProfileShellNavItem.svelte';
   import ProfileThemePicker from './profile/ProfileThemePicker.svelte';
 
-  useClock();
+  useClockWhen(() => app.profile_open || app.profile_anim > 0.01);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const draft = $derived(app.user ? profile.draft() : null);

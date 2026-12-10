@@ -102,12 +102,34 @@ fn debug_sdp(label: &str, sdp: &str) {
     }
 }
 
+type WriteError = Arc<Mutex<Option<String>>>;
+
+fn spawn_writer(runtime: &Runtime, track: Arc<TrackLocalStaticSample>, capacity: usize, error: WriteError, started: Option<Arc<AtomicBool>>) -> tokio::sync::mpsc::Sender<(Vec<u8>, Duration)> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(Vec<u8>, Duration)>(capacity);
+    runtime.spawn(async move {
+        while let Some((data, duration)) = rx.recv().await {
+            match track.write_sample(&Sample { data: data.into(), duration, ..Default::default() }).await {
+                Ok(()) => {
+                    *error.lock().unwrap() = None;
+                    if let Some(started) = &started {
+                        started.store(true, Ordering::Relaxed);
+                    }
+                }
+                Err(e) => *error.lock().unwrap() = Some(e.to_string()),
+            }
+        }
+    });
+    tx
+}
+
 pub struct Publisher {
     runtime: Runtime,
     peer: Arc<RTCPeerConnection>,
-    video_sender: Arc<TrackLocalStaticSample>,
-    audio_sender: Option<Arc<TrackLocalStaticSample>>,
-    audio_started: AtomicBool,
+    video_tx: tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>,
+    audio_tx: Option<tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>>,
+    video_error: WriteError,
+    audio_error: WriteError,
+    audio_started: Arc<AtomicBool>,
     keyframe_wanted: Arc<AtomicBool>,
     last_keyframe: Mutex<Option<Instant>>,
     api: Api,
@@ -276,12 +298,19 @@ impl Publisher {
                 _ => std::thread::sleep(Duration::from_millis(25)),
             }
         }
+        let video_error = WriteError::default();
+        let audio_error = WriteError::default();
+        let audio_started = Arc::new(AtomicBool::new(false));
+        let video_tx = spawn_writer(&runtime, video_sender, 4, video_error.clone(), None);
+        let audio_tx = audio_sender.map(|track| spawn_writer(&runtime, track, 16, audio_error.clone(), Some(audio_started.clone())));
         Ok(Self {
             runtime,
             peer,
-            video_sender,
-            audio_sender,
-            audio_started: AtomicBool::new(false),
+            video_tx,
+            audio_tx,
+            video_error,
+            audio_error,
+            audio_started,
             keyframe_wanted,
             last_keyframe: Mutex::new(None),
             api,
@@ -315,29 +344,30 @@ impl Publisher {
     }
 
     pub fn send_opus(&self, packet: Vec<u8>) -> Result<()> {
-        if let Some(audio) = &self.audio_sender {
-            self.runtime.block_on(audio.write_sample(&Sample {
-                data: packet.into(),
-                duration: Duration::from_millis(20),
-                ..Default::default()
-            }))?;
-            self.audio_started.store(true, Ordering::Relaxed);
+        let Some(audio) = &self.audio_tx else { return Ok(()) };
+        if let Some(error) = self.audio_error.lock().unwrap().clone() {
+            return Err(anyhow::anyhow!(error));
         }
-        Ok(())
+        match audio.try_send((packet, Duration::from_millis(20))) {
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => anyhow::bail!("trilha de áudio encerrada"),
+            _ => Ok(()),
+        }
     }
 
     pub fn ready_to_activate(&self) -> bool {
-        self.audio_sender.is_none() || self.audio_started.load(Ordering::Relaxed)
+        self.audio_tx.is_none() || self.audio_started.load(Ordering::Relaxed)
     }
 
     pub fn send_h264(&self, access_unit: Vec<u8>, frame_duration: Duration) -> Result<()> {
-        self.runtime
-            .block_on(self.video_sender.write_sample(&Sample {
-                data: access_unit.into(),
-                duration: frame_duration,
-                ..Default::default()
-            }))?;
-        Ok(())
+        if let Some(error) = self.video_error.lock().unwrap().clone() {
+            return Err(anyhow::anyhow!(error));
+        }
+        let sample = match self.video_tx.try_send((access_unit, frame_duration)) {
+            Ok(()) => return Ok(()),
+            Err(tokio::sync::mpsc::error::TrySendError::Full(sample)) => sample,
+            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => anyhow::bail!("trilha de vídeo encerrada"),
+        };
+        self.video_tx.blocking_send(sample).map_err(|_| anyhow::anyhow!("trilha de vídeo encerrada"))
     }
 
     pub fn stop(&self) -> Result<()> {

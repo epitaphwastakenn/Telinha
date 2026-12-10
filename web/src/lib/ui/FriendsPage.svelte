@@ -7,7 +7,7 @@
   import MobilePanelButton from './MobilePanelButton.svelte';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { app } from '../state.svelte';
-  import { animating, clock, easeOutCubic, onFrame, progress, smoothstep, useClock } from '../anim.svelte';
+  import { animating, clock, easeOutCubic, onFrame, progress, smoothstep, useClockWhen } from '../anim.svelte';
   import {
     active, contentSolid, dn, FONT, FONT_SM, hover, mix, motionSpeed, rad, rgb, rgba, ts, withAlpha,
   } from '../theme';
@@ -30,7 +30,6 @@
   import Nameplate from './Nameplate.svelte';
   import StatusAvatar from './StatusAvatar.svelte';
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const motion = $derived(motionSpeed(app.settings));
@@ -47,6 +46,12 @@
   // ---- the tabs' springy highlight (`friends_tabs`) and the content slide (`friends_slide`)
   let header = $state<HTMLElement>();
   let bodyWidth = $state(0);
+  let cachedTabRect: [number, number, number, number] | null = null;
+
+  function remeasure() {
+    cachedTabRect = measure();
+    animating();
+  }
 
   /** Where the selected tab is, against the header (`Probe`s of the GPUI app). */
   function measure(): [number, number, number, number] | null {
@@ -60,16 +65,21 @@
 
   onMount(() => {
     const stop = onFrame((dt) => {
-      friends.tabs.step(dt, motionSpeed(app.settings), 1100, 420, measure());
+      friends.tabs.step(dt, motionSpeed(app.settings), 1100, 420, cachedTabRect);
       friends.slide.finish(motionSpeed(app.settings));
     });
     // Where things are is known once they are laid out: a change follows next frame.
-    const resize = new ResizeObserver(() => animating());
+    const resize = new ResizeObserver(remeasure);
     if (header) resize.observe(header);
+    remeasure();
     return () => {
       stop();
       resize.disconnect();
     };
+  });
+  $effect(() => {
+    void [tab, pending, compact, tight, header];
+    untrack(remeasure);
   });
   // Home's keyboard goes to the search while the page is open.
   // Not on a phone: its keyboard would cover the page as it opens.
@@ -91,9 +101,9 @@
 
   /** The new content's place and the old one's look while the slide runs. */
   const swap = $derived.by(() => {
-    void clock.frame;
     const m = friends.slide.moving;
     if (!m) return null;
+    void clock.frame;
     const [x, alpha] = friends.slide.incoming(motion, bodyWidth);
     const tt = progress(m.start, 0.3, motion);
     const e = easeOutCubic(tt);
@@ -101,7 +111,7 @@
       x,
       alpha,
       old: m.old,
-      oldStyle: `transform:translateX(${-m.dir * bodyWidth * 0.08 * e}px) scale(${1 - 0.05 * e});opacity:${1 - smoothstep(0, 0.75, tt)};filter:blur(${12 * e}px);`,
+      oldStyle: `transform:translateX(${-m.dir * bodyWidth * 0.08 * e}px) scale(${1 - 0.05 * e});opacity:${1 - smoothstep(0, 0.75, tt)};${app.mobile ? '' : `filter:blur(${12 * e}px);`}`,
     };
   });
 
@@ -124,6 +134,8 @@
     list.sort((a, b) => presenceRank(a.presence) - presenceRank(b.presence) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     return list;
   });
+
+  useClockWhen(() => (!app.settings.still_art && app.settings.motion !== 0 && (rows.length > 0 || incoming.length > 0 || outgoing.length > 0)) || artHover != null);
 
   const ready = $derived(friends.add_friend.trim().replace(/^@+/, '') !== '');
   const status = $derived(friends.add_friend_status);

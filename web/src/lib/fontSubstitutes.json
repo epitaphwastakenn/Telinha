@@ -2,26 +2,10 @@
  {
   "family": "Bahnschrift",
   "source": "Barlow",
-  "file": "Barlow-italic-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "italic",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
   "file": "Barlow-italic-400-latin.woff2",
   "weight": "400",
   "style": "italic",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
-  "file": "Barlow-normal-300-latin-ext.woff2",
-  "weight": "300",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Bahnschrift",
@@ -34,26 +18,10 @@
  {
   "family": "Bahnschrift",
   "source": "Barlow",
-  "file": "Barlow-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
   "file": "Barlow-normal-400-latin.woff2",
   "weight": "400",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
-  "file": "Barlow-normal-500-latin-ext.woff2",
-  "weight": "500",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Bahnschrift",
@@ -66,26 +34,10 @@
  {
   "family": "Bahnschrift",
   "source": "Barlow",
-  "file": "Barlow-normal-600-latin-ext.woff2",
-  "weight": "600",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
   "file": "Barlow-normal-600-latin.woff2",
   "weight": "600",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Bahnschrift",
-  "source": "Barlow",
-  "file": "Barlow-normal-700-latin-ext.woff2",
-  "weight": "700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Bahnschrift",
@@ -98,26 +50,10 @@
  {
   "family": "Georgia",
   "source": "Gelasio",
-  "file": "Gelasio-italic-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "italic",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Georgia",
-  "source": "Gelasio",
   "file": "Gelasio-italic-400_700-latin.woff2",
   "weight": "400 700",
   "style": "italic",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Georgia",
-  "source": "Gelasio",
-  "file": "Gelasio-normal-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Georgia",
@@ -154,26 +90,10 @@
  {
   "family": "Consolas",
   "source": "Inconsolata",
-  "file": "Inconsolata-normal-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Consolas",
-  "source": "Inconsolata",
   "file": "Inconsolata-normal-400_700-latin.woff2",
   "weight": "400 700",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Courier New",
-  "source": "Courier Prime",
-  "file": "CourierPrime-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Courier New",
@@ -186,26 +106,10 @@
  {
   "family": "Courier New",
   "source": "Courier Prime",
-  "file": "CourierPrime-normal-700-latin-ext.woff2",
-  "weight": "700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Courier New",
-  "source": "Courier Prime",
   "file": "CourierPrime-normal-700-latin.woff2",
   "weight": "700",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Impact",
-  "source": "Anton",
-  "file": "Anton-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Impact",
@@ -218,26 +122,10 @@
  {
   "family": "Segoe Script",
   "source": "Dancing Script",
-  "file": "DancingScript-normal-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Segoe Script",
-  "source": "Dancing Script",
   "file": "DancingScript-normal-400_700-latin.woff2",
   "weight": "400 700",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Ink Free",
-  "source": "Caveat",
-  "file": "Caveat-normal-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Ink Free",
@@ -250,26 +138,10 @@
  {
   "family": "Segoe Print",
   "source": "Patrick Hand",
-  "file": "PatrickHand-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Segoe Print",
-  "source": "Patrick Hand",
   "file": "PatrickHand-normal-400-latin.woff2",
   "weight": "400",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Gabriola",
-  "source": "Great Vibes",
-  "file": "GreatVibes-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Gabriola",
@@ -282,26 +154,10 @@
  {
   "family": "Arial",
   "source": "Arimo",
-  "file": "Arimo-italic-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "italic",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Arial",
-  "source": "Arimo",
   "file": "Arimo-italic-400_700-latin.woff2",
   "weight": "400 700",
   "style": "italic",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Arial",
-  "source": "Arimo",
-  "file": "Arimo-normal-400_700-latin-ext.woff2",
-  "weight": "400 700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Arial",
@@ -314,26 +170,10 @@
  {
   "family": "Calibri",
   "source": "Carlito",
-  "file": "Carlito-italic-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "italic",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Calibri",
-  "source": "Carlito",
   "file": "Carlito-italic-400-latin.woff2",
   "weight": "400",
   "style": "italic",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Calibri",
-  "source": "Carlito",
-  "file": "Carlito-italic-700-latin-ext.woff2",
-  "weight": "700",
-  "style": "italic",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Calibri",
@@ -346,26 +186,10 @@
  {
   "family": "Calibri",
   "source": "Carlito",
-  "file": "Carlito-normal-400-latin-ext.woff2",
-  "weight": "400",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
- },
- {
-  "family": "Calibri",
-  "source": "Carlito",
   "file": "Carlito-normal-400-latin.woff2",
   "weight": "400",
   "style": "normal",
   "range": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
- },
- {
-  "family": "Calibri",
-  "source": "Carlito",
-  "file": "Carlito-normal-700-latin-ext.woff2",
-  "weight": "700",
-  "style": "normal",
-  "range": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
  },
  {
   "family": "Calibri",

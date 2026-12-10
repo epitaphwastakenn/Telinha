@@ -3,19 +3,21 @@
 <script lang="ts">
   import { app } from '../state.svelte';
   import { ambilight } from '../ambilight.svelte';
-  import { calm, clock } from '../anim.svelte';
+  import { calm, clock, useClockWhen } from '../anim.svelte';
   import { stage } from '../stage.svelte';
   import { hsvToRgb, rgbToHsv, withAlpha } from '../theme';
 
   const p = $derived(app.palette);
   const s = $derived(app.settings);
   const wave = (x: number) => Math.sin(x) * 0.5 + 0.5;
+  const still = $derived(s.still_art || s.motion === 0);
+
+  useClockWhen(() => s.ambient && !still && !app.mobile);
 
   const lights = $derived.by(() => {
     const strength = [0.5, 0.5, 0.8, 1.15][Math.min(s.ambient_level, 3)];
     const live = app.frames_live || app.sharing;
-    const still = s.still_art || s.motion === 0;
-    let t = still ? 0 : clock.t;
+    let t = still || app.mobile ? 0 : clock.t;
     if (calm()) t *= 0.5;
     const [w, h] = [app.viewport_w, app.viewport_h];
     if (!(w > 8 && h > 8)) return [];
@@ -32,11 +34,10 @@
       const x = w * (0.12 + 0.76 * wave(t * 0.045 + i * 2.1));
       const y = i === 2 ? h * (0.86 + 0.08 * wave(t * 0.05)) : h * (0.04 + 0.1 * wave(t * 0.06 + i * 1.3));
       const alpha = Math.min(0.85, strength * boost * (0.22 + 0.07 * wave(t * 0.25 + i * 1.7)) * (i === 2 ? 0.7 : 1));
-      // `Pen::glow_box`: a core of 0.45 of the radii, blurred by a gaussian of sigma 0.38·√(rx·ry).
       const [rx, ry] = [w * 0.34, h * 0.3];
-      const blur = Math.sqrt(rx * ry) * 0.38;
-      const [hx, hy] = [Math.max(rx * 0.45, 0.5), Math.max(ry * 0.45, 0.5)];
-      return { x: x - hx, y: y - hy, w: hx * 2, h: hy * 2, r: Math.min(hx, hy), blur, color: withAlpha(color, alpha) };
+      const [ow, oh] = [rx * 2.4, ry * 2.4];
+      const bg = `radial-gradient(ellipse at center, ${withAlpha(color, alpha)} 0%, ${withAlpha(color, alpha * 0.55)} 35%, ${withAlpha(color, alpha * 0.18)} 65%, transparent 100%)`;
+      return { x: x - ow / 2, y: y - oh / 2, w: ow, h: oh, bg };
     });
   });
 </script>
@@ -46,7 +47,7 @@
     {#each lights as l, i (i)}
       <div
         class="abs"
-        style="left:0;top:0;transform:translate3d({l.x}px,{l.y}px,0);width:{l.w}px;height:{l.h}px;border-radius:{l.r}px;background:{l.color};filter:blur({l.blur}px);transition:background-color 0.6s linear;will-change:transform,background-color"
+        style="left:0;top:0;transform:translate3d({l.x}px,{l.y}px,0);width:{l.w}px;height:{l.h}px;background:{l.bg}"
       ></div>
     {/each}
   </div>

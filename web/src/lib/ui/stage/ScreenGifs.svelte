@@ -32,6 +32,8 @@
   const showLabels = $derived(app.settings.show_annotation_labels ?? true);
   const videoAspect = $derived.by(() => {
     if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) return frame.width / frame.height;
+    const dims = stage.frame_dims[streamId];
+    if (frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0) return dims.w / dims.h;
     return aspect > 0 ? aspect : 16 / 9;
   });
   const fit = $derived.by(() => {

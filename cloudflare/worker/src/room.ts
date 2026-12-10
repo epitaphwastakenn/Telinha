@@ -37,6 +37,7 @@ export class Room implements DurableObject {
   private watched: Record<string, string[]> = {};
   private reactTimes: Record<string, number[]> = {};
   private gifTimes: Record<string, number> = {};
+  private alarmSet = false;
   constructor(private state: DurableObjectState, private env: Env) {}
 
   private async close(sessionId: string, mids: string[]) {
@@ -102,6 +103,7 @@ export class Room implements DurableObject {
       const alarm = await this.state.storage.getAlarm();
       const heartbeat = Date.now() + HEARTBEAT_TIMEOUT_MS;
       if (alarm === null || alarm > heartbeat) await this.state.storage.setAlarm(heartbeat);
+      this.alarmSet = true;
       const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
       const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
       const onlineSet = new Set(this.state.getWebSockets()
@@ -298,8 +300,9 @@ export class Room implements DurableObject {
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
     const attachment = socket.deserializeAttachment() as Attachment;
     socket.serializeAttachment({ ...attachment, last_seen: Date.now() });
-    if (await this.state.storage.getAlarm() === null) {
-      await this.state.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
+    if (!this.alarmSet) {
+      if (await this.state.storage.getAlarm() === null) await this.state.storage.setAlarm(Date.now() + HEARTBEAT_TIMEOUT_MS);
+      this.alarmSet = true;
     }
     if (message === "ping") {
       socket.send("pong");
@@ -477,6 +480,7 @@ export class Room implements DurableObject {
       await this.state.storage.put("pending", pending);
       const alarm = await this.state.storage.getAlarm();
       if (alarm === null || alarm > pending[userId].deadline) await this.state.storage.setAlarm(pending[userId].deadline);
+      this.alarmSet = true;
       this.send({ type: "member.offline", user_id: userId }, userId);
     }
   }
@@ -485,6 +489,7 @@ export class Room implements DurableObject {
   async webSocketError(socket: WebSocket) { await this.disconnect(socket); }
 
   async alarm() {
+    this.alarmSet = false;
     const now = Date.now();
     let next: number | null = null;
     const sockets = this.state.getWebSockets();
@@ -524,6 +529,9 @@ export class Room implements DurableObject {
     }
     await this.state.storage.put("pending", pending);
     if (this.state.getWebSockets().length) next = Math.min(next ?? Infinity, now + HEARTBEAT_TIMEOUT_MS);
-    if (next !== null) await this.state.storage.setAlarm(next);
+    if (next !== null) {
+      await this.state.storage.setAlarm(next);
+      this.alarmSet = true;
+    }
   }
 }

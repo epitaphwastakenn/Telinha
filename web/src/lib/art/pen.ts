@@ -188,67 +188,41 @@ const GLOW_CORE = 0.45;
 const GLOW_SIGMA = 0.38;
 /** How far the sprite reaches, in radii: the core and three sigmas. */
 const GLOW_REACH = GLOW_CORE + 3 * GLOW_SIGMA;
-const GLOW_SIZE = 128;
-let glowMask: Float32Array | null = null;
+const glowSize = 64;
+const glowProfile = [0.504, 0.4923, 0.4585, 0.4071, 0.3442, 0.2768, 0.2115, 0.1533, 0.1053, 0.0684, 0.042, 0.0243, 0.0133, 0.0068, 0.0033, 0.0015, 0];
+const glowLimit = 96;
 const glowSprites = new Map<number, HTMLCanvasElement>();
-
-/** The coverage of a disk of radius GLOW_CORE blurred by a gaussian of sigma GLOW_SIGMA. */
-function glowCoverage(): Float32Array {
-  if (glowMask) return glowMask;
-  const n = GLOW_SIZE;
-  const out = new Float32Array(n * n);
-  // Radial profile: integrate the gaussian over the disk, once per distance.
-  const profile = new Float32Array(256);
-  const s2 = 2 * GLOW_SIGMA * GLOW_SIGMA;
-  const steps = 48;
-  for (let k = 0; k < 256; k++) {
-    const d = (k / 255) * GLOW_REACH * Math.SQRT2;
-    let sum = 0;
-    for (let i = 0; i < steps; i++) {
-      for (let j = 0; j < steps; j++) {
-        const qx = ((i + 0.5) / steps) * 2 - 1;
-        const qy = ((j + 0.5) / steps) * 2 - 1;
-        if (qx * qx + qy * qy > 1) continue;
-        const [x, y] = [qx * GLOW_CORE, qy * GLOW_CORE];
-        sum += Math.exp(-((d - x) * (d - x) + y * y) / s2);
-      }
-    }
-    const cell = ((2 * GLOW_CORE) / steps) ** 2;
-    profile[k] = (sum * cell) / (Math.PI * s2);
-  }
-  for (let py = 0; py < n; py++) {
-    for (let px = 0; px < n; px++) {
-      const x = ((px + 0.5) / n) * 2 - 1;
-      const y = ((py + 0.5) / n) * 2 - 1;
-      const d = Math.hypot(x, y) * GLOW_REACH;
-      const f = Math.min((d / (GLOW_REACH * Math.SQRT2)) * 255, 255);
-      const i = Math.floor(f), t = f - i;
-      out[py * n + px] = profile[i] * (1 - t) + profile[Math.min(i + 1, 255)] * t;
-    }
-  }
-  glowMask = out;
-  return out;
-}
 
 /** The glow of `color` at full alpha, as an image to draw scaled with `globalAlpha`. */
 function glowSprite(color: number): HTMLCanvasElement {
-  const cached = glowSprites.get(color);
-  if (cached) return cached;
-  const mask = glowCoverage();
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = GLOW_SIZE;
-  const ctx = canvas.getContext('2d')!;
-  const image = ctx.createImageData(GLOW_SIZE, GLOW_SIZE);
-  const [r, g, b] = [(color >>> 16) & 255, (color >>> 8) & 255, color & 255];
-  for (let i = 0; i < mask.length; i++) {
-    image.data[i * 4] = r;
-    image.data[i * 4 + 1] = g;
-    image.data[i * 4 + 2] = b;
-    image.data[i * 4 + 3] = Math.round(Math.min(mask[i], 1) * 255);
+  const key = color & 0xf8f8f8;
+  const cached = glowSprites.get(key);
+  if (cached) {
+    glowSprites.delete(key);
+    glowSprites.set(key, cached);
+    return cached;
   }
-  ctx.putImageData(image, 0, 0);
-  if (glowSprites.size > 256) glowSprites.clear();
-  glowSprites.set(color, canvas);
+  let canvas: HTMLCanvasElement | undefined;
+  if (glowSprites.size >= glowLimit) {
+    const oldest = glowSprites.keys().next().value!;
+    canvas = glowSprites.get(oldest);
+    glowSprites.delete(oldest);
+  }
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = canvas.height = glowSize;
+  }
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, glowSize, glowSize);
+  const tint = key | 0x040404;
+  const [r, g, b] = [(tint >>> 16) & 255, (tint >>> 8) & 255, tint & 255];
+  const half = glowSize / 2;
+  const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
+  const last = glowProfile.length - 1;
+  for (let i = 0; i <= last; i++) gradient.addColorStop(i / last, `rgba(${r},${g},${b},${glowProfile[i]})`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, glowSize, glowSize);
+  glowSprites.set(key, canvas);
   return canvas;
 }
 
@@ -439,6 +413,27 @@ export class Pen {
 
   /** Ring whose color changes around it (a conic gradient). */
   conicRing(cx: number, cy: number, r: number, width: number, colorAt: (u: number) => [number, number]) {
+    if (!(r > 0 && width > 0) || !finite([cx, cy])) return;
+    const ctx = this.ctx;
+    if (typeof ctx.createConicGradient !== 'function') {
+      this.conicRingSegments(cx, cy, r, width, colorAt);
+      return;
+    }
+    const [X, Y] = [cx + this.ox, cy + this.oy];
+    const stops = 48;
+    const gradient = ctx.createConicGradient(-FRAC_PI_2, X, Y);
+    for (let i = 0; i <= stops; i++) {
+      const [color, alpha] = colorAt(i / stops);
+      gradient.addColorStop(i / stops, rgbaOf(color, alpha));
+    }
+    ctx.beginPath();
+    ctx.arc(X, Y, r, 0, TAU);
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+
+  private conicRingSegments(cx: number, cy: number, r: number, width: number, colorAt: (u: number) => [number, number]) {
     const segments = clamp(Math.ceil((r * TAU) / 4), 24, 72);
     const [inner, outer] = [r - width / 2, r + width / 2];
     const step = TAU / segments;

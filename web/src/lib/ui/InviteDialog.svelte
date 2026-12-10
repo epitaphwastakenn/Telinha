@@ -5,7 +5,6 @@
 <script lang="ts">
   import { snap } from '../snap';
   let snapShift = $state('0px 0px');
-  import { onMount } from 'svelte';
   import { app } from '../state.svelte';
   import { serverHost } from '../server';
   import { clock, easeOutBack, easeOutCubic, progress } from '../anim.svelte';
@@ -22,12 +21,13 @@
   import GroupAvatar from './group/GroupAvatar.svelte';
 
   const GLASS_BLUR = 30;
-  const SCRIM_BLUR = 7;
 
   const p = $derived(app.palette);
   // Codes count down their day: look again every second while the dialog is up.
   let now = $state(performance.now());
-  onMount(() => {
+  $effect(() => {
+    if (!app.invite_menu_open) return;
+    now = performance.now();
     const id = setInterval(() => (now = performance.now()), 1000);
     return () => clearInterval(id);
   });
@@ -131,7 +131,6 @@
     style="background:{withAlpha(0, 0.36 * v.anim)};pointer-events:{v.open ? 'auto' : 'none'}"
     onmousedown={(e) => v.open && e.button === 0 && (app.invite_menu_open = false)}
   >
-    <div class="inset0" style="opacity:{easeOutCubic(v.anim)};backdrop-filter:blur({SCRIM_BLUR * 0.55}px);-webkit-backdrop-filter:blur({SCRIM_BLUR * 0.55}px);pointer-events:none"></div>
     <div class="slot" role="presentation" onmousedown={(e) => e.stopPropagation()} style="transform:translate3d(0, {(1 - v.shown) * 18}px, 0) scale({0.965 + 0.035 * v.shown});will-change:transform">
       <div
         class="abs"

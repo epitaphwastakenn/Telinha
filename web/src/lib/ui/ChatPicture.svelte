@@ -2,6 +2,28 @@
      (an animated one in full), a tile to load it for pictures older than the newest of
      their chat, or "Imagem apagada"; and `pending`, the dimmed picture of a message on
      its way (`pending_picture`). Nothing downloads until it is on screen. -->
+<script lang="ts" module>
+  const onSeen = new WeakMap<Element, () => void>();
+  let seenObserver: IntersectionObserver | null = null;
+
+  function observeSeen(el: Element, seen: () => void): () => void {
+    seenObserver ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        onSeen.get(entry.target)?.();
+        onSeen.delete(entry.target);
+        seenObserver?.unobserve(entry.target);
+      }
+    });
+    onSeen.set(el, seen);
+    seenObserver.observe(el);
+    return () => {
+      onSeen.delete(el);
+      seenObserver?.unobserve(el);
+    };
+  }
+</script>
+
 <script lang="ts">
   import { app } from '../state.svelte';
   import { extras, imageUrl, kilobytes, pictureKey, shownSize } from '../chatExtras.svelte';
@@ -41,14 +63,7 @@
 
   /** `watch_image`: asked for only once it is on screen. */
   function watch(node: HTMLElement) {
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        seen = true;
-        observer.disconnect();
-      }
-    });
-    observer.observe(node);
-    return { destroy: () => observer.disconnect() };
+    return { destroy: observeSeen(node, () => (seen = true)) };
   }
 </script>
 
@@ -58,7 +73,7 @@
     style="margin-top:4px;width:{w}px;max-width:100%;aspect-ratio:{w} / {h};border-radius:{rad(8)}px;overflow:hidden;background:{rgba(p.glass_elevated)}"
   >
     <div class="abs" style="inset:0;opacity:{pending.failed ? 0.35 : 0.55}">
-      <img src={pending.thumb} alt="" style="width:100%;height:100%;object-fit:cover" />
+      <img src={pending.thumb} alt="" decoding="async" style="width:100%;height:100%;object-fit:cover" />
     </div>
     {#if !pending.failed}
       <div class="abs center" style="inset:0"><LoadingDots color={0xffffff} /></div>
@@ -109,6 +124,7 @@
           src={imageUrl(key)}
           alt=""
           draggable="false"
+          decoding="async"
           style="opacity:{loaded ? 1 : 0}"
           onload={() => (loaded = true)}
           onerror={() => (failed = true)}

@@ -232,23 +232,175 @@ fn tls_config() -> std::io::Result<Arc<rustls::ClientConfig>> {
     Ok(config)
 }
 
-/// Opens a room socket the way `tungstenite::connect` does (blocking, TCP_NODELAY),
-/// but with the shared TLS settings. The Worker never redirects the upgrade, so
-/// `connect`'s redirect following is left out.
-fn open_live_socket(
-    request: tungstenite::handshake::client::Request,
-) -> Result<tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>> {
-    use tungstenite::{Connector, client::uri_mode, stream::Mode};
+type LiveSocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+fn live_runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("telinha-live")
+            .enable_io()
+            .enable_time()
+            .build()
+            .expect("live runtime")
+    })
+}
+
+async fn open_live_socket(url: &str, token: &str, resume: bool) -> Result<LiveSocket> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = url.into_client_request()?;
+    request.headers_mut().insert(tungstenite::http::header::AUTHORIZATION, format!("Bearer {token}").parse()?);
+    if resume {
+        request.headers_mut().insert("x-resume", "1".parse()?);
+    }
     let uri = request.uri();
-    let tls = matches!(uri_mode(uri)?, Mode::Tls);
+    let tls = uri.scheme_str() == Some("wss");
     let host = uri.host().context("endereço sem host")?.trim_matches(['[', ']']).to_string();
     let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-    let stream = std::net::TcpStream::connect((host.as_str(), port))?;
+    let stream = tokio::net::TcpStream::connect((host.as_str(), port)).await?;
     stream.set_nodelay(true)?;
-    let connector = if tls { Connector::Rustls(tls_config()?) } else { Connector::Plain };
-    let (socket, _) = tungstenite::client_tls_with_config(request, stream, None, Some(connector))
+    let connector = if tls {
+        tokio_tungstenite::Connector::Rustls(tokio::task::spawn_blocking(tls_config).await??)
+    } else {
+        tokio_tungstenite::Connector::Plain
+    };
+    let (socket, _) = tokio_tungstenite::client_async_tls_with_config(request, stream, None, Some(connector))
+        .await
         .map_err(|error| anyhow!("{error}"))?;
     Ok(socket)
+}
+
+async fn stopped(stop: &mut tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if *stop.borrow_and_update() {
+            return;
+        }
+        if stop.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+async fn close_live_socket(socket: &mut LiveSocket) {
+    use futures_util::StreamExt;
+    let handshake = async {
+        if socket.close(None).await.is_ok() {
+            while let Some(Ok(_)) = socket.next().await {}
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), handshake).await;
+}
+
+async fn live_task(
+    url: String,
+    token: String,
+    mut outbound: tokio::sync::mpsc::Receiver<String>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
+) {
+    use futures_util::{SinkExt, StreamExt};
+    use std::time::Duration;
+    use tokio_tungstenite::tungstenite::Message;
+    let mut resume = false;
+    let mut failures: u32 = 0;
+    let mut outbound_open = true;
+    loop {
+        let connected = tokio::select! {
+            biased;
+            _ = stopped(&mut stop) => return,
+            result = tokio::time::timeout(Duration::from_secs(20), open_live_socket(&url, &token, resume)) => {
+                result.map_err(|_| anyhow!("tempo esgotado")).and_then(|result| result)
+            }
+        };
+        match connected {
+            Ok(mut socket) => {
+                while outbound.try_recv().is_ok() {}
+                resume = true;
+                failures = 0;
+                let period = Duration::from_secs(15);
+                let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = stopped(&mut stop) => {
+                            close_live_socket(&mut socket).await;
+                            return;
+                        }
+                        payload = outbound.recv(), if outbound_open => match payload {
+                            Some(payload) => {
+                                if socket.send(Message::text(payload)).await.is_err() {
+                                    break;
+                                }
+                            }
+                            None => outbound_open = false,
+                        },
+                        message = socket.next() => match message {
+                            Some(Ok(Message::Text(text))) => {
+                                if text == "pong" {
+                                    continue;
+                                }
+                                if let Ok(event) = serde_json::from_str(&text) {
+                                    if !on_event(Ok(event)) {
+                                        close_live_socket(&mut socket).await;
+                                        return;
+                                    }
+                                }
+                            }
+                            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                            Some(Ok(_)) => {}
+                        },
+                        _ = ping.tick() => {
+                            if socket.send(Message::text("ping")).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Err(_) => failures += 1,
+        }
+        if !on_event(Ok(RoomEvent { kind: "live.reconnecting".into(), ..Default::default() })) {
+            return;
+        }
+        let delay = Duration::from_secs(3u64.saturating_mul(1 + failures as u64).min(60));
+        tokio::select! {
+            biased;
+            _ = stopped(&mut stop) => return,
+            _ = tokio::time::sleep(delay) => {}
+        }
+    }
+}
+
+/// A room's live connection, run as a task on one shared runtime thread. Dropping it
+/// (or `stop`) closes the socket at once; `detach` lets it run until its callback
+/// returns `false`.
+pub struct LiveRoomHandle {
+    outbound: tokio::sync::mpsc::Sender<String>,
+    stop: Option<tokio::sync::watch::Sender<bool>>,
+}
+
+impl LiveRoomHandle {
+    pub fn send(&self, payload: String) -> bool {
+        self.outbound.try_send(payload).is_ok()
+    }
+
+    pub fn stop(&self) {
+        if let Some(stop) = &self.stop {
+            stop.send_replace(true);
+        }
+    }
+
+    pub fn detach(mut self) {
+        self.stop = None;
+    }
+}
+
+impl Drop for LiveRoomHandle {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -1498,13 +1650,15 @@ Content-Type: application/octet-stream").as_bytes());
             &serde_json::json!({ "tracks": mids.iter().map(|mid| serde_json::json!({ "mid": mid })).collect::<Vec<_>>(), "subscription_id": subscription_id, "publisher_id": publisher_id, "paused": true }))
     }
 
-    pub fn live_events(
-        &self,
-        group_id: &str,
-    ) -> Result<crossbeam_channel::Receiver<Result<RoomEvent, String>>> {
-        self.live_room(group_id).map(|(rx, _, _)| rx)
+    pub fn live_events(&self, group_id: &str) -> Result<crossbeam_channel::Receiver<Result<RoomEvent, String>>> {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?.detach();
+        Ok(rx)
     }
 
+    /// The live connection as channels (the GPUI app): events in, payloads out. The
+    /// connection ends when the receiver is dropped; the flag is kept for the old
+    /// signature and does nothing, sends go out as soon as they are queued.
     pub fn live_room(
         &self,
         group_id: &str,
@@ -1513,132 +1667,34 @@ Content-Type: application/octet-stream").as_bytes());
         crossbeam_channel::Sender<String>,
         Arc<std::sync::atomic::AtomicBool>,
     )> {
-        use std::io::ErrorKind;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::{Duration, Instant};
-        use tungstenite::client::IntoClientRequest;
-        use tungstenite::stream::MaybeTlsStream;
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let handle = self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?;
+        let (out_tx, out_rx) = crossbeam_channel::bounded::<String>(64);
+        std::thread::spawn(move || {
+            while let Ok(payload) = out_rx.recv() {
+                handle.send(payload);
+            }
+            handle.detach();
+        });
+        Ok((rx, out_tx, Arc::new(std::sync::atomic::AtomicBool::new(false))))
+    }
+
+    /// Opens the live connection of `group_id` on the shared live runtime: every event
+    /// goes to `on_event` (returning `false` ends the connection), reconnecting with
+    /// `x-resume` when it drops.
+    pub fn spawn_live_room(
+        &self,
+        group_id: &str,
+        on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
+    ) -> Result<LiveRoomHandle> {
         let token = self.token.clone().context("sessão ausente")?;
         let url = format!("{}/v1/groups/{group_id}/live", self.base)
             .replacen("https://", "wss://", 1)
             .replacen("http://", "ws://", 1);
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let (out_tx, out_rx) = crossbeam_channel::bounded::<String>(64);
-        let fast = Arc::new(AtomicBool::new(false));
-        let fast_flag = fast.clone();
-        std::thread::spawn(move || {
-            let mut resume = false;
-            let mut failures: u32 = 0;
-            loop {
-                let request = (|| -> Result<_> {
-                    let mut request = url.clone().into_client_request()?;
-                    request.headers_mut().insert(
-                        tungstenite::http::header::AUTHORIZATION,
-                        format!("Bearer {token}").parse()?,
-                    );
-                    if resume {
-                        request.headers_mut().insert("x-resume", "1".parse()?);
-                    }
-                    Ok(request)
-                })();
-                let Ok(request) = request else { return };
-                if let Ok(mut socket) = open_live_socket(request) {
-                    let set_timeout = |socket: &mut tungstenite::WebSocket<
-                        MaybeTlsStream<std::net::TcpStream>,
-                    >,
-                                       dur: Duration| {
-                        match socket.get_mut() {
-                            MaybeTlsStream::Plain(stream) => {
-                                let _ = stream.set_read_timeout(Some(dur));
-                            }
-                            MaybeTlsStream::Rustls(stream) => {
-                                let _ = stream.get_mut().set_read_timeout(Some(dur));
-                            }
-                            _ => {}
-                        }
-                    };
-                    let mut is_fast = fast_flag.load(Ordering::Relaxed);
-                    set_timeout(
-                        &mut socket,
-                        if is_fast {
-                            Duration::from_millis(8)
-                        } else {
-                            Duration::from_millis(20)
-                        },
-                    );
-                    while out_rx.try_recv().is_ok() {}
-                    resume = true;
-                    failures = 0;
-                    let mut last_ping = Instant::now();
-                    loop {
-                        let want_fast = fast_flag.load(Ordering::Relaxed) || !out_rx.is_empty();
-                        if want_fast != is_fast {
-                            is_fast = want_fast;
-                            set_timeout(
-                                &mut socket,
-                                if is_fast {
-                                    Duration::from_millis(8)
-                                } else {
-                                    Duration::from_millis(20)
-                                },
-                            );
-                        }
-                        let mut send_failed = false;
-                        while let Ok(msg) = out_rx.try_recv() {
-                            if socket.send(tungstenite::Message::text(msg)).is_err() {
-                                send_failed = true;
-                                break;
-                            }
-                        }
-                        if send_failed {
-                            break;
-                        }
-                        if last_ping.elapsed() >= Duration::from_secs(15) {
-                            if socket.send(tungstenite::Message::text("ping")).is_err() {
-                                break;
-                            }
-                            last_ping = Instant::now();
-                        }
-                        match socket.read() {
-                            Ok(tungstenite::Message::Text(text)) => {
-                                if text == "pong" {
-                                    continue;
-                                }
-                                if let Ok(event) = serde_json::from_str(&text) {
-                                    if tx.send(Ok(event)).is_err() {
-                                        return;
-                                    }
-                                }
-                            }
-                            Ok(tungstenite::Message::Close(_)) => break,
-                            Ok(_) => {}
-                            Err(tungstenite::Error::Io(error))
-                                if matches!(
-                                    error.kind(),
-                                    ErrorKind::WouldBlock | ErrorKind::TimedOut
-                                ) =>
-                            {
-                                // read timeout: loop will flush outbound messages / send ping
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                } else {
-                    failures += 1;
-                }
-                let reconnecting = RoomEvent {
-                    kind: "live.reconnecting".into(),
-                    ..Default::default()
-                };
-                if tx.send(Ok(reconnecting)).is_err() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_secs(
-                    3u64.saturating_mul(1 + failures as u64).min(60),
-                ));
-            }
-        });
-        Ok((rx, out_tx, fast))
+        let (outbound, outbound_rx) = tokio::sync::mpsc::channel(256);
+        let (stop, stop_rx) = tokio::sync::watch::channel(false);
+        live_runtime().spawn(live_task(url, token, outbound_rx, stop_rx, on_event));
+        Ok(LiveRoomHandle { outbound, stop: Some(stop) })
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
@@ -1734,6 +1790,61 @@ fn parse<T: DeserializeOwned>(response: Result<ureq::Response, ureq::Error>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_room_sends_receives_resumes_and_stops() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::time::Duration;
+        use tokio_tungstenite::tungstenite::{Message, handshake::server::{Request, Response}};
+        let listener = live_runtime().block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (seen_tx, seen) = std::sync::mpsc::channel::<String>();
+        live_runtime().spawn(async move {
+            for round in 0..2 {
+                let (stream, _) = listener.accept().await.unwrap();
+                let header = seen_tx.clone();
+                let mut socket = tokio_tungstenite::accept_hdr_async(stream, move |request: &Request, response: Response| {
+                    let resume = request.headers().get("x-resume").is_some();
+                    let _ = header.send(format!("resume={resume}"));
+                    Ok(response)
+                })
+                .await
+                .unwrap();
+                if round == 0 {
+                    socket.send(Message::text(r#"{"type":"member.online","user_id":"u1"}"#)).await.unwrap();
+                    let Some(Ok(Message::Text(text))) = socket.next().await else { panic!() };
+                    let _ = seen_tx.send(text.to_string());
+                    socket.close(None).await.unwrap();
+                } else {
+                    socket.send(Message::text(r#"{"type":"member.offline","user_id":"u1"}"#)).await.unwrap();
+                    while let Some(Ok(message)) = socket.next().await {
+                        if message.is_close() {
+                            let _ = seen_tx.send("closed".into());
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        let api = Api { base: format!("http://127.0.0.1:{port}"), token: Some("t".into()) };
+        let (event_tx, events) = std::sync::mpsc::channel::<String>();
+        let handle = api
+            .spawn_live_room("g", move |event| {
+                let _ = event_tx.send(event.map(|event| event.kind).unwrap_or_default());
+                true
+            })
+            .unwrap();
+        let wait = Duration::from_secs(10);
+        assert_eq!(seen.recv_timeout(wait).unwrap(), "resume=false");
+        assert_eq!(events.recv_timeout(wait).unwrap(), "member.online");
+        assert!(handle.send("hello".into()));
+        assert_eq!(seen.recv_timeout(wait).unwrap(), "hello");
+        assert_eq!(events.recv_timeout(wait).unwrap(), "live.reconnecting");
+        assert_eq!(seen.recv_timeout(wait).unwrap(), "resume=true");
+        assert_eq!(events.recv_timeout(wait).unwrap(), "member.offline");
+        drop(handle);
+        assert_eq!(seen.recv_timeout(wait).unwrap(), "closed");
+    }
 
     #[test]
     fn chat_paths_name_the_channel() {

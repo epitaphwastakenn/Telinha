@@ -7,7 +7,7 @@
   import { rgb } from '../../theme';
   import { line } from '../../icons';
   import { tip } from '../../tooltip.svelte';
-  import type { Frame, StageGif, StageLaser, StagePing, StageReaction, StageStroke } from '../../stage.svelte';
+  import { stage, type Frame, type StageGif, type StageLaser, type StagePing, type StageReaction, type StageStroke } from '../../stage.svelte';
   import { buildCssFilter, normalizeFilter, svgFilterId } from '../../videoFilters';
   import FloatingReactions from './FloatingReactions.svelte';
   import FrameView from './FrameView.svelte';
@@ -29,6 +29,7 @@
     onmute,
     onback,
     onclose,
+    onFirstFrame,
   }: {
     user?: string;
     frame: Frame | null;
@@ -42,6 +43,7 @@
     onmute: () => void;
     onback: () => void;
     onclose: () => void;
+    onFirstFrame?: () => void;
   } = $props();
 
   const p = $derived(app.palette);
@@ -78,7 +80,13 @@
 >
   {#if frame}
     <VideoFilterDefs scope="pip" streamId={user} config={filterCfg} />
-    <FrameView source={frame} style={videoCssFilter ? `filter:${videoCssFilter};` : ''} />
+    <FrameView
+      source={frame}
+      streamId={user}
+      onMeta={(w, h) => stage.setFrameDims(user, w, h)}
+      {onFirstFrame}
+      style={videoCssFilter ? `filter:${videoCssFilter};` : ''}
+    />
     <ScreenGifs streamId={user} {frame} overrideGifs={gifs} />
     <StreamAnnotations streamId={user} {frame} overridePings={pings} overrideLasers={lasers} overrideDrawings={drawings} interactive={false} />
     <FloatingReactions streamId={user} overrideReactions={reactions} compact />

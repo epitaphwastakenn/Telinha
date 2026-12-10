@@ -7,11 +7,12 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from './api';
 import { declareGpuiFonts } from './gpuiFonts';
+import { appFont } from './fonts';
 import { draft } from './draft.svelte';
 import { encodeMentions, type Person } from './chatText';
 import { runSlash } from './slash';
 import { takePickRequest } from './server';
-import { replaceShortcodes } from './emoji';
+import { emojisLoaded, ensureEmojis, replaceShortcodes } from './emoji';
 import { animating, approach, onFrame, seconds, setCalm, setMotion, setWindowActive, spring } from './anim.svelte';
 import {
   applyMetrics,
@@ -76,6 +77,8 @@ export const hooks: {
 export const MESSAGE_LIMIT = 1000;
 const TYPING_SHOWN = 8000;
 const FRIENDS_POLL = 15000;
+const roomTrimFrom = 120;
+const roomTrimTo = 60;
 const friendsFreshFor = 2000;
 export const FRIENDS_ALERT = '@friends';
 const quietUpdateEvery = 6 * 3_600_000;
@@ -291,6 +294,7 @@ export class App {
   updated_from: string | null = null;
   splash_anim = $state(1);
   boot_started = performance.now();
+  fonts_ready: Promise<void> = Promise.resolve();
   loading = $state(false);
   error = $state<string | null>(null);
 
@@ -352,13 +356,13 @@ export class App {
     ]);
     this.mobile = info.mobile;
     this.checkUpdate();
-    await declareGpuiFonts().catch((e) => console.error('fonts', e));
     this.version = info.version;
     this.configured = info.configured;
     this.server = info.server;
     this.servers = info.servers;
     this.picking = info.configured && takePickRequest();
     this.settings = readSettings(raw);
+    this.fonts_ready = declareGpuiFonts(appFont(this.settings.app_font)).catch((e) => console.error('fonts', e));
     const s = this.settings;
     this.sidebar_width = Math.min(Math.max(s.sidebar_width, SIDEBAR_MIN), SIDEBAR_MAX);
     this.members_open = s.members_width >= 100;
@@ -366,6 +370,13 @@ export class App {
     this.members_anim = this.members_open ? 1 : 0;
     this.applySettings();
     onFrame((dt) => this.updateAnimations(dt));
+    $effect.root(() => {
+      $effect(() => {
+        void [this.share_open, this.settings_open, this.profile_open, this.members_open, this.invite_menu_open];
+        void [this.member_menu, this.group_settings_open, this.create_group_open, this.friend_menu, this.booting];
+        animating();
+      });
+    });
     listen<{ room: string; event?: RoomEvent; error?: string }>('room', ({ payload }) => {
       if (payload.event) this.roomEvent(payload.room, payload.event);
       else if (payload.error) this.error = payload.error;
@@ -404,7 +415,7 @@ export class App {
       window.addEventListener('pointermove', (e) => this.trackParallax(e.clientX, e.clientY), { passive: true });
     }
     setInterval(() => {
-      if (this.user && !this.friends_loading && performance.now() - this.friends_polled >= FRIENDS_POLL) {
+      if (this.user && this.window_active && !this.friends_loading && performance.now() - this.friends_polled >= FRIENDS_POLL) {
         void this.loadFriends();
       }
     }, 1000);
@@ -423,6 +434,7 @@ export class App {
     if (this.configured && !this.picking && (await invoke<boolean>('session_load'))) {
       void this.load();
     } else {
+      await this.fonts_ready;
       this.boot_done = true;
     }
   }
@@ -458,16 +470,19 @@ export class App {
     this.stepRailPill(dt, m);
     const elapsed = (performance.now() - this.boot_started) / 1000;
     // The splash stays while an update downloads (it restarts the app when done).
-    const settled = this.update_status.kind === 'settled';
-    const downloading = this.update_status.kind === 'downloading' || this.update_status.kind === 'installing';
-    if (this.booting && ((this.boot_done && settled && elapsed > 0.9) || (elapsed > 30 && !downloading))) this.booting = false;
-    this.splash_anim = approach(this.splash_anim, on(this.booting), 8, dt, m);
+    const downloading = this.updateDownloading();
+    if (this.booting && !downloading && (this.boot_done || elapsed > 30)) this.booting = false;
+    this.splash_anim = approach(this.splash_anim, on(this.booting || downloading), 8, dt, m);
     this.photo_fade = approach(this.photo_fade, 1, 5, dt, m);
-    this.parallax = [
-      approach(this.parallax[0], this.parallax_target[0], 4, dt, m),
-      approach(this.parallax[1], this.parallax_target[1], 4, dt, m),
-    ];
+    if (this.booting) animating();
+    const nx = approach(this.parallax[0], this.parallax_target[0], 4, dt, m);
+    const ny = approach(this.parallax[1], this.parallax_target[1], 4, dt, m);
+    if (nx !== this.parallax[0] || ny !== this.parallax[1]) this.parallax = [nx, ny];
     if (this.rail_pop && (performance.now() - this.rail_pop.at) / 1000 * (m ?? 1) < 0.5) animating();
+  }
+
+  updateDownloading(): boolean {
+    return this.update_status.kind === 'downloading' || this.update_status.kind === 'installing';
   }
 
   /** The rail's pill springs to the selected tile (`Slider::step` at 900/300). */
@@ -503,12 +518,16 @@ export class App {
   async load() {
     this.loading = true;
     try {
-      const account = await invoke<{ user: User; groups: { groups: GroupSummary[]; invites: PendingInvite[] }; usage: Usage; friends: FriendList | null; features: { images: boolean; gifs: boolean; streams: boolean } | null }>('account_load');
+      const [account] = await Promise.all([
+        invoke<{ user: User; groups: { groups: GroupSummary[]; invites: PendingInvite[] }; usage?: Usage | null; friends: FriendList | null; features: { images: boolean; gifs: boolean; streams: boolean } | null }>('account_load'),
+        this.fonts_ready,
+      ]);
       if (account.features) this.features = account.features;
       this.user = account.user;
       this.groups = this.sortedGroups(account.groups.groups);
       this.pending_invites = account.groups.invites;
-      this.usage = account.usage;
+      if (account.usage) this.usage = account.usage;
+      else setTimeout(() => void this.loadUsage(), 1200);
       for (const g of this.groups) void this.watchRoom(g.id);
       if (account.friends) this.applyFriends(account.friends);
       hooks.accountLoaded?.();
@@ -520,6 +539,17 @@ export class App {
       this.boot_done = true;
       animating();
     }
+  }
+
+  private usage_loading: Promise<void> | null = null;
+
+  loadUsage(): Promise<void> {
+    if (!this.user) return Promise.resolve();
+    this.usage_loading ??= invoke<Usage>('api_usage')
+      .then((usage) => void (this.usage = usage))
+      .catch((e) => console.error('usage', e))
+      .finally(() => (this.usage_loading = null));
+    return this.usage_loading;
   }
 
   me(): string | null {
@@ -715,6 +745,7 @@ export class App {
   }
 
   applyFriends(list: FriendList) {
+    if (this.friends_loaded && JSON.stringify(list) === JSON.stringify($state.snapshot(this.friends))) return;
     const rooms = new Set(list.friends.map((f) => f.dm_id).filter((r): r is string => !!r));
     for (const room of this.dm_rooms) if (!rooms.has(room)) this.forgetGroup(room);
     if (this.friends_loaded) hooks.announceFriends?.(this.friends, list);
@@ -727,7 +758,7 @@ export class App {
         void this.watchRoom(room);
       }
     }
-    this.dm_rooms = next;
+    if (next.size !== this.dm_rooms.size || [...next].some((room) => !this.dm_rooms.has(room))) this.dm_rooms = next;
   }
 
   dmPlaceholder(room: string): Group | null {
@@ -1358,12 +1389,21 @@ export class App {
       if (room) hooks.roomVisited?.(room);
     }
     const open = this.chatRoom();
+    if (changed) this.trimRooms(open);
     if (open) {
       if (this.window_active) this.markRead(open);
       const c = this.chat.rooms[open];
       if (!c || !(c.loaded || c.loading)) void this.loadChat(open, false);
     }
     return changed;
+  }
+
+  trimRooms(keep: string | null) {
+    for (const [room, chat] of Object.entries(this.chat.rooms)) {
+      if (room === keep || chat.loading || chat.messages.length <= roomTrimFrom) continue;
+      chat.messages = chat.messages.slice(-roomTrimTo);
+      chat.has_more = true;
+    }
   }
 
   markRead(room: string) {
@@ -1592,6 +1632,7 @@ export class App {
     const room = this.chatRoom();
     if (!room || !this.chatWritable()) return;
     if (this.slash(room)) return;
+    if (!emojisLoaded() && this.chat.draft.includes(':')) await ensureEmojis().catch(() => []);
     const text = this.encodedDraft();
     if (text == null) return;
     const editing = this.chat.editing;
@@ -1667,13 +1708,17 @@ const SOUND_EVENTS: Record<string, number> = {
   'RecebeuMensagem.mp3': 4,
 };
 
+const sounds = new Map<string, HTMLAudioElement>();
+
 export function playSound(name: string, settings: Settings) {
   if (!settings.sounds) return;
   const bit = SOUND_EVENTS[name];
   if (bit != null && !(settings.sound_events & (1 << bit))) return;
   const volume = name === 'RecebeuMensagem.mp3' ? settings.message_volume ?? settings.sound_volume : settings.sound_volume;
-  const audio = new Audio(`/sfx/${name}`);
+  let audio = sounds.get(name);
+  if (!audio) sounds.set(name, (audio = new Audio(`/sfx/${name}`)));
   audio.volume = Math.min(1, Math.max(0, volume / 100));
+  audio.currentTime = 0;
   void audio.play().catch(() => {});
 }
 

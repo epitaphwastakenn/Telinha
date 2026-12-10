@@ -2,7 +2,7 @@
      live, with a button to watch (or to give up connecting). -->
 <script lang="ts">
   import { app } from '../../state.svelte';
-  import { clock, pulseValue, useClock } from '../../anim.svelte';
+  import { clock, pulseValue, useClockWhen } from '../../anim.svelte';
   import { FONT_SM, rgb, ts } from '../../theme';
   import { glowCss } from '../../style';
   import * as icons from '../../icons';
@@ -14,7 +14,7 @@
   import LoadingDots from '../LoadingDots.svelte';
 
   let { stream }: { stream: StreamInfo } = $props();
-  useClock();
+  useClockWhen(() => app.settings.motion !== 0 && (!app.settings.still_art || stage.hovered_stream === stream.user_id));
   const p = $derived(app.palette);
   const id = $derived(stream.user_id);
   const isMe = $derived(app.me() === id);
@@ -31,8 +31,8 @@
       e.stopPropagation();
       hooks.openProfileCard(id, e.clientX, e.clientY);
     }}
-    style="box-shadow:{glowCss(p.danger, 0.1 + beat * 0.25, 36)}"
   >
+    <div class="glow" style="box-shadow:{glowCss(p.danger, 0.35, 36)};opacity:{(0.1 + beat * 0.25) / 0.35}"></div>
     <DecoratedAvatar user={id} version={avatarVersion(id)} size={72} decoration={decorationOf(id)} t={artT} />
   </div>
   <div class="who">
@@ -76,7 +76,14 @@
     padding: 16px;
   }
   .avatar {
+    position: relative;
     border-radius: 9999px;
+  }
+  .glow {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    pointer-events: none;
   }
   .who {
     display: flex;

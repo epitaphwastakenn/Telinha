@@ -166,6 +166,7 @@ export function alertBadge(): Badge {
 }
 
 let shownBadge = '';
+let trayKey = '';
 let windowTitle = 'Telinha';
 
 /** Puts the unread count over the taskbar button and in the window title, like Discord's "(3) Discord". */
@@ -173,8 +174,13 @@ export function syncTaskbar() {
   const badge = alertBadge();
   const shown: Badge = app.settings.taskbar_badge ? badge : { count: 0, dot: false };
   const key = `${shown.count}/${shown.dot}`;
-  void invoke('tray_state', { count: badge.count, dot: badge.dot, dnd: app.dndOn() }).catch(() => {});
-  if (key !== shownBadge) {
+  const dnd = app.dndOn();
+  const tray = `${badge.count}:${badge.dot}:${dnd}`;
+  if (!app.mobile && tray !== trayKey) {
+    trayKey = tray;
+    void invoke('tray_state', { count: badge.count, dot: badge.dot, dnd }).catch(() => {});
+  }
+  if (!app.mobile && key !== shownBadge) {
     shownBadge = key;
     void invoke('taskbar_badge', { count: shown.count, dot: shown.dot }).catch(() => {});
   }

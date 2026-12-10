@@ -10,12 +10,11 @@
   import { easeOutCubic, easeOutQuint } from '../anim.svelte';
   import { hooks, settingsUi } from '../settings.svelte';
   import { NAV, PAGE_INFO, type Page } from '../settingsModel';
-  import { SCRIM_BLUR, scrimColor } from '../shell';
+  import { scrimColor } from '../shell';
   import * as icons from '../icons';
   import { tip } from '../tooltip.svelte';
   import { FONT_SM, hover, rad, rgb, ts } from '../theme';
   import Avatar from './Avatar.svelte';
-  import Frost from './Frost.svelte';
   import Icon from './Icon.svelte';
   import ShellFrame from './ShellFrame.svelte';
   import ShellNav from './ShellNav.svelte';
@@ -81,7 +80,6 @@
     onpointerdown={() => app.settings_open && settingsUi.dismiss()}
     style="top:{TITLEBAR_H}px;background:{scrimColor(anim)};pointer-events:{app.settings_open ? 'auto' : 'none'}"
   >
-    <Frost blur={SCRIM_BLUR} opacity={easeOutQuint(anim)} />
     <ShellFrame {anim} opacity={easeOutQuint(app.settings_anim) * (1 - peek)}>
       <ShellNav nav={settingsUi.nav}>
         <ShellNavBack onclick={() => settingsUi.dismiss()} />

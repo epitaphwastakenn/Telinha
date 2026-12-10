@@ -1,36 +1,173 @@
 //! Pictures served to the web view under `telinha://` (on Windows,
 //! `http://telinha.localhost/`): ones Rust made (the styled backdrop, its fade and
 //! vignette) and ones fetched from the Worker with the session (avatars, banners, group
-//! icons), kept in memory once fetched.
+//! icons), kept in memory (up to a budget) and on disk once fetched.
 
 use sealscreen_cloud::Api;
 use std::{
     collections::HashMap,
+    fs,
+    path::PathBuf,
     sync::{Arc, Mutex},
+    time::SystemTime,
 };
 use tauri::http::{Response, StatusCode};
 
+#[cfg(mobile)]
+const MAX_RAM_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(not(mobile))]
+const MAX_RAM_BYTES: usize = 128 * 1024 * 1024;
+#[cfg(mobile)]
+const MAX_DISK_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(not(mobile))]
+const MAX_DISK_BYTES: u64 = 256 * 1024 * 1024;
+
+struct Entry {
+    mime: &'static str,
+    bytes: Arc<Vec<u8>>,
+    stamp: u64,
+}
+
+#[derive(Default)]
+struct Files {
+    entries: HashMap<String, Entry>,
+    total: usize,
+    clock: u64,
+}
+
+impl Files {
+    fn remove_where(&mut self, doomed: impl Fn(&str) -> bool) {
+        let mut freed = 0;
+        self.entries.retain(|path, entry| {
+            let gone = doomed(path);
+            if gone {
+                freed += entry.bytes.len();
+            }
+            !gone
+        });
+        self.total -= freed;
+    }
+
+    fn evict(&mut self, keep: &str) {
+        while self.total > MAX_RAM_BYTES {
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(path, _)| path.as_str() != keep && is_remote(path))
+                .min_by_key(|(_, entry)| entry.stamp)
+                .map(|(path, _)| path.clone());
+            let Some(oldest) = oldest else { break };
+            if let Some(entry) = self.entries.remove(&oldest) {
+                self.total -= entry.bytes.len();
+            }
+        }
+    }
+}
+
+/// Pictures by path, up to `MAX_RAM_BYTES`: past it the least recently served of those
+/// fetched from the Worker go (they come back from the disk cache); the ones Rust made
+/// stay until replaced.
 #[derive(Default)]
 pub struct Store {
-    files: Mutex<HashMap<String, (&'static str, Arc<Vec<u8>>)>>,
+    files: Mutex<Files>,
 }
 
 impl Store {
     pub fn put(&self, path: String, mime: &'static str, bytes: Vec<u8>) {
-        self.files.lock().unwrap().insert(path, (mime, Arc::new(bytes)));
+        self.put_shared(path, mime, Arc::new(bytes));
+    }
+
+    fn put_shared(&self, path: String, mime: &'static str, bytes: Arc<Vec<u8>>) {
+        let mut files = self.files.lock().unwrap();
+        files.clock += 1;
+        let stamp = files.clock;
+        files.total += bytes.len();
+        if let Some(old) = files.entries.insert(path.clone(), Entry { mime, bytes, stamp }) {
+            files.total -= old.bytes.len();
+        }
+        files.evict(&path);
     }
 
     pub fn remove_prefix(&self, prefix: &str) {
-        self.files.lock().unwrap().retain(|path, _| !path.starts_with(prefix));
+        self.files.lock().unwrap().remove_where(|path| path.starts_with(prefix));
     }
 
     /// Keeps the pictures `keep` says yes to.
     pub fn retain(&self, keep: impl Fn(&str) -> bool) {
-        self.files.lock().unwrap().retain(|path, _| keep(path));
+        self.files.lock().unwrap().remove_where(|path| !keep(path));
     }
 
     pub fn get(&self, path: &str) -> Option<(&'static str, Arc<Vec<u8>>)> {
-        self.files.lock().unwrap().get(path).cloned()
+        let mut files = self.files.lock().unwrap();
+        files.clock += 1;
+        let stamp = files.clock;
+        let entry = files.entries.get_mut(path)?;
+        entry.stamp = stamp;
+        Some((entry.mime, entry.bytes.clone()))
+    }
+}
+
+/// Paths fetched from the Worker: immutable (the version or id is in the path), so they
+/// can be dropped from memory and kept on disk.
+fn is_remote(path: &str) -> bool {
+    ["avatar/", "banner/", "icon/", "chat/"].iter().any(|prefix| path.starts_with(prefix))
+}
+
+fn disk_dir() -> PathBuf {
+    sealscreen_cloud::data_dir().join("media_cache")
+}
+
+/// The cache file of `path`: letters, digits and `-` as they are, any other byte as
+/// `_` and its hex, so two paths never share a file.
+fn disk_file(path: &str) -> PathBuf {
+    let mut name = String::with_capacity(path.len() * 2);
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'-' {
+            name.push(byte as char);
+        } else {
+            name.push_str(&format!("_{byte:02x}"));
+        }
+    }
+    disk_dir().join(name)
+}
+
+fn disk_read(path: &str) -> Option<Vec<u8>> {
+    let file = disk_file(path);
+    let bytes = fs::read(&file).ok().filter(|bytes| !bytes.is_empty())?;
+    if let Ok(handle) = fs::OpenOptions::new().write(true).open(&file) {
+        let _ = handle.set_modified(SystemTime::now());
+    }
+    Some(bytes)
+}
+
+fn disk_write(path: &str, bytes: &[u8]) {
+    let file = disk_file(path);
+    let _ = fs::create_dir_all(disk_dir());
+    let partial = file.with_extension("partial");
+    if fs::write(&partial, bytes).is_ok() && fs::rename(&partial, &file).is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+}
+
+/// Trims the disk cache to `MAX_DISK_BYTES`, the least recently served first.
+pub fn trim_disk_cache() {
+    let Ok(entries) = fs::read_dir(disk_dir()) else { return };
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
+            Some((meta.modified().ok()?, meta.len(), entry.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
+    files.sort();
+    for (_, size, path) in files {
+        if total <= MAX_DISK_BYTES {
+            break;
+        }
+        if fs::remove_file(path).is_ok() {
+            total -= size;
+        }
     }
 }
 
@@ -50,11 +187,12 @@ pub fn sniff(bytes: &[u8]) -> &'static str {
 }
 
 fn respond(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+    let cache = if status == StatusCode::OK { "max-age=31536000, immutable" } else { "no-store" };
     Response::builder()
         .status(status)
         .header("Content-Type", mime)
         .header("Access-Control-Allow-Origin", "*")
-        .header("Cache-Control", "max-age=31536000, immutable")
+        .header("Cache-Control", cache)
         .body(body)
         .unwrap()
 }
@@ -65,6 +203,14 @@ pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
     let path = path.trim_start_matches('/');
     if let Some((mime, bytes)) = store.get(path) {
         return respond(StatusCode::OK, mime, bytes.to_vec());
+    }
+    if is_remote(path) {
+        if let Some(bytes) = disk_read(path) {
+            let mime = sniff(&bytes);
+            let body = bytes.clone();
+            store.put(path.to_string(), mime, bytes);
+            return respond(StatusCode::OK, mime, body);
+        }
     }
     let parts: Vec<&str> = path.split('/').collect();
     let fetched = match parts.as_slice() {
@@ -82,6 +228,7 @@ pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
     match fetched {
         Some(Ok(bytes)) => {
             let mime = sniff(&bytes);
+            disk_write(path, &bytes);
             store.put(path.to_string(), mime, bytes.clone());
             respond(StatusCode::OK, mime, bytes)
         }

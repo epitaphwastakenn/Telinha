@@ -14,6 +14,7 @@ export function setCalm(on: boolean) {
 export const calm = () => calmMotion;
 export function setMotion(speed: number | null) {
   motionSpeed = speed;
+  if (speed != null && looping > 0 && !isWindowPaused()) scheduleAmbient();
 }
 export const motion = () => motionSpeed;
 
@@ -139,6 +140,7 @@ const steppers = new Set<Step>();
 let wanted = false;
 let looping = 0;
 let raf = 0;
+let ambientTimer: ReturnType<typeof setTimeout> | null = null;
 let last = performance.now();
 
 /** The clock looping motion reads: seconds since the app started, at about 30 fps. */
@@ -151,9 +153,21 @@ export const clock = new Clock();
 const epoch = performance.now();
 let lastAmbient = 0;
 
+function clearAmbientTimer() {
+  if (ambientTimer != null) {
+    clearTimeout(ambientTimer);
+    ambientTimer = null;
+  }
+}
+
+function ambientActive(): boolean {
+  return looping > 0 && motionSpeed != null && pausedSince == null && (typeof document === 'undefined' || !document.hidden);
+}
+
 /** A transition is under way: run the next frame. */
 export function animating() {
   wanted = true;
+  clearAmbientTimer();
   schedule();
 }
 
@@ -161,27 +175,45 @@ function schedule() {
   if (!raf) raf = requestAnimationFrame(tick);
 }
 
+function scheduleAmbient(now = performance.now()) {
+  if (raf || ambientTimer != null || !ambientActive()) return;
+  const wait = Math.max(0, 33 - (now - lastAmbient));
+  if (wait <= 2) {
+    schedule();
+  } else {
+    ambientTimer = setTimeout(() => {
+      ambientTimer = null;
+      if (wanted || ambientActive()) schedule();
+    }, wait);
+  }
+}
+
 function tick(now: number) {
   raf = 0;
+  const runSteps = wanted;
   // The window sleeps between changes: a transition starting after a pause steps from
   // one display frame ago, not from whenever it last drew.
-  const longest = wanted ? 0.1 : 1 / 60;
+  const longest = runSteps ? 0.1 : 1 / 60;
   const dt = Math.min((now - last) / 1000, longest);
   last = now;
   wanted = false;
-  for (const step of steppers) step(dt);
-  clock.frame++;
-  // Looping decorative motion is capped at 30 fps (the GPUI app's `AMBIENT`).
-  if (looping > 0 && (wanted || now - lastAmbient >= 33)) {
+  if (runSteps) {
+    for (const step of steppers) step(dt);
+    clock.frame++;
+  }
+  // Looping decorative motion is capped at 30 fps (the GPUI app's `AMBIENT`), and
+  // completely paused while the window is hidden/away or motion is turned off.
+  if (ambientActive() && (wanted || now - lastAmbient >= 32)) {
     lastAmbient = now;
     clock.t = (now - epoch) / 1000;
   }
-  if (wanted || looping > 0) schedule();
+  if (wanted) schedule();
+  else if (ambientActive()) scheduleAmbient(now);
 }
 
 // Input changes state that transitions follow: step them from the next frame (the GPUI
 // app redraws on every click for the same reason).
-for (const type of ['pointerdown', 'pointerup', 'keydown', 'wheel']) {
+for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown', 'wheel']) {
   addEventListener(type, animating, { capture: true, passive: true });
 }
 
@@ -195,9 +227,23 @@ export function onFrame(step: Step): () => void {
 /** For a component whose look loops with `clock.t`: keeps the clock running while it lives. */
 export function useClock() {
   looping++;
-  schedule();
+  scheduleAmbient();
   onDestroy(() => {
-    looping--;
+    looping = Math.max(0, looping - 1);
+    if (looping === 0) clearAmbientTimer();
+  });
+}
+
+/** Keeps the ambient clock running only while `active()` is true. */
+export function useClockWhen(active: () => boolean) {
+  $effect(() => {
+    if (!active()) return;
+    looping++;
+    scheduleAmbient();
+    return () => {
+      looping = Math.max(0, looping - 1);
+      if (looping === 0) clearAmbientTimer();
+    };
   });
 }
 
@@ -224,14 +270,17 @@ export const isWindowPaused = () => pausedSince != null;
 
 export function setWindowActive(active: boolean) {
   const now = performance.now();
-  if (!active && pausedSince == null) pausedSince = now;
+  if (!active && pausedSince == null) {
+    pausedSince = now;
+    clearAmbientTimer();
+  }
   if (active && pausedSince != null) {
     pausedTotal += now - pausedSince;
     pausedSince = null;
   }
   // GIFs hold still in the background and play on from there (0.9.3).
   setAway(!active);
-  animating();
+  if (active) animating();
 }
 
 /** Time given to looping art that holds still (shown only on hover). */

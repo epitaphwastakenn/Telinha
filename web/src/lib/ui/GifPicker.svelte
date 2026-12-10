@@ -34,6 +34,20 @@
     return rows;
   });
 
+  const pairH = GIF_TILE[1] + GIF_GAP;
+  const overscan = 3;
+  let favScroller = $state<HTMLDivElement>();
+  let favTop = $state(0);
+  let favH = $state(0);
+  const favClamped = $derived(Math.max(0, Math.min(favTop, pairs.length * pairH - favH)));
+  const favFirst = $derived(Math.max(0, Math.floor(favClamped / pairH) - overscan));
+  const favLast = $derived(Math.min(pairs.length, Math.ceil((favClamped + (favH || 600)) / pairH) + overscan));
+  const favShown = $derived(pairs.slice(favFirst, favLast));
+
+  $effect(() => {
+    favTop = favScroller?.scrollTop ?? 0;
+  });
+
   const forScreen = $derived(extras.gif_for?.target === 'screen');
   const style = $derived(stage.gifStyle());
   const coverPct = $derived(Math.round(style.cover * 100));
@@ -143,12 +157,22 @@
         </div>
       </div>
     {:else}
-      <div class="grow scroll-y" style="padding:0 10px">
-        {#each pairs as pair, i (i)}
-          <div style="height:{GIF_TILE[1] + GIF_GAP}px;display:flex;gap:{GIF_GAP}px">
-            {#each pair as gif (gif.url)}{@render tile(gif)}{/each}
+      <div
+        class="grow scroll-y"
+        bind:this={favScroller}
+        bind:clientHeight={favH}
+        onscroll={(e) => (favTop = e.currentTarget.scrollTop)}
+        style="padding:0 10px"
+      >
+        <div class="rel" style="height:{pairs.length * pairH}px">
+          <div class="abs" style="left:0;right:0;top:{favFirst * pairH}px">
+            {#each favShown as pair, k (favFirst + k)}
+              <div style="height:{pairH}px;display:flex;gap:{GIF_GAP}px">
+                {#each pair as gif (gif.url)}{@render tile(gif)}{/each}
+              </div>
+            {/each}
           </div>
-        {/each}
+        </div>
       </div>
     {/if}
   {:else}

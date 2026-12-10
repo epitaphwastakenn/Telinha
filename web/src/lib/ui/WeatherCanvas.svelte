@@ -1,13 +1,11 @@
 <!-- Ultra-lightweight atmospheric weather & particles behind the app's frosted glass.
-     Shares the global 30 FPS ambient clock (`useClock`), renders at 1x CSS scale (capped
+     Shares the global 30 FPS ambient clock (`useClockWhen`, only while it shows), renders at 1x CSS scale (capped
      to 1600×900), uses stateless deterministic particle math (`hash`) with pre-baked tiny
      offscreen glow sprites (zero allocations per frame, 0% CPU when hidden/away/off). -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { artTime, clock, hash, isWindowPaused, useClock } from '../anim.svelte';
+  import { artTime, clock, hash, isWindowPaused, useClockWhen } from '../anim.svelte';
   import { mix, rgb } from '../theme';
-
-  useClock();
 
   const s = $derived(app.settings);
   const p = $derived(app.palette);
@@ -15,6 +13,8 @@
   const amount = $derived(Math.min(Math.max(s.weather_amount ?? 50, 15), 100) / 100);
   const speedMul = $derived(Math.min(Math.max(s.weather_speed ?? 80, 25), 150) / 100);
   const still = $derived(s.still_art || s.motion === 0);
+
+  useClockWhen(() => mode > 0 && !still && !app.fullscreen);
 
   let canvas = $state<HTMLCanvasElement>();
   const spriteCache = new Map<string, OffscreenCanvas>();
@@ -44,13 +44,14 @@
 
   $effect(() => {
     const m = mode;
+    if (!canvas || m <= 0 || app.fullscreen || !app.window_active || isWindowPaused()) return;
     const [vw, vh] = [app.viewport_w, app.viewport_h];
     const tRaw = still ? 2.4 : artTime(clock.t);
     const amt = amount;
     const spd = speedMul;
     const accent = p.accent;
 
-    if (!canvas || m <= 0 || vw < 16 || vh < 16 || isWindowPaused()) return;
+    if (vw < 16 || vh < 16) return;
 
     // Cap internal buffer to 1600×900 (1x DPR): behind glass, soft scaling looks dreamy and costs ~4× less GPU fill.
     const scale = Math.min(1, 1600 / vw, 900 / vh);

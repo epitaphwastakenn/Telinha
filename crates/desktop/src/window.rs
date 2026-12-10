@@ -9,38 +9,31 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 /// stream shown only on the stage is paused then, as in the GPUI app's `window_minimized`),
 /// and when it closes the picture-in-picture window goes with it.
 pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
-    use tauri::Manager;
     if window.label() != "main" {
         return;
     }
     match event {
         // Windows reports a minimized window as zero-sized.
         tauri::WindowEvent::Resized(size) => {
-            let streams = window.state::<std::sync::Arc<crate::stream::Streams>>();
-            streams
-                .minimized
-                .store(size.width == 0 || size.height == 0, std::sync::atomic::Ordering::Relaxed);
+            set_minimized(window, size.width == 0 || size.height == 0);
             #[cfg(desktop)]
             crate::shell::note_placement(window);
         }
         #[cfg(desktop)]
         tauri::WindowEvent::Moved(_) => crate::shell::note_placement(window),
-        tauri::WindowEvent::Focused(true) => {
-            let streams = window.state::<std::sync::Arc<crate::stream::Streams>>();
-            streams.minimized.store(false, std::sync::atomic::Ordering::Relaxed);
-        }
+        tauri::WindowEvent::Focused(true) => set_minimized(window, false),
         #[cfg(desktop)]
         tauri::WindowEvent::CloseRequested { api, .. } => {
             if crate::shell::should_hide(window) {
                 api.prevent_close();
-                let streams = window.state::<std::sync::Arc<crate::stream::Streams>>();
-                streams.minimized.store(true, std::sync::atomic::Ordering::Relaxed);
+                set_minimized(window, true);
                 let _ = window.hide();
                 use tauri::Emitter;
                 let _ = window.emit("hidden-to-tray", ());
             }
         }
         tauri::WindowEvent::Destroyed => {
+            use tauri::Manager;
             for (label, pip) in window.app_handle().webview_windows() {
                 if label.starts_with("pip-") {
                     let _ = pip.destroy();
@@ -48,6 +41,14 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             }
         }
         _ => {}
+    }
+}
+
+fn set_minimized(window: &tauri::Window, next: bool) {
+    use tauri::{Emitter, Manager};
+    let streams = window.state::<std::sync::Arc<crate::stream::Streams>>();
+    if streams.minimized.swap(next, std::sync::atomic::Ordering::Relaxed) != next {
+        let _ = window.emit_to("main", "window-minimized", next);
     }
 }
 
@@ -116,7 +117,7 @@ fn decorate(hwnd: isize) {
     ] {
         let _ = unsafe { DwmSetWindowAttribute(hwnd, attribute, (&value as *const u32).cast(), 4) };
     }
-    acrylic(hwnd);
+    set_acrylic(hwnd, true);
 }
 
 #[cfg(windows)]
@@ -137,6 +138,7 @@ pub fn window_fullscreen(window: tauri::WebviewWindow, on: bool, maximize: bool)
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         round_corners(hwnd.0 as isize, !on);
+        set_acrylic(windows::Win32::Foundation::HWND(hwnd.0 as *mut _), !on);
     }
     if !on && maximize {
         window.maximize().map_err(|e| e.to_string())?;
@@ -153,7 +155,7 @@ pub fn window_fullscreen(on: bool, maximize: bool) -> Result<bool, String> {
 
 /// ACCENT_ENABLE_ACRYLICBLURBEHIND with a clear tint, exactly as GPUI's `Blurred`.
 #[cfg(windows)]
-fn acrylic(hwnd: windows::Win32::Foundation::HWND) {
+fn set_acrylic(hwnd: windows::Win32::Foundation::HWND, enabled: bool) {
     use windows::Win32::{
         Foundation::HWND,
         System::LibraryLoader::{GetModuleHandleA, GetProcAddress},
@@ -180,7 +182,7 @@ fn acrylic(hwnd: windows::Win32::Foundation::HWND) {
         };
         let set: Set = std::mem::transmute(proc);
         // GPUI raises a fully clear acrylic tint to alpha 1.
-        let accent = AccentPolicy { accent_state: 4, accent_flags: 0, gradient_color: 1 << 24, animation_id: 0 };
+        let accent = AccentPolicy { accent_state: if enabled { 4 } else { 0 }, accent_flags: 0, gradient_color: 1 << 24, animation_id: 0 };
         let mut data = Data {
             attrib: 0x13,
             pv_data: &accent as *const _ as *mut _,

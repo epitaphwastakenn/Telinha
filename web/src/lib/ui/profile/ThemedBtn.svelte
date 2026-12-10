@@ -94,7 +94,6 @@
   .btn {
     position: relative;
     overflow: hidden;
-    transform: translate3d(0, 0, 0);
     cursor: pointer;
     padding: 0 14px;
     flex-shrink: 0;
@@ -104,7 +103,6 @@
     gap: 7px;
     font-weight: 500;
     box-shadow: var(--shadow);
-    will-change: transform;
     transition:
       transform var(--hover-time) var(--ease),
       box-shadow var(--hover-time) var(--ease),
@@ -158,9 +156,10 @@
     position: absolute !important;
     top: 0;
     bottom: 0;
-    left: -30%;
-    width: 44px;
+    left: 0;
+    width: 100%;
     display: flex;
+    transform: translate3d(-30%, 0, 0);
     opacity: 0;
     pointer-events: none;
   }
@@ -178,14 +177,14 @@
     animation: sheen var(--sheen-time) linear 1;
   }
   @keyframes sheen {
-    /* left: -0.3 + ease_out_cubic(t) · 1.6 of the width; opacity: min(1 - t, 4t). */
-    0% { left: -30%; opacity: 0; }
-    10% { left: 13.4%; opacity: 0.4; }
-    20% { left: 48.1%; opacity: 0.8; }
-    25% { left: 62.5%; opacity: 0.75; }
-    40% { left: 95.4%; opacity: 0.6; }
-    60% { left: 120.2%; opacity: 0.4; }
-    80% { left: 128.7%; opacity: 0.2; }
-    100% { left: 130%; opacity: 0; }
+    /* x: -0.3 + ease_out_cubic(t) · 1.6 of the width; opacity: min(1 - t, 4t). */
+    0% { transform: translate3d(-30%, 0, 0); opacity: 0; }
+    10% { transform: translate3d(13.4%, 0, 0); opacity: 0.4; }
+    20% { transform: translate3d(48.1%, 0, 0); opacity: 0.8; }
+    25% { transform: translate3d(62.5%, 0, 0); opacity: 0.75; }
+    40% { transform: translate3d(95.4%, 0, 0); opacity: 0.6; }
+    60% { transform: translate3d(120.2%, 0, 0); opacity: 0.4; }
+    80% { transform: translate3d(128.7%, 0, 0); opacity: 0.2; }
+    100% { transform: translate3d(130%, 0, 0); opacity: 0; }
   }
 </style>

@@ -6,6 +6,8 @@
 // goes and the picture plays again. Nothing else changes: the pictures stay ordinary
 // `<img>` tags, and still ones are never touched.
 
+import { app } from './state.svelte';
+
 /** Where `<img>` tags that are held still are hidden. */
 const STYLE = 'img[data-still]{display:none!important}';
 
@@ -30,6 +32,7 @@ function styled() {
 
 /** The window went to the background (`true`) or came back. */
 export function setAway(on: boolean) {
+  if (on && app.mobile) return;
   if (on === away) return;
   away = on;
   if (on) {
@@ -157,9 +160,18 @@ async function consider(img: HTMLImageElement) {
   hold(img);
 }
 
+const copied = [
+  'position', 'inset', 'top', 'right', 'bottom', 'left', 'width', 'height', 'max-width', 'max-height', 'min-width',
+  'min-height', 'margin', 'border-radius', 'object-fit', 'object-position', 'opacity', 'transform', 'z-index',
+  'display', 'flex-shrink', 'vertical-align',
+];
+
 function hold(img: HTMLImageElement) {
   const [w, h] = [img.naturalWidth, img.naturalHeight];
-  const scale = Math.min(1, FRAME_MAX / Math.max(w, h));
+  const rect = img.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const shown = Math.max(Math.ceil(rect.width * dpr), Math.ceil(rect.height * dpr * (w / Math.max(h, 1))), 1);
+  const scale = Math.min(1, FRAME_MAX / Math.max(w, h), shown / w);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -170,7 +182,7 @@ function hold(img: HTMLImageElement) {
   }
   // The canvas takes the picture's place and looks (sizes, fit, corners) as they are now.
   const computed = getComputedStyle(img);
-  for (const name of computed) canvas.style.setProperty(name, computed.getPropertyValue(name));
+  for (const name of copied) canvas.style.setProperty(name, computed.getPropertyValue(name));
   canvas.style.setProperty('animation', 'none');
   canvas.style.setProperty('transition', 'none');
   canvas.style.setProperty('pointer-events', 'none');

@@ -18,7 +18,7 @@ import { draft } from './draft.svelte';
 import { NavSlider } from './navSlider.svelte';
 import * as shortcuts from './shortcuts';
 import { revealTheme } from './reveal';
-import { openChangelog, since } from './changelog.svelte';
+import { openAllChangelog } from './changelog.svelte';
 import { hooks as profileHooks, profile } from './profile.svelte';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -85,7 +85,7 @@ export const hooks = {
     profile.openTab('Security');
   },
   /** `open_changelog(changelog::since(None))`. */
-  openChangelog: () => openChangelog(since(null)),
+  openChangelog: () => void openAllChangelog(),
   /** `logout`. */
   logout: async () => {
     try {

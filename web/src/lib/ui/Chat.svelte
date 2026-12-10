@@ -3,13 +3,13 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { app, FLASH_MS, MAX_MESSAGE, MESSAGE_LIMIT, type Pending } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { contentSolid, FONT, FONT_SM, hover, active, motionMs, motionSpeed, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss } from '../style';
   import { appFont, nameFamily, nameSize, nameStyle } from '../fonts';
   import { nudge, nudgeCss } from '../gpuiFonts';
   import { findLinks, isJumbo, matchingPeople, renderMentions, typedMention, type Link, type Mention, type Person } from '../chatText';
-  import { code as emojiCode, search as searchEmojis, typedShortcode, type Emoji } from '../emoji';
+  import { code as emojiCode, ensureEmojis, search as searchEmojis, typedShortcode, type Emoji } from '../emoji';
   import { line } from '../icons';
   import { tip } from '../tooltip.svelte';
   import { openUrl } from '../open';
@@ -17,7 +17,7 @@
   import LineIcon from './LineIcon.svelte';
   import LoadingDots from './LoadingDots.svelte';
   import type { ChatMessage, User } from '../types';
-  import { extras, linkUnder, selectionIn } from '../chatExtras.svelte';
+  import { extras, linkUnder, RECENT, selectionIn } from '../chatExtras.svelte';
   import { chatSearch } from '../chatSearch.svelte';
   import { parseMarkup, plainPreview, type Block, type Span } from '../markup';
   import { matchingSlash, typedSlash, type SlashCommand } from '../slash';
@@ -29,7 +29,7 @@
   import GifView from './GifView.svelte';
 
   let { room, narrow = false }: { room: string; narrow?: boolean } = $props();
-  useClock();
+  useClockWhen(() => app.settings.motion !== 0 && (app.chat.flash != null || !app.settings.still_art || app.chat.hovered != null));
   const p = $derived(app.palette);
   const bodyFont = $derived(appFont(app.settings.app_font));
   const t = $derived(clock.t);
@@ -64,10 +64,25 @@
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${clockOf(d)}`;
   }
 
+  const memberMap = $derived(new Map((app.selected?.members ?? []).map((m) => [m.id, m])));
+  const readableCache = new Map<string, number>();
+
+  function readableCached(color: number, background: number): number {
+    const key = `${color}|${background}`;
+    let value = readableCache.get(key);
+    if (value === undefined) {
+      if (readableCache.size > 500) readableCache.clear();
+      readableCache.set(key, (value = readableName(color, background)));
+    }
+    return value;
+  }
+
   function mentionName(user: string): string | null {
     if (app.me() === user) return app.user?.display_name ?? null;
-    for (const g of [app.selected, ...Object.values(app.group_cache)]) {
-      const m = g?.members.find((m) => m.id === user);
+    const member = memberMap.get(user);
+    if (member) return member.display_name;
+    for (const g of Object.values(app.group_cache)) {
+      const m = g.members.find((m) => m.id === user);
       if (m) return m.display_name;
     }
     const known =
@@ -129,26 +144,64 @@
     setTimeout(() => copiedCode === key && (copiedCode = null), 1500);
   }
 
-  function lookOf(message: ChatMessage): Look {
+  interface LookEntry {
+    content: string;
+    edited: number | null;
+    at: number;
+    gif: boolean;
+    today: string;
+    named: string;
+    look: Look;
+  }
+
+  interface Row {
+    message: ChatMessage;
+    look: Look;
+    day: boolean;
+    head: boolean;
+  }
+
+  const lookCache = new Map<string, LookEntry>();
+  let rowCache = new Map<string, Row>();
+
+  function lookOf(message: ChatMessage, today: string): Look {
+    const gif = !!message.gif;
+    const named = message.content.includes('<@') ? renderMentions(message.content, mentionName)[0] : '';
+    const known = lookCache.get(message.id);
+    if (
+      known &&
+      known.content === message.content &&
+      known.edited === message.edited_at &&
+      known.at === message.created_at &&
+      known.gif === gif &&
+      known.today === today &&
+      known.named === named
+    ) {
+      return known.look;
+    }
     const at = new Date(message.created_at);
     const base = shown(message.content);
-    return {
+    const look: Look = {
       ...base,
       blocks: parseMarkup(base.text, [...base.links, ...base.mentions]),
-      jumbo: !message.gif && isJumbo(message.content),
+      jumbo: !gif && isJumbo(message.content),
       day: dayKey(at),
       date: `${at.getDate()} de ${MONTHS[at.getMonth()]} de ${at.getFullYear()}`,
       full: `${WEEKDAYS[at.getDay()]}, ${at.getDate()} de ${MONTHS[at.getMonth()]} de ${at.getFullYear()} às ${clockOf(at)}`,
       stamp: stampOf(at),
       clock: clockOf(at),
     };
+    lookCache.set(message.id, { content: message.content, edited: message.edited_at, at: message.created_at, gif, today, named, look });
+    return look;
   }
 
-  const rows = $derived.by(() => {
+  const rows = $derived.by((): Row[] => {
     if (!chat) return [];
+    const today = dayKey(new Date());
+    const next = new Map<string, Row>();
     let previous: { author: string; at: number; day: string } | null = null;
-    return chat.messages.map((message) => {
-      const look = lookOf(message);
+    const list = chat.messages.map((message) => {
+      const look = lookOf(message, today);
       const dayChanged = !previous || previous.day !== look.day;
       const head =
         dayChanged ||
@@ -158,25 +211,40 @@
         previous.author !== message.author_id ||
         message.created_at - previous.at > GROUP_MS;
       previous = { author: message.author_id, at: message.created_at, day: look.day };
-      return { message, look, day: dayChanged, head };
+      const old = rowCache.get(message.id);
+      const row = old && old.message === message && old.look === look && old.day === dayChanged && old.head === head ? old : { message, look, day: dayChanged, head };
+      next.set(message.id, row);
+      return row;
     });
+    rowCache = next;
+    if (lookCache.size > next.size + 300) for (const id of lookCache.keys()) if (!next.has(id)) lookCache.delete(id);
+    return list;
   });
 
   const byId = $derived(new Map((chat?.messages ?? []).map((m) => [m.id, m])));
 
+  const hoverFlags = $state<Record<string, boolean>>({});
+  let hoverFlagged: string | null = null;
+
+  $effect.pre(() => {
+    const id = app.chat.hovered;
+    untrack(() => {
+      if (hoverFlagged && hoverFlagged !== id) delete hoverFlags[hoverFlagged];
+      if (id) hoverFlags[id] = true;
+      hoverFlagged = id;
+    });
+  });
+
   /** Name, font, color and avatar decoration of anyone (`person_look`). */
   function personLook(userId: string, profile: User | null | undefined) {
-    const member = app.selected?.members.find((m) => m.id === userId);
+    const member = memberMap.get(userId);
     const source = member ?? profile;
     const name = source?.display_name ?? 'Alguém';
     const font = source?.name_font ?? null;
     const decoration = source?.decoration ?? null;
-    const color =
-      member || app.me() === userId
-        ? app.nameColorFor(userId, contentSolid(p), p.text)
-        : profile?.name_color != null
-          ? readableName(profile.name_color, contentSolid(p))
-          : p.text;
+    const isMe = app.me() === userId;
+    const raw = isMe ? app.user?.name_color : member ? member.name_color : profile?.name_color;
+    const color = raw != null ? readableCached(raw, contentSolid(p)) : p.text;
     return { name, font, color, decoration, version: source?.avatar_version ?? 0 };
   }
 
@@ -203,24 +271,54 @@
   // ------------------------------------------------------------ scrolling
 
   let scroller = $state<HTMLDivElement>();
+  let content = $state<HTMLDivElement>();
   let metrics = $state({ top: 0, height: 0, view: 0 });
+  let scrollFrame = 0;
 
   function measure() {
     if (!scroller) return;
-    metrics = { top: scroller.scrollTop, height: scroller.scrollHeight, view: scroller.clientHeight };
+    const top = scroller.scrollTop;
+    const height = scroller.scrollHeight;
+    const view = scroller.clientHeight;
+    if (metrics.top !== top || metrics.height !== height || metrics.view !== view) metrics = { top, height, view };
   }
 
   function onScroll() {
     if (!scroller) return;
     const max = scroller.scrollHeight - scroller.clientHeight;
-    app.chat.stick = scroller.scrollTop >= max - 1;
-    measure();
-    if (scroller.scrollTop < 500 && !app.chat.stick) loadOlder();
-    showDatePill();
+    const stick = scroller.scrollTop >= max - 1;
+    if (app.chat.stick !== stick) app.chat.stick = stick;
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (!scroller) return;
+      measure();
+      if (scroller.scrollTop < 500 && !app.chat.stick) loadOlder();
+      showDatePill();
+    });
   }
+
+  $effect(() => () => cancelAnimationFrame(scrollFrame));
 
   let datePill = $state<string | null>(null);
   let dateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function topRow(): HTMLElement | null {
+    if (!scroller || !content) return null;
+    const list = content.querySelectorAll<HTMLElement>('[data-msg]');
+    const line = scroller.scrollTop + 12;
+    let low = 0;
+    let high = list.length - 1;
+    let found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (list[mid].offsetTop <= line) {
+        found = mid;
+        low = mid + 1;
+      } else high = mid - 1;
+    }
+    return found >= 0 ? list[found] : null;
+  }
 
   function showDatePill() {
     if (!scroller) return;
@@ -228,8 +326,7 @@
       datePill = null;
       return;
     }
-    const box = scroller.getBoundingClientRect();
-    const row = document.elementFromPoint(box.left + box.width / 2, box.top + 12)?.closest<HTMLElement>('[data-msg]');
+    const row = topRow();
     const message = row?.dataset.msg ? byId.get(row.dataset.msg) : undefined;
     if (!message) return;
     const at = new Date(message.created_at);
@@ -278,7 +375,7 @@
       measure();
     });
     observer.observe(scroller);
-    for (const child of scroller.children) observer.observe(child);
+    if (content) observer.observe(content);
     return () => observer.disconnect();
   });
 
@@ -459,6 +556,9 @@
     if (!focused || !writable || people.length > 0 || commands.length > 0) return [];
     const partial = typedShortcode(before);
     return partial == null ? [] : searchEmojis(partial, EMOJI_SUGGESTIONS);
+  });
+  $effect(() => {
+    if (focused && writable && typedShortcode(before) != null) void ensureEmojis().catch(() => []);
   });
   const suggestions = $derived(Math.max(people.length, shortcodes.length, commands.length));
   const chosen = $derived(Math.min(app.chat.suggest, Math.max(suggestions - 1, 0)));
@@ -787,170 +887,166 @@
   {#if chatSearch.open && chatSearch.room === room}<ChatSearch />{/if}
   <div class="rel grow col">
     <div class="list" bind:this={scroller} onscroll={onScroll} onwheel={onWheel}>
-      {#if !chat?.loaded}
-        <div class="skeleton" class:still={motionSpeed(app.settings) == null} style="--shade:{withAlpha(p.text, 0.08)}">
-          {#each skeletonRows as width, i (i)}
-            <div class="sk-row">
-              <div class="sk-avatar"></div>
-              <div class="grow">
-                <div class="sk-line" style="width:{Math.round(width * 40) + 10}%;height:11px"></div>
-                <div class="sk-line" style="width:{Math.round(width * 100)}%;height:13px;margin-top:8px"></div>
+      <div class="content" bind:this={content}>
+        {#if !chat?.loaded}
+          <div class="skeleton" class:still={motionSpeed(app.settings) == null} style="--shade:{withAlpha(p.text, 0.08)}">
+            {#each skeletonRows as width, i (i)}
+              <div class="sk-row">
+                <div class="sk-avatar"></div>
+                <div class="grow">
+                  <div class="sk-line" style="width:{Math.round(width * 40) + 10}%;height:11px"></div>
+                  <div class="sk-line" style="width:{Math.round(width * 100)}%;height:13px;margin-top:8px"></div>
+                </div>
               </div>
-            </div>
-          {/each}
-        </div>
-      {:else}
-        {#if chat.has_more}
-          <div style="display:flex;justify-content:center;padding:12px 0">
-            <div
-              class="older"
-              role="presentation"
-              onclick={() => app.loadChat(room, true)}
-              style="background:{rgba(p.glass_elevated)};font-size:{ts(FONT_SM)}px;color:{rgb(p.text)};--hover:{hover(p)}"
-            >
-              {chat.loading ? 'Carregando…' : 'Carregar mensagens anteriores'}
-            </div>
+            {/each}
           </div>
         {:else}
-          {@const friend = app.dmPartner()}
-          <div style="padding:24px 16px 8px;display:flex;flex-direction:column;gap:8px">
-            {#if friend}
-              <DecoratedAvatar user={friend.user.id} version={friend.user.avatar_version} size={80} decoration={friend.user.decoration} t={app.artT(false, t)} />
-              <div style="{nameStyle(friend.user.name_font, 28)}font-weight:700;color:{rgb(p.text)}">{friend.user.display_name}</div>
-              <div style="font-size:{ts(17)}px;color:{rgb(p.text)}">@{friend.user.username}</div>
-              <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
-                Este é o começo do seu histórico de mensagens diretas com {friend.user.display_name}. Só vocês dois podem ver esta conversa.
-              </div>
-            {:else}
-              {@const name = app.selected?.name ?? ''}
-              {@const channelName = channel?.name ?? 'chat'}
-              <div class="center" style="width:68px;height:68px;border-radius:9999px;background:{rgba(p.glass_elevated)}">
-                <LineIcon name={line.HASH} size={38} color={rgb(p.text)} />
-              </div>
-              <div style="font-size:{ts(28)}px;font-weight:700;color:{rgb(p.text)}">Boas-vindas a #{channelName}!</div>
-              <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
-                Este é o começo do canal #{channelName} de {name}. Converse com o grupo, mande emojis e GIFs.
-              </div>
-            {/if}
-          </div>
-        {/if}
-        {#each rows as { message, look, day, head } (message.id)}
-          {#if day}
-            <div style="margin:16px 16px 4px;display:flex;align-items:center;gap:8px">
-              <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
-              <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{look.date}</div>
-              <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
-            </div>
-          {/if}
-          {#if message.id === dividerId}
-            <div class="new-line" style="--danger:{rgb(p.danger)};font-size:{ts(10.5)}px">
-              <div class="grow" style="height:1px;background:{rgb(p.danger)}"></div>
-              <div class="new-tag">NOVAS</div>
-            </div>
-          {/if}
-          {@const mine = me === message.author_id}
-          {@const hovered = app.chat.hovered === message.id}
-          {@const author = personLook(message.author_id, message.author)}
-          {@const lit = pinged(message, look)}
-          {@const replying = message.reply_to != null}
-          {@const editing = app.chat.editing === message.id}
-          {@const glow = flashGlow(message.id)}
-          {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [72, narrow ? 12 : 48, head ? 12 : 1, 1]}
-          <div
-            class="row style-{style}"
-            class:mine
-            class:fresh={freshFrom > 0 && !mine && message.created_at > freshFrom}
-            data-msg={message.id}
-            role="presentation"
-            oncontextmenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              extras.openMessageMenu(message.id, { x: e.clientX, y: e.clientY }, mine && !!message.content, mine || canModerate, {
-                link: linkUnder(e),
-                selection: selectionIn(e.currentTarget as Element),
-              });
-            }}
-            onpointerenter={() => (app.chat.hovered = message.id)}
-            onpointerleave={() => {
-              if (app.chat.hovered === message.id) {
-                app.chat.hovered = null;
-                app.chat.delete_armed = null;
-              }
-            }}
-            style="padding:{pad[2]}px {pad[1]}px {pad[3]}px {pad[0]}px;background:{glow != null
-              ? withAlpha(p.accent, 0.24 * glow)
-              : editing
-                ? withAlpha(p.accent, 0.08)
-                : lit
-                  ? withAlpha(MENTION_GOLD, hovered ? 0.14 : 0.09)
-                  : hovered
-                    ? withAlpha(p.base, 0.22)
-                    : ''}"
-          >
-            {#if lit}<div class="abs" style="left:0;top:0;bottom:0;width:2px;background:{rgb(MENTION_GOLD)}"></div>{/if}
-            {#if replying && style === 0}
-              <div class="abs" style="left:35px;top:22px;width:30px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
-            {/if}
-            {#if head && (style === 0 || (style === 2 && !mine))}
-              {@const [size, left, top] = style === 2 ? [32, 12, 12] : [40, 16, replying ? 36 : 14]}
-              <div class="abs pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="left:{left}px;top:{top}px">
-                <DecoratedAvatar user={message.author_id} version={author.version} {size} decoration={author.decoration} t={app.artT(hovered, t)} />
-              </div>
-            {:else if hovered && style === 0}
-              <div class="abs" style="left:8px;width:56px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
-            {/if}
-            {#snippet body()}
-              <div class="col" style="min-width:0">
-                {#if replying}{@render replyLine(message)}{/if}
-                {#if head && style === 2 && !mine}
-                  <div style="{nameStyle(author.font, FONT)}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
-                {/if}
-                {#if head && style === 0}
-                  <div style="display:flex;align-items:center;gap:8px">
-                    <div class="name pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="{nameStyle(author.font, FONT + 2)}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
-                    <div use:tip={look.full} style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{look.stamp}</div>
-                  </div>
-                {/if}
-                {#if message.content}
-                  <div style="font-size:{ts(look.jumbo ? 40 : FONT + 2)}px;line-height:{ts(look.jumbo ? 50 : 22)}px;color:{rgb(p.text)};{nudgeCss(bodyFont, ts(look.jumbo ? 40 : FONT + 2), ts(look.jumbo ? 50 : 22))}">
-                    {@render messageText(look, message.id)}
-                    {#if message.edited_at != null}
-                      <div style="font-size:{ts(10.5)}px;color:{rgb(p.muted)}">(editado)</div>
-                    {/if}
-                  </div>
-                {/if}
-                {#if message.image}<ChatPicture {message} image={message.image} {room} />{/if}
-                {#if message.gif}<GifView gif={message.gif} />{/if}
-                <Embeds {message} {room} />
-                {#if style !== 2}{@render reactions(message)}{/if}
-              </div>
-            {/snippet}
-            {#if style === 1}
-              <div class="noshrink" style="width:38px;padding-top:4px;font-size:{ts(10.5)}px;color:{rgb(p.muted)}">{look.clock}</div>
-              <div class="name truncate noshrink pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="max-width:180px">
-                <div style="{nameStyle(author.font, FONT + 1)}line-height:{ts(22)}px;{nudgeCss(nameFamily(author.font) ?? bodyFont, nameSize(author.font, FONT + 1), ts(22))}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
-              </div>
-              <div class="grow">{@render body()}</div>
-            {:else if style === 2}
+          {#if chat.has_more}
+            <div style="display:flex;justify-content:center;padding:12px 0">
               <div
-                class="bubble"
-                style="border-radius:{rad(16)}px;{mine ? `border-top-right-radius:${head ? 4 : 14}px` : `border-top-left-radius:${head ? 4 : 14}px`};background:{mine ? withAlpha(p.accent, 0.24) : rgba(p.glass_elevated)};border:1px solid {mine ? withAlpha(p.accent, 0.4) : rgba(p.glass_border)}"
+                class="older"
+                role="presentation"
+                onclick={() => app.loadChat(room, true)}
+                style="background:{rgba(p.glass_elevated)};font-size:{ts(FONT_SM)}px;color:{rgb(p.text)};--hover:{hover(p)}"
               >
-                {@render body()}
-                <div style="display:flex;justify-content:flex-end;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
+                {chat.loading ? 'Carregando…' : 'Carregar mensagens anteriores'}
               </div>
-              {@render reactions(message)}
-            {:else}
-              {@render body()}
+            </div>
+          {:else}
+            {@const friend = app.dmPartner()}
+            <div style="padding:24px 16px 8px;display:flex;flex-direction:column;gap:8px">
+              {#if friend}
+                <DecoratedAvatar user={friend.user.id} version={friend.user.avatar_version} size={80} decoration={friend.user.decoration} t={app.artT(false, t)} />
+                <div style="{nameStyle(friend.user.name_font, 28)}font-weight:700;color:{rgb(p.text)}">{friend.user.display_name}</div>
+                <div style="font-size:{ts(17)}px;color:{rgb(p.text)}">@{friend.user.username}</div>
+                <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
+                  Este é o começo do seu histórico de mensagens diretas com {friend.user.display_name}. Só vocês dois podem ver esta conversa.
+                </div>
+              {:else}
+                {@const name = app.selected?.name ?? ''}
+                {@const channelName = channel?.name ?? 'chat'}
+                <div class="center" style="width:68px;height:68px;border-radius:9999px;background:{rgba(p.glass_elevated)}">
+                  <LineIcon name={line.HASH} size={38} color={rgb(p.text)} />
+                </div>
+                <div style="font-size:{ts(28)}px;font-weight:700;color:{rgb(p.text)}">Boas-vindas a #{channelName}!</div>
+                <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
+                  Este é o começo do canal #{channelName} de {name}. Converse com o grupo, mande emojis e GIFs.
+                </div>
+              {/if}
+            </div>
+          {/if}
+          {#each rows as { message, look, day, head }, i (message.id)}
+            {#if day}
+              <div style="margin:16px 16px 4px;display:flex;align-items:center;gap:8px">
+                <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
+                <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{look.date}</div>
+                <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
+              </div>
             {/if}
-            {#if hovered}{@render actions(message)}{/if}
-          </div>
-        {/each}
-        {#each chat.pending as pending, i (pending.nonce)}
-          {@render pendingRow(pending, i === 0 && (rows.length === 0 || rows[rows.length - 1].message.author_id !== me))}
-        {/each}
-        <div class="noshrink" style="height:18px"></div>
-      {/if}
+            {#if message.id === dividerId}
+              <div class="new-line" style="--danger:{rgb(p.danger)};font-size:{ts(10.5)}px">
+                <div class="grow" style="height:1px;background:{rgb(p.danger)}"></div>
+                <div class="new-tag">NOVAS</div>
+              </div>
+            {/if}
+            {@const mine = me === message.author_id}
+            {@const hovered = hoverFlags[message.id] === true}
+            {@const author = personLook(message.author_id, message.author)}
+            {@const lit = pinged(message, look)}
+            {@const replying = message.reply_to != null}
+            {@const editing = app.chat.editing === message.id}
+            {@const glow = flashGlow(message.id)}
+            {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [72, narrow ? 12 : 48, head ? 12 : 1, 1]}
+            {@const litBg = glow != null ? withAlpha(p.accent, 0.24 * glow) : editing ? withAlpha(p.accent, 0.08) : null}
+            <div
+              class="row msg-row style-{style}"
+              class:mine
+              class:hot={hovered}
+              class:fresh={freshFrom > 0 && !mine && message.created_at > freshFrom}
+              data-msg={message.id}
+              role="presentation"
+              oncontextmenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                extras.openMessageMenu(message.id, { x: e.clientX, y: e.clientY }, mine && !!message.content, mine || canModerate, {
+                  link: linkUnder(e),
+                  selection: selectionIn(e.currentTarget as Element),
+                });
+              }}
+              onpointerenter={() => (app.chat.hovered = message.id)}
+              onpointerleave={() => {
+                if (app.chat.hovered === message.id) {
+                  app.chat.hovered = null;
+                  app.chat.delete_armed = null;
+                }
+              }}
+              style="padding:{pad[2]}px {pad[1]}px {pad[3]}px {pad[0]}px;background:{litBg ?? (lit ? withAlpha(MENTION_GOLD, 0.09) : '')};--row-hover:{litBg ?? (lit ? withAlpha(MENTION_GOLD, 0.14) : withAlpha(p.base, 0.22))}"
+            >
+              {#if lit}<div class="abs" style="left:0;top:0;bottom:0;width:2px;background:{rgb(MENTION_GOLD)}"></div>{/if}
+              {#if replying && style === 0}
+                <div class="abs" style="left:35px;top:22px;width:30px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
+              {/if}
+              {#if head && (style === 0 || (style === 2 && !mine))}
+                {@const [size, left, top] = style === 2 ? [32, 12, 12] : [40, 16, replying ? 36 : 14]}
+                <div class="abs pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="left:{left}px;top:{top}px">
+                  <DecoratedAvatar user={message.author_id} version={author.version} {size} decoration={author.decoration} t={app.artT(hovered, t)} />
+                </div>
+              {:else if hovered && style === 0}
+                <div class="abs" style="left:8px;width:56px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
+              {/if}
+              {#snippet body()}
+                <div class="col" style="min-width:0">
+                  {#if replying}{@render replyLine(message)}{/if}
+                  {#if head && style === 2 && !mine}
+                    <div style="{nameStyle(author.font, FONT)}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
+                  {/if}
+                  {#if head && style === 0}
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <div class="name pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="{nameStyle(author.font, FONT + 2)}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
+                      <div use:tip={look.full} style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{look.stamp}</div>
+                    </div>
+                  {/if}
+                  {#if message.content}
+                    <div style="font-size:{ts(look.jumbo ? 40 : FONT + 2)}px;line-height:{ts(look.jumbo ? 50 : 22)}px;color:{rgb(p.text)};{nudgeCss(bodyFont, ts(look.jumbo ? 40 : FONT + 2), ts(look.jumbo ? 50 : 22))}">
+                      {@render messageText(look, message.id)}
+                      {#if message.edited_at != null}
+                        <div style="font-size:{ts(10.5)}px;color:{rgb(p.muted)}">(editado)</div>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if message.image}<ChatPicture {message} image={message.image} {room} />{/if}
+                  {#if message.gif}<GifView gif={message.gif} />{/if}
+                  {#if look.links.length > 0}<Embeds {message} {room} isRecent={i >= rows.length - RECENT} />{/if}
+                  {#if style !== 2}{@render reactions(message)}{/if}
+                </div>
+              {/snippet}
+              {#if style === 1}
+                <div class="noshrink" style="width:38px;padding-top:4px;font-size:{ts(10.5)}px;color:{rgb(p.muted)}">{look.clock}</div>
+                <div class="name truncate noshrink pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="max-width:180px">
+                  <div style="{nameStyle(author.font, FONT + 1)}line-height:{ts(22)}px;{nudgeCss(nameFamily(author.font) ?? bodyFont, nameSize(author.font, FONT + 1), ts(22))}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
+                </div>
+                <div class="grow">{@render body()}</div>
+              {:else if style === 2}
+                <div
+                  class="bubble"
+                  style="border-radius:{rad(16)}px;{mine ? `border-top-right-radius:${head ? 4 : 14}px` : `border-top-left-radius:${head ? 4 : 14}px`};background:{mine ? withAlpha(p.accent, 0.24) : rgba(p.glass_elevated)};border:1px solid {mine ? withAlpha(p.accent, 0.4) : rgba(p.glass_border)}"
+                >
+                  {@render body()}
+                  <div style="display:flex;justify-content:flex-end;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
+                </div>
+                {@render reactions(message)}
+              {:else}
+                {@render body()}
+              {/if}
+              {#if hovered}{@render actions(message)}{/if}
+            </div>
+          {/each}
+          {#each chat.pending as pending, i (pending.nonce)}
+            {@render pendingRow(pending, i === 0 && (rows.length === 0 || rows[rows.length - 1].message.author_id !== me))}
+          {/each}
+          <div class="noshrink" style="height:18px"></div>
+        {/if}
+      </div>
     </div>
     {#if datePill}
       <div class="date-pill" style="background:{withAlpha(p.panel, 0.92)};border:1px solid {rgba(p.glass_border)};font-size:{ts(11)}px;color:{rgb(p.text)}">{datePill}</div>
@@ -1240,6 +1336,12 @@
   .list::-webkit-scrollbar {
     display: none;
   }
+  .content {
+    position: relative;
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
   .older {
     padding: 0 12px;
     height: 28px;
@@ -1254,6 +1356,16 @@
   .row {
     position: relative;
     flex-shrink: 0;
+  }
+  .msg-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 64px;
+  }
+  .msg-row:hover {
+    background: var(--row-hover) !important;
+  }
+  .msg-row.hot {
+    content-visibility: visible;
   }
   .row.fresh {
     animation: message-in var(--message-ms, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;

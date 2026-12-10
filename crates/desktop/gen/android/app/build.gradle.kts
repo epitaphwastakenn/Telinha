@@ -61,6 +61,8 @@ android {
             optimization {
                enable = true
             }
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 *fileTree(".") {
                   include("**/*.pro")
@@ -75,6 +77,11 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+    packaging {
+        resources {
+            excludes += listOf("META-INF/*.txt", "META-INF/LICENSE*", "META-INF/NOTICE*", "kotlin/**/*.kotlin_builtins")
+        }
     }
 }
 

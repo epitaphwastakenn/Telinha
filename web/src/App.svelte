@@ -1,5 +1,22 @@
 <!-- The window (`SealScreenApp::render`): the backdrop behind the glass, the title bar,
      the signed-in layout (or the sign-in screen), and what floats over them. -->
+<script module lang="ts">
+  import { lazy } from './lib/lazy.svelte';
+
+  const authView = lazy(() => import('./lib/ui/Auth.svelte'));
+  const inviteView = lazy(() => import('./lib/ui/InviteDialog.svelte'));
+  const createGroupView = lazy(() => import('./lib/ui/CreateGroup.svelte'));
+  const groupSettingsView = lazy(() => import('./lib/ui/GroupSettings.svelte'));
+  const channelEditorView = lazy(() => import('./lib/ui/ChannelEditor.svelte'));
+  const fullProfileView = lazy(() => import('./lib/ui/FullProfile.svelte'));
+  const inboxView = lazy(() => import('./lib/ui/Inbox.svelte'));
+  const quickSwitcherView = lazy(() => import('./lib/ui/QuickSwitcher.svelte'));
+  const chatPickerView = lazy(() => import('./lib/ui/ChatPicker.svelte'));
+  const imageViewerView = lazy(() => import('./lib/ui/ImageViewer.svelte'));
+  const settingsView = lazy(() => import('./lib/ui/Settings.svelte'));
+  const colorPickerView = lazy(() => import('./lib/ui/ColorPicker.svelte'));
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app, hooks } from './lib/state.svelte';
@@ -14,17 +31,12 @@
   import Splash from './lib/ui/Splash.svelte';
   import Titlebar from './lib/ui/Titlebar.svelte';
   import Tooltip from './lib/ui/Tooltip.svelte';
-  import Auth from './lib/ui/Auth.svelte';
   import RecoveryModal from './lib/ui/RecoveryModal.svelte';
   import UpdatePrompt from './lib/ui/UpdatePrompt.svelte';
   import Toasts from './lib/ui/Toasts.svelte';
   import WhatsNew from './lib/ui/WhatsNew.svelte';
   import FriendMenu from './lib/ui/FriendMenu.svelte';
-  import CreateGroup from './lib/ui/CreateGroup.svelte';
-  import InviteDialog from './lib/ui/InviteDialog.svelte';
   import MemberMenu from './lib/ui/MemberMenu.svelte';
-  import GroupSettings from './lib/ui/GroupSettings.svelte';
-  import ChannelEditor from './lib/ui/ChannelEditor.svelte';
   import { auth } from './lib/auth.svelte';
   import { markRead, messageAlert, startAlerts, streamAlert, windowActivated } from './lib/alerts.svelte';
   import { announceFriends } from './lib/friends.svelte';
@@ -36,8 +48,7 @@
   import { installKeys, setSettingsToggle } from './lib/keys';
   import { installBack } from './lib/back';
   import { settingsUi } from './lib/settings.svelte';
-  import Settings from './lib/ui/Settings.svelte';
-  import ColorPicker from './lib/ui/ColorPicker.svelte';
+  import Lazy from './lib/ui/Lazy.svelte';
   import DropdownMenu from './lib/ui/DropdownMenu.svelte';
   import { extras } from './lib/chatExtras.svelte';
   import { profile, hooks as profileHooks } from './lib/profile.svelte';
@@ -45,13 +56,10 @@
   import VideoFilterMenu from './lib/ui/stage/VideoFilterMenu.svelte';
   import StreamMoreMenu from './lib/ui/stage/StreamMoreMenu.svelte';
   import MessageMenu from './lib/ui/MessageMenu.svelte';
-  import ChatPicker from './lib/ui/ChatPicker.svelte';
-  import ImageViewer from './lib/ui/ImageViewer.svelte';
   import ProfileCard from './lib/ui/ProfileCard.svelte';
-  import FullProfile from './lib/ui/FullProfile.svelte';
-  import QuickSwitcher from './lib/ui/QuickSwitcher.svelte';
   import RoomMenu from './lib/ui/RoomMenu.svelte';
-  import Inbox from './lib/ui/Inbox.svelte';
+  import { inbox } from './lib/inbox.svelte';
+  import { quickSwitcher } from './lib/quickSwitcher.svelte';
 
   setToastHandler(toast);
   Object.assign(hooks, { messageAlert, markRead, streamAlert, windowActivated, announceFriends, onLoggedOut });
@@ -127,36 +135,36 @@
     {:else if app.user}
       {#if app.mobile}<MobileRoom />{:else}<Room />{/if}
     {:else}
-      <Auth />
+      <Lazy view={authView} />
     {/if}
   </div>
   {#if authed}
-    <InviteDialog />
+    <Lazy view={inviteView} when={app.invite_menu_open || app.invite_anim > 0.01} />
     <MemberMenu />
     <FriendMenu />
-    <CreateGroup />
-    <GroupSettings />
-    <ChannelEditor />
+    <Lazy view={createGroupView} when={app.create_group_open || app.create_group_anim > 0.01} />
+    <Lazy view={groupSettingsView} when={app.group_settings_open || app.group_settings_anim > 0.01} />
+    <Lazy view={channelEditorView} when={!!groupAdmin.channel_editor} />
     <ProfileCard />
-    <FullProfile />
+    <Lazy view={fullProfileView} when={!!profile.full} />
     <VolumeMenu />
     <VideoFilterMenu />
     <StreamMoreMenu />
     <MessageMenu />
     <RoomMenu />
-    <Inbox />
-    <QuickSwitcher />
-    <ChatPicker />
-    <ImageViewer />
-    <Settings />
+    <Lazy view={inboxView} when={inbox.open} />
+    <Lazy view={quickSwitcherView} when={quickSwitcher.open} />
+    <Lazy view={chatPickerView} when={!!extras.picker} />
+    <Lazy view={imageViewerView} when={!!extras.viewer} />
+    <Lazy view={settingsView} when={app.settings_open || app.settings_anim > 0.01} />
     <WhatsNew />
     <Toasts />
   {/if}
-  <ColorPicker />
+  <Lazy view={colorPickerView} when={!!settingsUi.picker} />
   <DropdownMenu />
   {#if auth.recoveryCode}<RecoveryModal />{/if}
   {#if app.update_offer && !app.booting}<UpdatePrompt />{/if}
-  {#if app.splash_anim > 0.01}<Splash />{/if}
+  {#if app.splash_anim > 0.01 || app.updateDownloading()}<Splash />{/if}
   <Tooltip />
 </div>
 

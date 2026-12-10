@@ -222,19 +222,20 @@ pub async fn profile_fetch_gif(
     Ok(keep(&drafts, &kind, source))
 }
 
-fn gif_url(frames: &[(RgbaImage, image::Delay)]) -> Out<String> {
-    let bytes = encode_gif(frames).map_err(|e| e.to_string())?;
-    Ok(images::data_url("image/gif", &bytes))
+fn gif_bytes(frames: &[(RgbaImage, image::Delay)]) -> Out<(Vec<u8>, &'static str)> {
+    Ok((encode_gif(frames).map_err(|e| e.to_string())?, "gif"))
 }
 
-fn png_url(image: &RgbaImage) -> String {
-    images::data_url("image/png", &crate::backdrop::png(image))
+fn png_bytes(image: &RgbaImage) -> (Vec<u8>, &'static str) {
+    (crate::backdrop::png(image), "png")
 }
 
-/// The framed picture, as a `data:` URL (`refresh_profile_preview`, `set_banner_source`).
-/// An animated avatar is cropped whole only when `full`; dragging shows its first frame.
+/// The framed picture, served under `telinha://` (`refresh_profile_preview`,
+/// `set_banner_source`). An animated avatar is cropped whole only when `full`; dragging
+/// shows its first frame.
 #[tauri::command]
 pub async fn profile_preview(
+    store: tauri::State<'_, std::sync::Arc<crate::media::Store>>,
     drafts: tauri::State<'_, ProfileDrafts>,
     kind: String,
     zoom: f32,
@@ -243,35 +244,44 @@ pub async fn profile_preview(
     full: bool,
 ) -> Out<String> {
     let source = drafts.slot(&kind).lock().unwrap().clone().ok_or("nenhuma imagem escolhida")?;
+    let store = store.inner().clone();
     blocking(move || {
         let triangle = imageops::FilterType::Triangle;
-        if kind == "banner" {
+        let tag = if kind == "banner" { "banner" } else { "avatar" };
+        let (bytes, extension) = if kind == "banner" {
             if source.animated() {
                 let frames: Vec<_> = source
                     .frames
                     .iter()
                     .map(|(frame, delay)| (banner_crop(frame, BANNER_W / 2, triangle), *delay))
                     .collect();
-                gif_url(&frames)
+                gif_bytes(&frames)?
             } else {
-                Ok(png_url(&banner_crop(&source.frames[0].0, BANNER_W, triangle)))
+                png_bytes(&banner_crop(&source.frames[0].0, BANNER_W, triangle))
             }
         } else if source.animated() && full {
             let frames: Vec<_> =
                 source.frames.iter().map(|(frame, delay)| (crop(frame, zoom, x, y, GIF_SIDE, triangle), *delay)).collect();
-            gif_url(&frames)
+            gif_bytes(&frames)?
         } else {
-            Ok(png_url(&crop(&source.frames[0].0, zoom, x, y, 256, triangle)))
-        }
+            png_bytes(&crop(&source.frames[0].0, zoom, x, y, 256, triangle))
+        };
+        let prefix = format!("profile/preview-{tag}-");
+        let path = format!("{prefix}{}.{extension}", crate::commands::next_id());
+        let mime = if extension == "gif" { "image/gif" } else { "image/png" };
+        store.remove_prefix(&prefix);
+        store.put(path.clone(), mime, bytes);
+        Ok(format!("http://telinha.localhost/{path}"))
     })
     .await
 }
 
-/// Frees both drafts (`drop_profile_drafts`).
+/// Frees both drafts and their previews (`drop_profile_drafts`).
 #[tauri::command]
-pub fn profile_discard(drafts: tauri::State<'_, ProfileDrafts>) {
+pub fn profile_discard(store: tauri::State<'_, std::sync::Arc<crate::media::Store>>, drafts: tauri::State<'_, ProfileDrafts>) {
     *drafts.avatar.lock().unwrap() = None;
     *drafts.banner.lock().unwrap() = None;
+    store.remove_prefix("profile/preview-");
 }
 
 #[derive(Deserialize)]

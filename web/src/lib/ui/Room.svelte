@@ -1,5 +1,12 @@
 <!-- Signed-in layout, like Discord (`room::room_view`): the group rail and the channel
      column with the profile card under both, the content, and a right panel. -->
+<script module lang="ts">
+  import { lazy } from '../lazy.svelte';
+
+  const shareView = lazy(() => import('./ShareModal.svelte'));
+  const profileEditorView = lazy(() => import('./ProfileEditor.svelte'));
+</script>
+
 <script lang="ts">
   import { app, isDm } from '../state.svelte';
   import { stage } from '../stage.svelte';
@@ -10,8 +17,7 @@
   import ActiveNow from './ActiveNow.svelte';
   import DmProfile from './DmProfile.svelte';
   import FriendsPage from './FriendsPage.svelte';
-  import ShareModal from './ShareModal.svelte';
-  import ProfileEditor from './ProfileEditor.svelte';
+  import Lazy from './Lazy.svelte';
   import ConnectionPill from './ConnectionPill.svelte';
   import SideGlow from './stage/SideGlow.svelte';
 
@@ -39,8 +45,8 @@
       <div class="grow" style="height:100%;background:{contentBg(p)}"></div>
     {/if}
   </div>
-  {#if app.selected}<ShareModal />{/if}
-  <ProfileEditor />
+  {#if app.selected}<Lazy view={shareView} when={app.share_open || app.share_modal_anim > 0.01} />{/if}
+  <Lazy view={profileEditorView} when={app.profile_open || app.profile_anim > 0.01} />
   {#if !full}<ConnectionPill />{/if}
 </div>
 

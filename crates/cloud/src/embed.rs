@@ -8,10 +8,10 @@
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::HashMap, io::Read, time::Duration};
+use std::{collections::HashMap, io::Read, sync::OnceLock, time::Duration};
 
 /// Read from a page before giving up on its `<head>`.
-const MAX_PAGE_BYTES: u64 = 1_000_000;
+const MAX_PAGE_BYTES: usize = 192 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,12 +55,39 @@ pub struct Embed {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(6))
-        .timeout_read(Duration::from_secs(12))
-        .redirects(6)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; compatible; TelinhaBot/1.0) Telinha")
-        .build()
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::AgentBuilder::new()
+                .max_idle_connections_per_host(4)
+                .timeout_connect(Duration::from_secs(6))
+                .timeout_read(Duration::from_secs(12))
+                .redirects(6)
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; compatible; TelinhaBot/1.0) Telinha")
+                .build()
+        })
+        .clone()
+}
+
+fn read_head(mut reader: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(32 * 1024);
+    let mut chunk = [0u8; 16 * 1024];
+    while bytes.len() < MAX_PAGE_BYTES {
+        let want = chunk.len().min(MAX_PAGE_BYTES - bytes.len());
+        let read = match reader.read(&mut chunk[..want]) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        let from = bytes.len().saturating_sub(6);
+        bytes.extend_from_slice(&chunk[..read]);
+        if let Some(at) = bytes[from..].windows(7).position(|w| w.eq_ignore_ascii_case(b"</head>")) {
+            bytes.truncate(from + at + 7);
+            break;
+        }
+    }
+    Ok(bytes)
 }
 
 fn host_of(url: &str) -> String {
@@ -400,8 +427,7 @@ pub fn fetch_embed(url: &str) -> Result<Option<Embed>> {
     if !kind.contains("html") {
         return Ok(None);
     }
-    let mut bytes = Vec::new();
-    response.into_reader().take(MAX_PAGE_BYTES).read_to_end(&mut bytes)?;
+    let bytes = read_head(response.into_reader())?;
     Ok(page_embed(&address, &String::from_utf8_lossy(&bytes)))
 }
 
@@ -443,6 +469,15 @@ mod tests {
         assert!(page_embed("https://a.com", "<html><body>oi</body></html>").is_none());
         let titled = page_embed("https://a.com", "<title>Só o título</title>").unwrap();
         assert_eq!(titled.title.as_deref(), Some("Só o título"));
+    }
+
+    #[test]
+    fn stops_reading_at_the_head() {
+        let page = format!("<html><HEAD><title>a</title></HeAd><body>{}</body>", "x".repeat(400_000));
+        let head = read_head(std::io::Cursor::new(page.as_bytes())).unwrap();
+        assert_eq!(head, b"<html><HEAD><title>a</title></HeAd>");
+        let headless = read_head(std::io::Cursor::new(page[36..].as_bytes())).unwrap();
+        assert_eq!(headless.len(), MAX_PAGE_BYTES);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { invoke } from './api';
 import { cutBackdrop, solidBackdrop } from './gifCutout';
+import { app } from './state.svelte';
 
 export interface GifClip {
   width: number;
@@ -20,8 +21,8 @@ export interface GifStyle {
 export const gifSeconds = { min: 0.5, max: 5, fallback: 5 };
 export const gifSpeed = { min: 0.25, max: 3, fallback: 1 };
 
-const clipPixelBudget = 12_000_000;
-const clipsKept = 4;
+const clipPixelBudget = () => (app.mobile ? 3_500_000 : 12_000_000);
+const clipsKept = () => (app.mobile ? 2 : 4);
 const clips = new Map<string, Promise<GifClip | null>>();
 
 export function clipLimit(style: GifStyle): number {
@@ -61,7 +62,7 @@ async function decodeClip(url: string, cutout: boolean, limit: number): Promise<
       const delay = track.frameCount === 1 ? 3000 : raw <= 10 ? 100 : raw;
       if (i === 0) {
         const expected = Math.min(track.frameCount, Math.ceil(limit / delay));
-        step = Math.max(1, Math.ceil((expected * image.displayWidth * image.displayHeight) / clipPixelBudget));
+        step = Math.max(1, Math.ceil((expected * image.displayWidth * image.displayHeight) / clipPixelBudget()));
         if (canvas) [canvas.width, canvas.height] = [image.displayWidth, image.displayHeight];
       }
       total += delay;
@@ -92,6 +93,14 @@ async function decodeClip(url: string, cutout: boolean, limit: number): Promise<
   }
 }
 
+function evict(key: string) {
+  const old = clips.get(key);
+  clips.delete(key);
+  void old?.then((loaded) => {
+    if (loaded) setTimeout(() => { for (const f of loaded.frames) f.close(); }, gifSeconds.max * 1000 + 1500);
+  });
+}
+
 export function gifClip(url: string, style: GifStyle): Promise<GifClip | null> {
   const limit = clipLimit(style);
   const key = `${style.cutout ? 1 : 0}|${limit}|${url}`;
@@ -102,7 +111,7 @@ export function gifClip(url: string, style: GifStyle): Promise<GifClip | null> {
     void clip.then((loaded) => {
       if (!loaded && clips.get(key) === clip) clips.delete(key);
     });
-    if (clips.size > clipsKept) clips.delete(clips.keys().next().value as string);
+    while (clips.size > clipsKept()) evict(clips.keys().next().value as string);
   }
   return clip;
 }

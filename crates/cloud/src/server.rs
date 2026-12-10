@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -41,7 +41,7 @@ pub struct Joined {
     pub meta: Meta,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Saved {
     #[serde(default)]
     current: Option<String>,
@@ -84,7 +84,10 @@ fn overridden() -> Option<String> {
 }
 
 fn load() -> Option<String> {
-    let mut saved = read();
+    load_from(read())
+}
+
+fn load_from(mut saved: Saved) -> Option<String> {
     if let Some(url) = saved.current.as_deref().and_then(normalize) {
         return Some(url);
     }
@@ -109,13 +112,19 @@ pub fn is_built_in(url: &str) -> bool {
 }
 
 pub fn known() -> Vec<String> {
-    let mut known: Vec<String> = read().known.iter().filter_map(|url| normalize(url)).collect();
-    if let Some(url) = current() {
-        if !known.contains(&url) {
-            known.insert(0, url);
+    listing().1
+}
+
+pub fn listing() -> (Option<String>, Vec<String>) {
+    let saved = read();
+    let current = overridden().or_else(|| CURRENT.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| load_from(saved.clone())).clone());
+    let mut known: Vec<String> = saved.known.iter().filter_map(|url| normalize(url)).collect();
+    if let Some(url) = &current {
+        if !known.contains(url) {
+            known.insert(0, url.clone());
         }
     }
-    known
+    (current, known)
 }
 
 pub fn select(url: &str) -> Result<String> {
@@ -176,9 +185,13 @@ enum Probe {
     Found(Meta),
 }
 
+fn agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(6)).timeout_read(Duration::from_secs(6)).max_idle_connections_per_host(4).build())
+}
+
 fn probe(url: &str) -> Probe {
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(6)).timeout_read(Duration::from_secs(6)).build();
-    let response = match agent.get(&format!("{url}/v1/meta")).call() {
+    let response = match agent().get(&format!("{url}/v1/meta")).call() {
         Ok(response) => response,
         Err(ureq::Error::Status(..)) => return Probe::Stranger,
         Err(_) => return Probe::Unreachable,

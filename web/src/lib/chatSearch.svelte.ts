@@ -17,10 +17,19 @@ const shownMax = 120;
 const lead = 40;
 const snippetMax = 170;
 const cacheFor = 300_000;
+const cachesKept = 4;
+const publishEvery = 250;
 
-function plainText(message: ChatMessage): string {
-  const text = renderMentions(message.content, mentionName)[0];
-  return plainPreview(text, findLinks(text)).replace(/\s+/g, ' ').trim();
+const plainCache = new WeakMap<ChatMessage, { text: string; folded: string }>();
+
+function plainText(message: ChatMessage): { text: string; folded: string } {
+  const known = plainCache.get(message);
+  if (known) return known;
+  const rendered = renderMentions(message.content, mentionName)[0];
+  const text = plainPreview(rendered, findLinks(rendered)).replace(/\s+/g, ' ').trim();
+  const entry = { text, folded: fold(text) };
+  plainCache.set(message, entry);
+  return entry;
 }
 
 function parseQuery(query: string) {
@@ -39,21 +48,25 @@ function matchedBy(message: ChatMessage, author: string): boolean {
   return name.includes(author) || fold(message.author?.username ?? '').includes(author);
 }
 
-function piecesOf(text: string, terms: string[]): { text: string; lit: boolean }[] {
+function piecesOf(text: string, whole: string, terms: string[]): { text: string; lit: boolean }[] {
   const chars = [...text];
-  let folded = '';
-  const place: number[] = [];
-  chars.forEach((char, i) => {
-    const unit = fold(char);
-    folded += unit;
-    for (let k = 0; k < unit.length; k++) place.push(i);
-  });
+  let folded = whole;
+  let place: number[] | null = null;
+  if (whole.length !== text.length || chars.length !== text.length) {
+    folded = '';
+    place = [];
+    for (let i = 0; i < chars.length; i++) {
+      const unit = fold(chars[i]);
+      folded += unit;
+      for (let k = 0; k < unit.length; k++) place.push(i);
+    }
+  }
   const lit = new Array<boolean>(chars.length).fill(false);
   let first = -1;
   for (const term of terms) {
     for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length)) {
-      const start = place[at];
-      const end = place[at + term.length - 1];
+      const start = place ? place[at] : at;
+      const end = place ? place[at + term.length - 1] : at + term.length - 1;
       for (let i = start; i <= end; i++) lit[i] = true;
       if (first < 0 || start < first) first = start;
     }
@@ -102,11 +115,10 @@ class ChatSearch {
       if (this.filter === 'link' && findLinks(message.content).length === 0) continue;
       if (this.filter === 'mention' && !mentionsUser(message.content, me) && message.reply?.author_id !== me) continue;
       if (author && !matchedBy(message, author)) continue;
-      const text = plainText(message);
-      const haystack = fold(text);
-      if (!terms.every((term) => haystack.includes(term))) continue;
+      const { text, folded } = plainText(message);
+      if (!terms.every((term) => folded.includes(term))) continue;
       total += 1;
-      if (list.length < shownMax) list.push({ message, pieces: piecesOf(text, terms) });
+      if (list.length < shownMax) list.push({ message, pieces: piecesOf(text, folded, terms) });
     }
     return { list, total };
   });
@@ -137,25 +149,35 @@ class ChatSearch {
   private async load(room: string) {
     const cached = this.caches.get(room);
     if (cached && Date.now() - cached.at < cacheFor) {
+      this.caches.delete(room);
+      this.caches.set(room, cached);
       this.archive = cached.messages;
       return;
     }
     if (this.loading) return;
     const run = ++this.run;
     this.loading = true;
-    const found: ChatMessage[] = [];
+    const pages: ChatMessage[][] = [];
     let before: [number, string] | null = null;
+    let shown = 0;
     try {
       while (true) {
         const page: MessagePage = await invoke<MessagePage>('api_messages', { room, before });
         if (run !== this.run) return;
-        found.unshift(...page.messages);
-        this.archive = [...found];
+        pages.unshift(page.messages);
         const first = page.messages[0];
         if (!page.has_more || !first) break;
+        if (Date.now() - shown >= publishEvery) {
+          shown = Date.now();
+          this.archive = pages.flat();
+        }
         before = [first.created_at, first.id];
       }
+      const found = pages.flat();
+      this.archive = found;
+      this.caches.delete(room);
       this.caches.set(room, { messages: found, at: Date.now() });
+      while (this.caches.size > cachesKept) this.caches.delete(this.caches.keys().next().value as string);
     } catch (e) {
       if (run === this.run) toast('error', `Não foi possível buscar: ${e}`);
     } finally {

@@ -14,7 +14,6 @@
   import { frostCss } from '../../shell';
 
   /** How much the app behind a dialog is blurred, and how much a dialog's glass blurs. */
-  const SCRIM_BLUR = 7;
   const GLASS_BLUR = 30;
 
   let { anim, open = true, onclose, z = 1250, children }: { anim: number; open?: boolean; onclose: () => void; z?: number; children: Snippet } = $props();
@@ -30,8 +29,6 @@
   onmousedown={(e) => open && e.button === 0 && onclose()}
   style="z-index:{z};background:{withAlpha(0, 0.36 * anim)};pointer-events:{open ? 'auto' : 'none'}"
 >
-  <!-- `shell::scrim`: constant blur faded via GPU opacity. -->
-  <div class="inset0" style="opacity:{eased};backdrop-filter:{frostCss(SCRIM_BLUR)};-webkit-backdrop-filter:{frostCss(SCRIM_BLUR)};pointer-events:none"></div>
   <div class="slot shell-frame" class:mobile={app.mobile} class:page={mobileShell.page} role="presentation" onmousedown={(e) => e.stopPropagation()} style="transform:translate3d(0, {(1 - eased) * 18}px, 0) scale({0.978 + 0.022 * eased});will-change:transform">
     <!-- `shell::glass`: the window's frosted glass, inset from the border. -->
     <div

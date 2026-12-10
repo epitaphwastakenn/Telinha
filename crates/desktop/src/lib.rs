@@ -65,7 +65,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("telinha", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
-            std::thread::spawn(move || {
+            tauri::async_runtime::spawn_blocking(move || {
                 let store = app.state::<Arc<media::Store>>().inner().clone();
                 let api = app.state::<commands::State>().api();
                 responder.respond(media::serve(&store, api, &path));
@@ -79,6 +79,7 @@ pub fn run() {
             sealscreen_cloud::set_data_dir(app.path().app_data_dir()?);
             #[cfg(windows)]
             std::thread::spawn(images::trim_old_cache);
+            tauri::async_runtime::spawn_blocking(media::trim_disk_cache);
             window::open_main(app.handle())?;
             #[cfg(windows)]
             {
@@ -105,6 +106,7 @@ pub fn run() {
             commands::settings_save,
             commands::session_load,
             commands::account_load,
+            commands::api_usage,
             commands::backdrop_photo,
             commands::backdrop_fade,
             commands::backdrop_vignette,
@@ -145,6 +147,11 @@ pub fn run() {
             stream::share_sources_cancel,
             stream::watch_volume,
             stream::watch_self,
+            stream::rtc_session,
+            stream::rtc_subscribe,
+            stream::rtc_subscribe_audio,
+            stream::rtc_renegotiate,
+            stream::rtc_close_subscriber,
             api::api_login,
             api::api_register,
             api::api_recover,

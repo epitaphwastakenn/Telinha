@@ -4,7 +4,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { app } from '../state.svelte';
-  import { clock, easeOutBack, easeOutCubic, smoothstep, useClock } from '../anim.svelte';
+  import { clock, easeOutBack, easeOutCubic, smoothstep, useClockWhen } from '../anim.svelte';
   import { cardPalette, formatDate, profile, profileInfo, roleLabel, themeAt } from '../profile.svelte';
   import {
     FONT, FONT_SM, contentSolid, hover, rad, readableName, rgb, rgba, ts, withAlpha, type Palette,
@@ -35,11 +35,10 @@
   /** Side margin of the content. */
   const EDGE = 24;
   const TITLEBAR_H = 40;
-  /** How much the app behind a dialog is blurred, and how much a dialog's glass blurs. */
-  const SCRIM_BLUR = 7;
+  /** How much a dialog's glass blurs. */
   const GLASS_BLUR = 30;
 
-  useClock();
+  useClockWhen(() => !!profile.full);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const full = $derived(profile.full);
@@ -95,7 +94,6 @@
     }}
     style="z-index:1160;top:{top}px;left:0;right:0;bottom:0;background:{withAlpha(0, 0.36 * anim)};display:flex;align-items:center;justify-content:center"
   >
-    <div class="inset0" style="opacity:{eased};backdrop-filter:blur({SCRIM_BLUR * 0.55}px);-webkit-backdrop-filter:blur({SCRIM_BLUR * 0.55}px);pointer-events:none"></div>
     <div
       class="rel noshrink col"
       role="presentation"

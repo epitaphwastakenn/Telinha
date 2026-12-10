@@ -133,6 +133,8 @@ pub struct MediaFoundationH264Encoder {
     input_buffer: IMFMediaBuffer,
     input_sample: IMFSample,
     nv12_staging: Option<ID3D11Texture2D>,
+    output_sample: Option<IMFSample>,
+    output_buffer: Option<IMFMediaBuffer>,
 }
 
 impl MediaFoundationH264Encoder {
@@ -255,6 +257,16 @@ impl MediaFoundationH264Encoder {
             let input_buffer = MFCreateMemoryBuffer(nv12_size as u32)?;
             let input_sample = MFCreateSample()?;
             input_sample.AddBuffer(&input_buffer)?;
+            let out_buf_size = stream_info.cbSize.max(1024 * 1024);
+            let provides_output_samples = stream_info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0;
+            let (output_sample, output_buffer) = if provides_output_samples {
+                (None, None)
+            } else {
+                let buffer = MFCreateMemoryBuffer(out_buf_size)?;
+                let sample = MFCreateSample()?;
+                sample.AddBuffer(&buffer)?;
+                (Some(sample), Some(buffer))
+            };
             let kind = if hardware && dxgi {
                 "GPU DXGI"
             } else if hardware {
@@ -276,10 +288,8 @@ impl MediaFoundationH264Encoder {
                 idr_streak: 0,
                 rate_mode,
                 nv12_buffer: vec![0u8; nv12_size],
-                out_buf_size: stream_info.cbSize.max(1024 * 1024),
-                provides_output_samples: stream_info.dwFlags
-                    & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32
-                    != 0,
+                out_buf_size,
+                provides_output_samples,
                 name,
                 hardware,
                 dxgi,
@@ -289,6 +299,8 @@ impl MediaFoundationH264Encoder {
                 input_buffer,
                 input_sample,
                 nv12_staging: None,
+                output_sample,
+                output_buffer,
             })
         }
     }
@@ -299,18 +311,20 @@ impl MediaFoundationH264Encoder {
                 let sample = if self.provides_output_samples {
                     None
                 } else {
-                    let out_buf = match MFCreateMemoryBuffer(self.out_buf_size) {
-                        Ok(buffer) => buffer,
-                        Err(_) => break,
-                    };
-                    let sample = match MFCreateSample() {
-                        Ok(sample) => sample,
-                        Err(_) => break,
-                    };
-                    if sample.AddBuffer(&out_buf).is_err() {
+                    if self.output_sample.is_none() || self.output_buffer.is_none() {
+                        let Ok(buffer) = MFCreateMemoryBuffer(self.out_buf_size) else { break };
+                        let Ok(sample) = MFCreateSample() else { break };
+                        if sample.AddBuffer(&buffer).is_err() {
+                            break;
+                        }
+                        self.output_sample = Some(sample);
+                        self.output_buffer = Some(buffer);
+                    }
+                    let (Some(sample), Some(buffer)) = (&self.output_sample, &self.output_buffer) else { break };
+                    if buffer.SetCurrentLength(0).is_err() {
                         break;
                     }
-                    Some(sample)
+                    Some(sample.clone())
                 };
                 let mut out_data = MFT_OUTPUT_DATA_BUFFER {
                     dwStreamID: 0,
@@ -330,6 +344,10 @@ impl MediaFoundationH264Encoder {
                     break;
                 }
                 if let Some(res_sample) = out_data.pSample.as_ref() {
+                    if !self.provides_output_samples && !res_sample.GetBufferCount().is_ok_and(|count| count == 1) {
+                        self.output_sample = None;
+                        self.output_buffer = None;
+                    }
                     if let Ok(count) = res_sample.GetBufferCount() {
                         for b in 0..count {
                             if let Ok(buf) = res_sample.GetBufferByIndex(b) {
@@ -463,6 +481,11 @@ impl MediaFoundationH264Encoder {
 
 pub struct SoftwareH264Encoder {
     inner: Encoder,
+    #[cfg(windows)]
+    staging: Option<ID3D11Texture2D>,
+    #[cfg(windows)]
+    staging_device: Option<ID3D11Device>,
+    nv12_buf: Vec<u8>,
 }
 
 impl SoftwareH264Encoder {
@@ -476,6 +499,11 @@ impl SoftwareH264Encoder {
             .skip_frames(true);
         Ok(Self {
             inner: Encoder::with_api_config(OpenH264API::from_source(), config)?,
+            #[cfg(windows)]
+            staging: None,
+            #[cfg(windows)]
+            staging_device: None,
+            nv12_buf: Vec::new(),
         })
     }
 
@@ -589,18 +617,15 @@ impl H264Encoder {
                     let child: ID3D11DeviceChild = tex.cast()?;
                     let device = unsafe { child.GetDevice()? };
                     let ctx = unsafe { device.GetImmediateContext()? };
-                    let mut staging = None;
-                    let mut nv12 = Vec::new();
-                    crate::gpu::copy_nv12(
-                        &device,
-                        &ctx,
-                        tex,
-                        frame.width,
-                        frame.height,
-                        &mut staging,
-                        &mut nv12,
-                    )?;
-                    sw.encode_nv12(&nv12, frame.width, frame.height)
+                    if sw.staging_device.as_ref() != Some(&device) {
+                        sw.staging = None;
+                        sw.staging_device = Some(device.clone());
+                    }
+                    let mut nv12 = std::mem::take(&mut sw.nv12_buf);
+                    let copied = crate::gpu::copy_nv12(&device, &ctx, tex, frame.width, frame.height, &mut sw.staging, &mut nv12);
+                    let encoded = copied.and_then(|()| sw.encode_nv12(&nv12, frame.width, frame.height));
+                    sw.nv12_buf = nv12;
+                    encoded
                 } else if frame.nv12 {
                     sw.encode_nv12(&frame.data, frame.width, frame.height)
                 } else {
@@ -741,16 +766,14 @@ impl SoftwareH264Decoder {
 pub struct OpusEncoder {
     inner: opus::Encoder,
     pcm: Vec<f32>,
+    head: usize,
 }
 impl OpusEncoder {
     pub fn new() -> Result<Self> {
         let mut inner =
             opus::Encoder::new(48_000, opus::Channels::Stereo, opus::Application::Audio)?;
         inner.set_bitrate(opus::Bitrate::Bits(128_000))?;
-        Ok(Self {
-            inner,
-            pcm: Vec::new(),
-        })
+        Ok(Self { inner, pcm: Vec::new(), head: 0 })
     }
     pub fn push_f32le(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
         self.pcm.extend(
@@ -759,9 +782,16 @@ impl OpusEncoder {
                 .map(|v| f32::from_le_bytes(v.try_into().unwrap())),
         );
         let mut packets = Vec::new();
-        while self.pcm.len() >= 1_920 {
-            packets.push(self.inner.encode_vec_float(&self.pcm[..1_920], 1_500)?);
-            self.pcm.drain(..1_920);
+        while self.pcm.len() - self.head >= 1_920 {
+            packets.push(self.inner.encode_vec_float(&self.pcm[self.head..self.head + 1_920], 1_500)?);
+            self.head += 1_920;
+        }
+        if self.head == self.pcm.len() {
+            self.pcm.clear();
+            self.head = 0;
+        } else if self.head >= 1_920 * 8 {
+            self.pcm.drain(..self.head);
+            self.head = 0;
         }
         Ok(packets)
     }
@@ -801,6 +831,25 @@ mod tests {
             out.push(saw(phase) * 0.3 * env * 0.7 + (rnd() - 0.5) * 0.02);
         }
         out
+    }
+
+    #[test]
+    fn uneven_chunks_yield_every_packet() {
+        let mut encoder = OpusEncoder::new().unwrap();
+        let input = melody();
+        let mut packets = 0;
+        let mut offset = 0;
+        for size in [7usize, 1_000, 1_921, 333, 20_000, 1].iter().cycle() {
+            let end = (offset + size).min(input.len());
+            let bytes: Vec<u8> = input[offset..end].iter().flat_map(|s| s.to_le_bytes()).collect();
+            packets += encoder.push_f32le(&bytes).unwrap().len();
+            offset = end;
+            if offset == input.len() {
+                break;
+            }
+        }
+        assert_eq!(packets, input.len() / 1_920);
+        assert_eq!(encoder.pcm.len() - encoder.head, input.len() % 1_920);
     }
 
     #[test]

@@ -18,6 +18,7 @@
   let nav = $state<HTMLDivElement>();
   /** Where the highlight's left, right, top and bottom have got to, relative to the nav. */
   let box = $state<number[] | null>(null);
+  let target: number[] | null = null;
   let at = [0, 0, 0, 0];
   let speed = [0, 0, 0, 0];
 
@@ -28,13 +29,26 @@
     [at[high], speed[high]] = spring(at[high], speed[high], to[1], highK, SLIDER_DAMPING, dt);
   }
 
+  let sized: ResizeObserver | null = null;
+  let watched: HTMLElement | null = null;
+
+  function measure() {
+    const item = nav?.querySelector<HTMLElement>('[data-nav-on]') ?? null;
+    if (item !== watched) {
+      if (watched) sized?.unobserve(watched);
+      if (item) sized?.observe(item);
+      watched = item;
+    }
+    target = item ? [item.offsetLeft, item.offsetLeft + item.offsetWidth, item.offsetTop, item.offsetTop + item.offsetHeight] : null;
+    animating();
+  }
+
   function step(dt: number) {
-    const item = nav?.querySelector<HTMLElement>('[data-nav-on]');
-    if (!item) {
+    const to = target;
+    if (!to) {
       if (box) box = null;
       return;
     }
-    const to = [item.offsetLeft, item.offsetLeft + item.offsetWidth, item.offsetTop, item.offsetTop + item.offsetHeight];
     if (!box) {
       // Nothing to slide from: it appears in place.
       at = [...to];
@@ -46,10 +60,25 @@
     if (!box || box.some((v, i) => v !== at[i])) box = [...at];
   }
 
-  onMount(() => onFrame(step));
+  onMount(() => {
+    const node = nav!;
+    sized = new ResizeObserver(measure);
+    sized.observe(node);
+    const marks = new MutationObserver(measure);
+    marks.observe(node, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-nav-on'] });
+    measure();
+    const stop = onFrame(step);
+    return () => {
+      stop();
+      sized?.disconnect();
+      sized = null;
+      watched = null;
+      marks.disconnect();
+    };
+  });
   $effect(() => {
     void watch;
-    animating();
+    measure();
   });
 </script>
 

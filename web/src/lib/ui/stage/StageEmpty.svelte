@@ -2,7 +2,7 @@
      and a button to share your own. -->
 <script lang="ts">
   import { app } from '../../state.svelte';
-  import { clock, pulseValue, useClock } from '../../anim.svelte';
+  import { clock, pulseValue, useClockWhen } from '../../anim.svelte';
   import { FONT, FONT_SM, rad, rgb, rgba, ts, withAlpha } from '../../theme';
   import { glowCss, gradient } from '../../style';
   import * as icons from '../../icons';
@@ -11,7 +11,7 @@
   import Icon from '../Icon.svelte';
   import LoadingDots from '../LoadingDots.svelte';
 
-  useClock();
+  useClockWhen(() => app.settings.motion !== 0 && !app.settings.still_art);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const partner = $derived(app.dmPartner()?.user.display_name ?? null);
@@ -62,8 +62,9 @@
 
 <div class="empty">
   <div
-    style="position:relative;margin-top:{float}px;margin-bottom:{-float}px;width:104px;height:104px;border-radius:{rad(28)}px;display:flex;align-items:center;justify-content:center;background:{gradient(145, withAlpha(p.accent, 0.28), 0, withAlpha(p.accent, 0.06), 1, 104, 104)};border:1px solid {withAlpha(p.accent, 0.35)};box-shadow:{glowCss(p.accent, 0.2 + beat * 0.2, 44)};color:{rgb(p.accent)}"
+    style="position:relative;transform:translate3d(0,{float}px,0);width:104px;height:104px;border-radius:{rad(28)}px;display:flex;align-items:center;justify-content:center;background:{gradient(145, withAlpha(p.accent, 0.28), 0, withAlpha(p.accent, 0.06), 1, 104, 104)};border:1px solid {withAlpha(p.accent, 0.35)};color:{rgb(p.accent)}"
   >
+    <div class="glow" style="border-radius:inherit;box-shadow:{glowCss(p.accent, 0.4, 44)};opacity:{0.5 + beat * 0.5}"></div>
     {#if preparing}
       <LoadingDots color={p.accent} />
     {:else}
@@ -91,6 +92,11 @@
 </div>
 
 <style>
+  .glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
   .empty {
     text-align: center;
     display: flex;

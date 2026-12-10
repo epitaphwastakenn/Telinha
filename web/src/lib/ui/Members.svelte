@@ -2,7 +2,7 @@
      nameplates, roles and status; a thin rail of avatars when there is no room. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { channelBg, dn, FONT, hover, rad, RAIL_W, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
@@ -18,7 +18,6 @@
   import { profile } from '../profile.svelte';
   import { stage } from '../stage.svelte';
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const group = $derived(app.selected!);
@@ -33,13 +32,14 @@
   }
 
   const rows = $derived.by((): Row[] => {
-    const online = app.room_online[group.id] ?? [];
+    const online = new Set(app.room_online[group.id] ?? []);
+    const streams = app.room_streams[group.id] ?? [];
     const viewers = app.room_viewers[group.id] ?? {};
     const me = app.me();
     const list = group.members.map((member) => {
       const isMe = me === member.id;
-      const isOnline = isMe || online.includes(member.id);
-      const streaming = isOnline && (app.room_streams[group.id] ?? []).some((s) => s.user_id === member.id);
+      const isOnline = isMe || online.has(member.id);
+      const streaming = isOnline && streams.some((s) => s.user_id === member.id);
       let watching: string | null = null;
       if (isOnline) {
         if (isMe && app.watching.size > 0) watching = [...app.watching][0];
@@ -64,7 +64,13 @@
     return list.map((r, i) => [r, i] as const).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(([r]) => r);
   });
 
-  const online = $derived(rows.filter((r) => r.rank < 2).length);
+  const rankCounts = $derived.by(() => {
+    const counts = [0, 0, 0];
+    for (const r of rows) counts[r.rank] += 1;
+    return counts;
+  });
+  const online = $derived(rankCounts[0] + rankCounts[1]);
+  const sortedRoles = $derived([...group.roles].sort((a, b) => a.position - b.position));
   const fade = $derived(app.members_anim);
 
   function roleLabel(role: string) {
@@ -75,12 +81,14 @@
   function roleTag(member: Member): [string, number | null] {
     const base = roleLabel(member.role);
     if (base) return [base, null];
-    const roles = [...group.roles].sort((a, b) => a.position - b.position).filter((r) => member.roles.includes(r.id));
-    return roles[0] ? [roles[0].name, roles[0].color] : ['', null];
+    const first = member.roles.length > 0 ? sortedRoles.find((r) => member.roles.includes(r.id)) : undefined;
+    return first ? [first.name, first.color] : ['', null];
   }
 
   let artHover = $state<string | null>(null);
   const artT = (key: string) => app.artT(artHover === key, t);
+  const hasArt = $derived(rows.some((r) => !!r.member.decoration || !!r.member.nameplate));
+  useClockWhen(() => app.settings.motion !== 0 && hasArt && (!app.settings.still_art || artHover != null));
 </script>
 
 {#if compact}
@@ -143,7 +151,7 @@
         {#if i === 0 || rows[i - 1].rank !== row.rank}
           <div style="padding:10px 4px 4px;display:flex;gap:4px;font-size:{ts(9.5)}px;font-weight:700;color:{rgb(row.rank === 0 ? p.danger : p.muted)}">
             {row.rank === 0 ? 'AO VIVO' : row.rank === 1 ? 'ONLINE' : 'OFFLINE'}
-            <div style="opacity:0.7">— {rows.filter((r) => r.rank === row.rank).length}</div>
+            <div style="opacity:0.7">— {rankCounts[row.rank]}</div>
           </div>
         {/if}
         {@const isMe = app.me() === row.member.id}

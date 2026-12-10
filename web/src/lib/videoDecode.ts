@@ -37,7 +37,7 @@ function isKeyframe(data: Uint8Array): boolean {
 
 /** The `avc1` codec string of the SPS in an access unit (profile, constraints, level). */
 function codecOf(data: Uint8Array): string | null {
-  for (let i = 0; i + 4 < data.length; i++) {
+  for (let i = 0; i + 6 < data.length; i++) {
     if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 0x1f) === 7) {
       const hex = (n: number) => n.toString(16).padStart(2, '0');
       return `avc1.${hex(data[i + 4])}${hex(data[i + 5])}${hex(data[i + 6])}`;
@@ -54,13 +54,19 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
   let timestamp = 0;
   /** Frames of a connection that ended are dropped. */
   let epoch = 0;
+  let currentCodec: string | null = null;
+  let lastAsk = -Infinity;
   const askKeyframe = () => {
     waitingKey = true;
+    const now = performance.now();
+    if (now - lastAsk < 1500) return;
+    lastAsk = now;
     void invoke('watch_keyframe', { user }).catch(() => {});
   };
   const release = () => {
     const old = decoder;
     decoder = null;
+    currentCodec = null;
     try {
       if (old && old.state !== 'closed') old.close();
     } catch {
@@ -84,10 +90,12 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
       },
       error: () => {
         decoder = null;
+        currentCodec = null;
         askKeyframe();
       },
     });
     decoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
+    currentCodec = codec;
   };
   return {
     push(buffer) {
@@ -102,16 +110,21 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
         if (!decoder || decoder.state === 'closed') {
           if (!codec) return askKeyframe();
           make(codec);
-        }
+        } else if (codec && codec !== currentCodec) make(codec);
         waitingKey = false;
       }
       if (!decoder || decoder.state !== 'configured') return askKeyframe();
+      if (!key && decoder.decodeQueueSize > 2) {
+        waitingKey = true;
+        return;
+      }
       // Frames are shown as they come; timestamps only need to grow.
       timestamp += 16_667;
       try {
         decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data }));
       } catch {
         decoder = null;
+        currentCodec = null;
         askKeyframe();
       }
     },
@@ -121,6 +134,7 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
       epoch++;
       release();
       shown = false;
+      lastAsk = -Infinity;
       askKeyframe();
     },
     close() {

@@ -40,7 +40,7 @@
       {#key combo.bump}
         <div
           class="combo"
-          style="border-radius:{rad(999)}px;background:{withAlpha(0x0b0d14, 0.82)};border:1px solid {withAlpha(p.accent, 0.65)};box-shadow:0 6px 20px {withAlpha(p.accent, 0.28)}"
+          style="border-radius:{rad(999)}px;background:{withAlpha(0x0b0d14, 0.9)};border:1px solid {withAlpha(p.accent, 0.65)};box-shadow:0 6px 20px {withAlpha(p.accent, 0.28)}"
         >
           <span style="font-size:{ts(17)}px;line-height:1">{combo.emoji}</span>
           <span style="font-size:{ts(12.5)}px;font-weight:800;color:{rgb(combo.count >= 10 ? 0xfacc15 : 0xffffff)};font-variant-numeric:tabular-nums">
@@ -64,7 +64,7 @@
     position: absolute;
     bottom: 22px;
     line-height: 1;
-    filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.48));
+    text-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
     will-change: transform, opacity;
     animation: float-up 2350ms cubic-bezier(0.22, 0.82, 0.36, 1) forwards;
   }
@@ -95,7 +95,6 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    backdrop-filter: blur(10px);
     will-change: transform, opacity;
     animation: combo-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }

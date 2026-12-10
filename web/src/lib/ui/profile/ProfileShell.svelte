@@ -23,7 +23,6 @@
   const p = $derived(app.palette);
   const eased = $derived(easeOutQuint(anim));
   /** How much the app behind a dialog is blurred, and how much a dialog's glass blurs. */
-  const SCRIM_BLUR = 7;
   const GLASS_BLUR = 30;
   const NAV_W = 248;
 </script>
@@ -35,7 +34,6 @@
   onmousedown={(e) => app.profile_open && e.button === 0 && onclose()}
   style="background:{withAlpha(0, 0.36 * anim)};display:flex;align-items:center;justify-content:center;pointer-events:{app.profile_open ? 'auto' : 'none'}"
 >
-  <div class="inset0" style="opacity:{eased};backdrop-filter:{frostCss(SCRIM_BLUR)};-webkit-backdrop-filter:{frostCss(SCRIM_BLUR)};pointer-events:none"></div>
   <!-- `shell::frame` -->
   <div
     class="rel shell-frame"

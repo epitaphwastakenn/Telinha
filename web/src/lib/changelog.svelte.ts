@@ -2,7 +2,6 @@
 // of the "Novidades" state of main.rs/whatsnew.rs: what is open, its animation and the
 // check that opens it once after an update.
 
-import source from '../../../CHANGELOG.md?raw';
 import { approach, onFrame } from './anim.svelte';
 import { motionSpeed } from './theme';
 import { app } from './state.svelte';
@@ -68,7 +67,15 @@ export function parse(text: string): Release[] {
   return releases;
 }
 
-export const releases = (): Release[] => parse(source);
+let parsed: Promise<Release[]> | null = null;
+
+export function releases(): Promise<Release[]> {
+  parsed ??= import('../../../CHANGELOG.md?raw').then((m) => parse(m.default)).catch((e) => {
+    parsed = null;
+    throw e;
+  });
+  return parsed;
+}
 
 /** "1.2.3" or "1.2.3.4" (a "v" prefix or a "-" suffix ignored; "+" starts the fourth part). */
 function parseVersion(value: string): number[] | null {
@@ -94,8 +101,8 @@ export function isNewer(candidate: string, current: string): boolean {
 }
 
 /** Releases newer than `since` (all of them when null), newest first. */
-export function since(since: string | null): Release[] {
-  return releases().filter((release) => since == null || isNewer(release.version, since));
+export async function since(since: string | null): Promise<Release[]> {
+  return (await releases()).filter((release) => since == null || isNewer(release.version, since));
 }
 
 class Changelog {
@@ -114,6 +121,16 @@ export function openChangelog(list: Release[]) {
   changelog.anim = 0;
 }
 
+export async function openChangelogSince(version: string | null) {
+  try {
+    openChangelog(await since(version));
+  } catch (e) {
+    console.error('changelog', e);
+  }
+}
+
+export const openAllChangelog = () => openChangelogSince(null);
+
 export function closeChangelog() {
   changelog.open = null;
 }
@@ -127,7 +144,7 @@ export function checkChangelog(updatedFrom: string | null = null) {
   if (!app.user || app.booting || changelog.checked || !app.version) return;
   changelog.checked = true;
   const previous = updatedFrom ?? app.settings.last_seen_version;
-  if (previous && isNewer(app.version, previous)) openChangelog(since(previous));
+  if (previous && isNewer(app.version, previous)) void openChangelogSince(previous);
   if (app.settings.last_seen_version !== app.version) {
     app.settings.last_seen_version = app.version;
     app.saveSettings();

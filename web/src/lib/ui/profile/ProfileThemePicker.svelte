@@ -2,7 +2,7 @@
      puts on its nameplate and border, and drops a plain banner color so its scene shows. -->
 <script lang="ts">
   import { app } from '../../state.svelte';
-  import { clock, useClock } from '../../anim.svelte';
+  import { clock, STILL, useClockWhen } from '../../anim.svelte';
   import { profile, themeAt, themePalette } from '../../profile.svelte';
   import { THEMES, type ProfileTheme } from '../../art/profileThemes';
   import { active, FONT_SM, hoverBorder, rad, readableName, rgb, rgba, ts, withAlpha } from '../../theme';
@@ -12,11 +12,13 @@
   import ProfileAvatar from './ProfileAvatar.svelte';
   import ProfileBanner from './ProfileBanner.svelte';
 
-  useClock();
   const p = $derived(app.palette);
-  const t = $derived(clock.t);
   const draft = $derived(profile.draft());
   const current = $derived(profile.theme);
+  let hovered = $state<string | null>(null);
+  const moving = (key: string | null) => key != null && (key !== '' || draft.decoration != null);
+  useClockWhen(() => app.settings.motion !== 0 && (moving(hovered) || moving(current ?? '')));
+  const tileT = (key: string) => (key === hovered || key === (current ?? '') ? clock.t : STILL);
   const tiles = $derived<(ProfileTheme | null)[]>([null, ...THEMES]);
   const [bannerH, avatarSize] = [54, 40];
 
@@ -40,10 +42,13 @@
       {@const on = current === id}
       {@const tp = theme ? themePalette(theme, p) : p}
       {@const nameColor = draft.name_color != null ? readableName(draft.name_color, tp.panel) : tp.text}
+      {@const t = tileT(id ?? '')}
       <div
         class="tile col noshrink"
         role="presentation"
         onclick={() => pick(theme)}
+        onpointerenter={() => (hovered = id ?? '')}
+        onpointerleave={() => hovered === (id ?? '') && (hovered = null)}
         style="padding:5px;gap:6px;border-radius:{rad(15)}px;background:{on ? active(p) : 'transparent'};border:1px solid {on ? withAlpha(p.accent, 0.8) : 'transparent'};--hover-border:{hoverBorder(p)}"
       >
         <div

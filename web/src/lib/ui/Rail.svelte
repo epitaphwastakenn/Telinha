@@ -3,7 +3,7 @@
      joins a group. -->
 <script lang="ts">
   import { app, isDm } from '../state.svelte';
-  import { clock, elapsed, pulseValue, useClock } from '../anim.svelte';
+  import { clock, elapsed, pulseValue, useClockWhen } from '../anim.svelte';
   import { channelBg, mix, motionSpeed, railBg, railSolid, rgb, rgba, SERVER_RAIL_W } from '../theme';
   import { glowCss, groupColor, gradient, railInitials } from '../style';
   import { iconUrl } from '../api';
@@ -16,15 +16,14 @@
   import { roomMenus } from '../roomMenu.svelte';
 
   const TILE = 48;
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
 
   /** Size of a rail tile relative to normal: the one just picked squashes and springs back. */
   function popScale(key: string): number {
-    void clock.frame;
     const pop = app.rail_pop;
     if (!pop || pop.key !== key) return 1;
+    void clock.frame;
     const e = elapsed(pop.at, motionSpeed(app.settings));
     if (e == null || e >= 0.5) return 1;
     return 1 - 0.2 * Math.exp(-e * 9) * Math.cos(e * 26);
@@ -48,6 +47,7 @@
     }
     return out;
   });
+  useClockWhen(() => dmShortcuts.some((d) => d.live) || app.groups.some((g) => (app.room_streams[g.id]?.length ?? 0) > 0));
 
   let list: HTMLDivElement;
   let dragged = $state<string | null>(null);
@@ -137,7 +137,7 @@
     {#if app.rail_pill}
       <div
         class="abs"
-        style="left:0;top:0;transform:translate3d(0, {app.rail_pill.top + 4}px, 0);height:{Math.max(app.rail_pill.bottom - app.rail_pill.top - 8, 0)}px;width:4px;border-radius:0 4px 4px 0;background:{rgb(p.text)};will-change:transform,height"
+        style="left:0;top:0;transform:translate3d(0, {app.rail_pill.top + 4}px, 0);height:{Math.max(app.rail_pill.bottom - app.rail_pill.top - 8, 0)}px;width:4px;border-radius:0 4px 4px 0;background:{rgb(p.text)}"
       ></div>
     {/if}
       <div use:tip={'Mensagens diretas e amigos'} class="slot home" bind:this={homeSlot} onclick={() => (app.mobile ? app.goHomeMobile() : app.goHome())} role="presentation" style="--accent:{rgb(p.accent)}">
@@ -255,7 +255,6 @@
   }
   .home-tile {
     border-radius: 24px;
-    will-change: transform, border-radius;
     transition:
       border-radius 0.22s var(--ease),
       background-color 0.18s var(--ease);
@@ -271,7 +270,6 @@
     flex-shrink: 0;
     overflow: hidden;
     border-radius: var(--r);
-    will-change: transform, border-radius;
     transition:
       border-radius 0.22s var(--ease),
       opacity 0.18s var(--ease);

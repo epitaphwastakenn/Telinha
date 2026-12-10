@@ -25,9 +25,15 @@ export CARGO_PROFILE_DEV_DEBUG=0
 # on a phone, and the APK stays small enough to send to it.
 export CARGO_PROFILE_DEV_OPT_LEVEL=${CARGO_PROFILE_DEV_OPT_LEVEL:-s}
 export CARGO_PROFILE_DEV_STRIP=${CARGO_PROFILE_DEV_STRIP:-symbols}
+# The release build is optimized for size too, and drops the unwind tables (.eh_frame):
+# with panic = "abort" (set in [profile.release]) nothing unwinds.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=${CARGO_PROFILE_RELEASE_OPT_LEVEL:-s}
 
 mode=--debug
-[ "${1:-}" = "--release" ] && mode=
+if [ "${1:-}" = "--release" ]; then
+  mode=
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C force-unwind-tables=no"
+fi
 
 cd crates/desktop
 ../../web/node_modules/.bin/tauri android build --apk --target aarch64 $mode
