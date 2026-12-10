@@ -35,7 +35,7 @@
     right: 6px;
     width: 28px;
     height: 28px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     display: flex;
     align-items: center;
     justify-content: center;

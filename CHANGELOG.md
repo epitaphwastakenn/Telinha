@@ -11,6 +11,18 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.4 · 09/12/2026
+> Visual novo: painéis retos, cantos discretos e um chat mais compacto.
+### Novidades
+- **Visual novo** — A interface foi redesenhada: painéis colados com linhas finas, cantos discretos no lugar das pílulas e círculo só para pessoas. Seus temas, fundos e cores continuam funcionando.
+- **Busca na barra de título** — A barra do topo mostra o grupo e o canal em que você está e ganhou um campo de busca rápida no centro.
+### Melhorias
+- **Canal aberto em destaque** — O canal em que você está aparece em um bloco na cor de destaque, e quem está transmitindo ganha uma placa vermelha AO VIVO.
+- **Chat mais compacto** — Avatares menores e a hora alinhada à direita deixam mais mensagens na tela.
+- **Grupos na lateral** — Os ícones de grupo viraram blocos menores: o grupo aberto fica em cores e marcado por uma barra, os outros ficam mais discretos.
+- **Botões e seleção mais sóbrios** — Botões sem brilho e um realce neutro ao passar o mouse, no lugar da cor de destaque em tudo.
+- **Palco com marcas de visor** — A área da transmissão ganhou marcas nos cantos no lugar da moldura arredondada.
+
 ## 1.0.3 · 09/12/2026
 > Telinha muito mais leve, rápido e econômico — especialmente em celulares mais fracos, tanto navegando quanto assistindo transmissões.
 ### Melhorias

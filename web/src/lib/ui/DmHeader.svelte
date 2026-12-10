@@ -62,7 +62,7 @@
     </div>
   </div>
   {#if !tight}
-    <div class="noshrink" style="width:1px;height:22px;background:{rgba(p.glass_border)}"></div>
+    <div class="noshrink" style="width:1px;height:16px;background:{rgba(p.glass_border)}"></div>
     <div class="truncate" style="min-width:0;font-size:{ts(FONT_SM)}px;color:{rgb(presence.kind === 'live' ? p.danger : p.muted)}">
       {status[0]}
     </div>
@@ -84,7 +84,7 @@
       tone="secondary"
       tip="Devolver o chat para baixo da tela"
       onclick={() => friends.toggleDmChat()}
-      style="position:relative;height:32px;{compact ? 'width:36px;padding:0;' : ''}"
+      style="position:relative;height:30px;{compact ? 'width:32px;padding:0;' : ''}"
     >
       <LineIcon name={line.MESSAGE} size={15} color={rgb(p.text)} />
       {#if !compact}<span>Mostrar chat</span>{/if}
@@ -104,10 +104,10 @@
       text={shareLabel}
       tip={shareTip}
       onclick={() => hooks.toggleShare()}
-      style="height:32px;{compact ? 'width:36px;padding:0;' : ''}"
+      style="height:30px;{compact ? 'width:32px;padding:0;' : ''}"
     />
   {:else}
-    <Btn tone="primary" tip={shareTip} onclick={() => hooks.toggleShare()} style="height:32px;{compact ? 'width:36px;padding:0;' : ''}">
+    <Btn tone="primary" tip={shareTip} onclick={() => hooks.toggleShare()} style="height:30px;{compact ? 'width:32px;padding:0;' : ''}">
       <LineIcon name={line.SHARE} size={15} color={rgb(readableName(0xffffff, p.accent))} />
       {#if !compact}<span>{shareLabel}</span>{/if}
     </Btn>
@@ -116,7 +116,7 @@
 
 <style>
   .header {
-    height: 48px;
+    height: 44px;
     flex-shrink: 0;
     padding: 0 16px;
     display: flex;
@@ -137,9 +137,9 @@
   }
   .chip {
     flex-shrink: 0;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 9999px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--ctl-sm);
     display: flex;
     align-items: center;
     gap: 5px;

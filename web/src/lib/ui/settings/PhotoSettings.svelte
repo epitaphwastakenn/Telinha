@@ -62,7 +62,7 @@
     use:tip={tooltipText}
     onkeydown={() => {}}
     onclick={click}
-    style="height:26px;padding:0 10px;border-radius:9999px;display:flex;align-items:center;gap:6px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};background:{on ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.75) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover-text:{rgb(p.text)};--hover-border:{withAlpha(p.accent, 0.55)};{extraStyle}"
+    style="height:26px;padding:0 10px;border-radius:var(--ctl);display:flex;align-items:center;gap:6px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};background:{on ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.75) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover-text:{rgb(p.text)};--hover-border:{withAlpha(p.accent, 0.55)};{extraStyle}"
   >
     {@render body()}
   </div>
@@ -272,7 +272,7 @@
             use:tip={tweaked ? 'Ajustado desde que foi aplicado. Clique para restaurar ou salve com o mesmo nome.' : null}
             onkeydown={() => {}}
             onclick={() => settingsUi.applySavedStyle(i)}
-            style="height:26px;padding:0 10px;border-radius:9999px;display:flex;align-items:center;gap:6px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};background:{on ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.75) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover-text:{rgb(p.text)};--hover-border:{withAlpha(p.accent, 0.55)}"
+            style="height:26px;padding:0 10px;border-radius:var(--ctl);display:flex;align-items:center;gap:6px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};background:{on ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.75) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover-text:{rgb(p.text)};--hover-border:{withAlpha(p.accent, 0.55)}"
           >
             <span>{style.name}</span>
             {#if tweaked}
@@ -327,7 +327,7 @@
             class="clear-btn pointer"
             role="presentation"
             onclick={() => settingsUi.clearPhotoEffectsOnly()}
-            style="height:26px;padding:0 8px;border-radius:9999px;display:flex;align-items:center;font-size:{ts(FONT_SM - 0.5)}px;font-weight:500;color:{rgb(p.muted)};--danger-text:{rgb(p.danger)};--danger-bg:{withAlpha(p.danger, 0.12)}"
+            style="height:26px;padding:0 8px;border-radius:var(--ctl);display:flex;align-items:center;font-size:{ts(FONT_SM - 0.5)}px;font-weight:500;color:{rgb(p.muted)};--danger-text:{rgb(p.danger)};--danger-bg:{withAlpha(p.danger, 0.12)}"
           >
             Limpar
           </div>
@@ -437,7 +437,7 @@
   .mini-act {
     width: 18px;
     height: 18px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -450,7 +450,7 @@
     width: 14px;
     height: 14px;
     margin-right: -4px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     display: flex;
     align-items: center;
     justify-content: center;

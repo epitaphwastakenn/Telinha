@@ -91,7 +91,7 @@
         </div>
         <div style="display:flex">
           <div
-            style="padding:0 8px;height:22px;display:flex;align-items:center;gap:5px;border-radius:9999px;background:{rgba(p.glass_elevated)};font-size:{ts(11)}px;color:{rgb(p.text)}"
+            style="padding:0 8px;height:22px;display:flex;align-items:center;gap:5px;border-radius:var(--ctl-sm);background:{rgba(p.glass_elevated)};font-size:{ts(11)}px;color:{rgb(p.text)}"
           >
             <div style="width:7px;height:7px;border-radius:9999px;background:{rgb(status[1])}"></div>
             {status[0]}
@@ -200,7 +200,7 @@
   .collapse {
     width: 28px;
     height: 28px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     cursor: pointer;
     background: rgba(0, 0, 0, 0.45);
   }

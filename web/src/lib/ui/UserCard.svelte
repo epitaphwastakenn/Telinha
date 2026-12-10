@@ -4,7 +4,7 @@
 <script lang="ts">
   import { app, isDm } from '../state.svelte';
   import { clock, pulseValue, useClockWhen } from '../anim.svelte';
-  import { FONT, FONT_SM, hover, mix, rad, rgb, rgba, ts, withAlpha } from '../theme';
+  import { active, FONT, FONT_SM, hover, mix, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss, gradient } from '../style';
   import { nameStyle } from '../fonts';
   import { findTheme } from '../art/profileThemes';
@@ -152,9 +152,9 @@
       role="presentation"
       use:tip={{ text: 'Configurações', keys: 'Ctrl+,' }}
       onclick={() => settingsUi.toggle()}
-      style="--hover:{hover(p)};background:{app.settings_open ? withAlpha(p.accent, 0.16) : ''}"
+      style="--hover:{hover(p)};background:{app.settings_open ? active(p) : ''}"
     >
-      <Icon glyph={icons.SETTINGS} size={15} color={rgb(app.settings_open ? p.accent : p.muted)} />
+      <Icon glyph={icons.SETTINGS} size={15} color={rgb(app.settings_open ? p.text : p.muted)} />
     </div>
   </div>
 </div>
@@ -175,7 +175,7 @@
     width: 32px;
     height: 32px;
     flex-shrink: 0;
-    border-radius: 8px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     justify-content: center;

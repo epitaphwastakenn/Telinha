@@ -127,7 +127,7 @@
     right: 12px;
     width: 30px;
     height: 30px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     cursor: pointer;
   }
   .close:hover {

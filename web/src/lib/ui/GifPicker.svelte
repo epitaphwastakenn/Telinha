@@ -228,7 +228,7 @@
   .tab {
     height: 28px;
     padding: 0 10px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     gap: 6px;

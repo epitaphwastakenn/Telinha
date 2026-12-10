@@ -21,7 +21,7 @@
     class="zoom noshrink"
     role="presentation"
     onclick={() => profile.zoomAvatar(amount)}
-    style="width:30px;height:30px;border-radius:9999px;background:{rgba(p.glass_elevated)};border:1px solid {rgba(p.glass_border)};--hover:{hover(p)}"
+    style="width:30px;height:30px;border-radius:var(--ctl);background:{rgba(p.glass_elevated)};border:1px solid {rgba(p.glass_border)};--hover:{hover(p)}"
   >
     <Icon {glyph} size={11} />
   </div>

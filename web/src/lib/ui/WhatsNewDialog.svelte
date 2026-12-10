@@ -106,7 +106,7 @@
         <div style="display:flex;align-items:center;gap:8px">
           <div style="font-size:{ts(24)}px;font-weight:700">Novidades</div>
           <div
-            style="padding:2px 8px;border-radius:9999px;background:{withAlpha(0xffffff, 0.2)};font-size:{ts(FONT_SM)}px;font-weight:700"
+            style="padding:2px 8px;border-radius:var(--ctl-sm);background:{withAlpha(0xffffff, 0.2)};font-size:{ts(FONT_SM)}px;font-weight:700"
           >
             v{latest.version}
           </div>
@@ -221,7 +221,7 @@
     right: 12px;
     width: 30px;
     height: 30px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     justify-content: center;

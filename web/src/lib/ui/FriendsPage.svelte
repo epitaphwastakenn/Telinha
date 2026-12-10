@@ -573,7 +573,7 @@
     width: 36px;
     height: 36px;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     justify-content: center;

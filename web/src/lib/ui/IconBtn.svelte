@@ -19,7 +19,7 @@
   role="presentation"
   use:tipAction={tip}
   {onclick}
-  style="width:32px;height:32px;border-radius:{rad(9)}px;color:{rgb(on ? p.accent : p.muted)};{on ? `background:${active(p)};` : ''}--hover:{hover(p)};--text:{rgb(p.text)}"
+  style="width:32px;height:32px;border-radius:{rad(9)}px;color:{rgb(on ? p.text : p.muted)};{on ? `background:${active(p)};` : ''}--hover:{hover(p)};--text:{rgb(p.text)}"
 >
   <Icon {glyph} size={14} />
 </div>

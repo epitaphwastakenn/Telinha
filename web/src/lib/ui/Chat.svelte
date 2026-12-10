@@ -831,7 +831,7 @@
             extras.toggleReaction(message.id, reaction.emoji);
           }}
           use:tip={reactionLine(reaction.users.map((u) => app.displayName(u)), reaction.emoji)}
-          style="height:26px;padding:0 7px;border-radius:{rad(8)}px;background:{mine ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {mine ? withAlpha(p.accent, 0.8) : 'transparent'};--hover:{withAlpha(p.accent, 0.5)}"
+          style="height:24px;padding:0 6px;border-radius:{rad(8)}px;background:{mine ? withAlpha(p.accent, 0.18) : rgba(p.glass_elevated)};border:1px solid {mine ? withAlpha(p.accent, 0.8) : 'transparent'};--hover:{withAlpha(p.accent, 0.5)}"
         >
           <div style="font-size:{ts(15)}px">{reaction.emoji}</div>
           <div style="font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(mine ? p.accent : p.muted)}">{reaction.users.length}</div>
@@ -925,8 +925,8 @@
               {:else}
                 {@const name = app.selected?.name ?? ''}
                 {@const channelName = channel?.name ?? 'chat'}
-                <div class="center" style="width:68px;height:68px;border-radius:9999px;background:{rgba(p.glass_elevated)}">
-                  <LineIcon name={line.HASH} size={38} color={rgb(p.text)} />
+                <div class="center" style="width:56px;height:56px;border-radius:{rad(12)}px;background:{rgba(p.glass_elevated)}">
+                  <LineIcon name={line.HASH} size={30} color={rgb(p.text)} />
                 </div>
                 <div style="font-size:{ts(28)}px;font-weight:700;color:{rgb(p.text)}">Boas-vindas a #{channelName}!</div>
                 <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
@@ -956,7 +956,7 @@
             {@const replying = message.reply_to != null}
             {@const editing = app.chat.editing === message.id}
             {@const glow = flashGlow(message.id)}
-            {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [72, narrow ? 12 : 48, head ? 12 : 1, 1]}
+            {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [52, narrow ? 12 : 20, head ? 12 : 1, 1]}
             {@const litBg = glow != null ? withAlpha(p.accent, 0.24 * glow) : editing ? withAlpha(p.accent, 0.08) : null}
             <div
               class="row msg-row style-{style}"
@@ -984,15 +984,15 @@
             >
               {#if lit}<div class="abs" style="left:0;top:0;bottom:0;width:2px;background:{rgb(MENTION_GOLD)}"></div>{/if}
               {#if replying && style === 0}
-                <div class="abs" style="left:35px;top:22px;width:30px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
+                <div class="abs" style="left:27px;top:22px;width:18px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
               {/if}
               {#if head && (style === 0 || (style === 2 && !mine))}
-                {@const [size, left, top] = style === 2 ? [32, 12, 12] : [40, 16, replying ? 36 : 14]}
+                {@const [size, left, top] = style === 2 ? [32, 12, 12] : [24, 16, replying ? 34 : 12]}
                 <div class="abs pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="left:{left}px;top:{top}px">
                   <DecoratedAvatar user={message.author_id} version={author.version} {size} decoration={author.decoration} t={app.artT(hovered, t)} />
                 </div>
               {:else if hovered && style === 0}
-                <div class="abs" style="left:8px;width:56px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
+                <div class="abs" style="left:4px;width:44px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
               {/if}
               {#snippet body()}
                 <div class="col" style="min-width:0">
@@ -1003,7 +1003,8 @@
                   {#if head && style === 0}
                     <div style="display:flex;align-items:center;gap:8px">
                       <div class="name pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="{nameStyle(author.font, FONT + 2)}font-weight:600;color:{rgb(author.color)}">{author.name}</div>
-                      <div use:tip={look.full} style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{look.stamp}</div>
+                      <div class="grow"></div>
+                      <div class="noshrink" use:tip={look.full} style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{look.stamp}</div>
                     </div>
                   {/if}
                   {#if message.content}
@@ -1199,7 +1200,7 @@
         class="composer"
         role="presentation"
         onclick={() => input?.focus()}
-        style="border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {focused ? withAlpha(p.accent, 0.5) : 'transparent'};{app.chat.editing ? 'padding-left:14px' : ''}"
+        style="border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {focused ? withAlpha(p.accent, 0.6) : rgba(p.glass_border)};{app.chat.editing ? 'padding-left:14px' : ''}"
       >
         {#if !app.chat.editing && app.features.images}
           <div class="icon-button" role="presentation" onclick={(e) => { e.stopPropagation(); extras.choosePictures(); }} use:tip={'Mandar imagem (ou cole / arraste aqui)'} style="border-radius:{rad(6)}px;--hover:{hover(p)}">
@@ -1274,10 +1275,10 @@
 {#snippet pendingRow(pending: Pending, head: boolean)}
   {@const user = app.user!}
   {@const repliedTo = repliedName(pending.reply_to)}
-  <div class="row rel fresh" style="padding:{head ? 12 : 1}px 48px 1px 72px">
+  <div class="row rel fresh" style="padding:{head ? 12 : 1}px 20px 1px 52px">
     {#if head}
-      <div class="abs" style="left:16px;top:14px;opacity:0.6">
-        <DecoratedAvatar user={user.id} version={user.avatar_version} size={40} decoration={user.decoration} t={app.artT(false, t)} />
+      <div class="abs" style="left:16px;top:12px;opacity:0.6">
+        <DecoratedAvatar user={user.id} version={user.avatar_version} size={24} decoration={user.decoration} t={app.artT(false, t)} />
       </div>
     {/if}
     <div class="col" style="min-width:0">
@@ -1345,7 +1346,7 @@
   .older {
     padding: 0 12px;
     height: 28px;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     cursor: pointer;
@@ -1496,8 +1497,8 @@
     translate: -50% 0;
     z-index: 4;
     height: 24px;
-    padding: 0 12px;
-    border-radius: 9999px;
+    padding: 0 10px;
+    border-radius: var(--ctl);
     display: flex;
     align-items: center;
     font-weight: 600;
@@ -1572,9 +1573,9 @@
     text-decoration: underline;
   }
   .send {
-    width: 36px;
-    height: 36px;
-    border-radius: 9999px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--ctl);
   }
   .reply-line {
     height: 20px;
@@ -1711,13 +1712,13 @@
     flex-shrink: 0;
     width: 22px;
     height: 22px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     cursor: pointer;
   }
   .composer {
     position: relative;
-    min-height: 46px;
-    padding: 7px 6px;
+    min-height: 42px;
+    padding: 5px 6px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1742,9 +1743,9 @@
     transform: scale(0.94);
   }
   .attach {
-    width: 22px;
-    height: 22px;
-    border-radius: 9999px;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--ctl-sm);
     background: var(--bg);
   }
   .icon-button:hover .attach {

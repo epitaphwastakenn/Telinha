@@ -28,28 +28,28 @@
     text: app.sharing ? 'Encerrar sua transmissão' : app.dmPartner() ? 'Só este amigo vai poder assistir' : 'Escolher tela e áudio',
     keys: keysShown('compartilhar'),
   });
-  const narrow = $derived(compact ? 'width:36px;padding:0;' : '');
+  const narrow = $derived(compact ? 'width:32px;padding:0;' : '');
 </script>
 
 {#if preparing}
-  <Btn tone="secondary" {tip} onclick={() => stage.toggleShare()} style="height:32px;{compact ? '' : 'width:150px;'}">
+  <Btn tone="secondary" {tip} onclick={() => stage.toggleShare()} style="height:30px;{compact ? '' : 'width:150px;'}">
     <LoadingDots color={p.accent} />
     {#if !compact}Preparando{/if}
   </Btn>
 {:else if app.sharing}
-  <Btn tone="danger" glyph={icons.STOP} text={label} {tip} onclick={() => stage.toggleShare()} style="height:32px;{narrow}" />
+  <Btn tone="danger" glyph={icons.STOP} text={label} {tip} onclick={() => stage.toggleShare()} style="height:30px;{narrow}" />
 {:else if locked}
   <!-- No click: it only tells why. -->
   <Btn
     tone="secondary"
     tip={`Só alguns cargos podem transmitir em ${locked.name}`}
-    style="height:32px;opacity:0.6;{narrow}"
+    style="height:30px;opacity:0.6;{narrow}"
   >
     <LineIcon name={line.LOCK} size={15} color={rgb(p.muted)} />
     {#if !compact}Compartilhar tela{/if}
   </Btn>
 {:else}
-  <Btn tone="primary" {tip} onclick={() => stage.toggleShare()} style="height:32px;{narrow}">
+  <Btn tone="primary" {tip} onclick={() => stage.toggleShare()} style="height:30px;{narrow}">
     <LineIcon name={line.SHARE} size={15} color={rgb(readableName(0xffffff, p.accent))} />
     {#if !compact}Compartilhar tela{/if}
   </Btn>

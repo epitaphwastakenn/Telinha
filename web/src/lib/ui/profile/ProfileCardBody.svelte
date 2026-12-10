@@ -32,7 +32,7 @@
       ? `background:${gradient(180, rgb(theme.top), 0, rgb(theme.bottom), 1)};border:1px solid ${withAlpha(theme.accent, 0.45)};box-shadow:${elevationCss(1.2)}, ${glowCss(theme.accent, 0.22, 34)}`
       : `background:${rgb(p.panel)};border:1px solid ${rgba(p.glass_border)};box-shadow:${elevationCss(1.2)}`,
   );
-  const pill = 'padding:0 8px;height:22px;display:flex;align-items:center;gap:5px;border-radius:9999px;font-size:var(--pill-size);';
+  const pill = 'padding:0 8px;height:22px;display:flex;align-items:center;gap:5px;border-radius:var(--ctl-sm);font-size:var(--pill-size);';
 </script>
 
 <div class="rel" style="width:{CARD_W}px;border-radius:{rad(16)}px;color:{rgb(p.text)};{surface};--pill-size:{ts(11)}px">

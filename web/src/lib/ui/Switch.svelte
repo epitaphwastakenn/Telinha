@@ -24,7 +24,7 @@
     width: 38px;
     height: 22px;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: var(--ctl);
     padding: 3px;
     display: flex;
     align-items: center;
@@ -35,7 +35,7 @@
   .thumb {
     width: 16px;
     height: 16px;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     will-change: transform;
     transition:
       transform 0.24s cubic-bezier(0.34, 1.38, 0.64, 1),

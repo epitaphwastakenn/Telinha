@@ -3,7 +3,7 @@
 <script lang="ts">
   import MobilePanelButton from './MobilePanelButton.svelte';
   import { app, isDm } from '../state.svelte';
-  import { contentBg, FONT_SM, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
+  import { active, contentBg, FONT_SM, hoverBorder, rgb, rgba, ts, withAlpha } from '../theme';
   import { line } from '../icons';
   import { tip } from '../tooltip.svelte';
   import Btn from './Btn.svelte';
@@ -40,16 +40,6 @@
   const sideChat = $derived(!cinema && !isDm(group) && app.chat.stage_view && app.stageChatOn());
 </script>
 
-{#snippet chip(color: number, text: string, dot: boolean)}
-  <div
-    class="noshrink"
-    style="display:flex;align-items:center;gap:5px;padding:0 8px;height:22px;border-radius:9999px;background:{dot ? withAlpha(color, 0.12) : rgba(p.glass_elevated)};font-size:{ts(11)}px;font-weight:500;color:{rgb(dot ? color : p.muted)}"
-  >
-    {#if dot}<div style="width:6px;height:6px;border-radius:9999px;background:{rgb(color)}"></div>{/if}
-    {text}
-  </div>
-{/snippet}
-
 <div class="content rel" style="background:{cinema || (fullscreen && !app.mobile) ? '#000000' : contentBg(p)}">
   {#if fullscreen}
     <!-- Full screen: the stage alone. -->
@@ -62,17 +52,17 @@
   {:else if !isDm(group)}
     <div class="header header-wrap" class:cinema-hide={cinema} style="border-bottom:1px solid {rgba(p.glass_border)}">
       <MobilePanelButton side="left" />
-      <LineIcon name={app.chat.stage_view ? line.STAGE : line.HASH} size={20} color={rgb(p.muted)} />
+      <LineIcon name={app.chat.stage_view ? line.STAGE : line.HASH} size={18} color={rgb(p.muted)} />
       <div class="truncate" style="flex-shrink:1;min-width:40px;font-size:{ts(15)}px;font-weight:700;color:{rgb(p.text)}">{title}</div>
       {#if channel?.restricted}
         <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={14} color={rgb(p.muted)} /></div>
       {/if}
       <div class="chips">
         {#if !tight}
-          <div class="noshrink" style="width:1px;height:22px;background:{rgba(p.glass_border)}"></div>
-          {@render chip(p.muted, group.members.length === 1 ? '1 integrante' : `${group.members.length} integrantes`, false)}
-          {@render chip(p.green, `${online} online`, true)}
-          {#if app.streams.length}{@render chip(p.danger, `${app.streams.length} ao vivo`, true)}{/if}
+          <div class="noshrink" style="width:1px;height:16px;background:{rgba(p.glass_border)}"></div>
+          <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{withAlpha(p.text, 0.62)}">
+            {group.members.length === 1 ? '1 integrante' : `${group.members.length} integrantes`} · {online} online{#if app.streams.length}&nbsp;· <span style="color:{rgb(p.danger)}">{app.streams.length} ao vivo</span>{/if}
+          </div>
         {/if}
       </div>
       <ChatTools />
@@ -81,7 +71,7 @@
           tone="secondary"
           tip={compact ? 'Convidar' : null}
           onclick={() => groupAdmin.toggleInvite()}
-          style="height:32px;{compact ? 'width:36px;padding:0;' : ''}{app.invite_menu_open ? `border-color:${withAlpha(p.accent, 0.6)};background:${withAlpha(p.accent, 0.22)};` : ''}"
+          style="height:30px;{compact ? 'width:32px;padding:0;' : ''}{app.invite_menu_open ? `border-color:${hoverBorder(p)};background:${active(p)};` : ''}"
         >
           <LineIcon name={line.USER_PLUS} size={15} color={rgb(p.text)} />
           {#if !compact}<span>Convidar</span>{/if}
@@ -145,7 +135,7 @@
     border-bottom-color: transparent !important;
   }
   .header {
-    height: 48px;
+    height: 44px;
     flex-shrink: 0;
     padding: 0 16px;
     display: flex;

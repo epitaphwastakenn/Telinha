@@ -175,7 +175,7 @@
     width: 26px;
     height: 26px;
     flex-shrink: 0;
-    border-radius: 9999px;
+    border-radius: var(--ctl-sm);
     cursor: pointer;
   }
   .x:hover,
