@@ -44,10 +44,10 @@
       let watching: string | null = null;
       if (isOnline) {
         if (isMe && app.watching.size > 0) watching = [...app.watching][0];
-        else watching = viewers[member.id] ?? null;
+        else watching = viewers[member.id]?.at(-1) ?? null;
       }
       if (streaming) {
-        const audience = Object.values(viewers).filter((v) => v === member.id).length;
+        const audience = Object.values(viewers).filter((targets) => targets.includes(member.id)).length;
         const status = audience === 0 ? 'Ao vivo' : audience === 1 ? 'Ao vivo · 1 assistindo' : `Ao vivo · ${audience} assistindo`;
         return { member, streaming, color: p.danger, status, detail: audience === 0 ? null : audience === 1 ? '1 assistindo' : `${audience} assistindo`, rank: 0 };
       }

@@ -201,6 +201,7 @@ export const strokeLifetimeMs = 20_000;
 export const strokeFadeMs = 1500;
 export const drawAccessLabels = ['Todos', 'Escolher', 'Ninguém'];
 const controlsIdleMs = 2600;
+const watchingEveryMs = 20_000;
 const pipBoundsKey = 'telinha.pip.bounds';
 
 interface PipBounds {
@@ -433,6 +434,9 @@ class Stage {
   private drag_stop: (() => void) | null = null;
   private decoders: Record<string, Decoder> = {};
   private rtcViewers: Record<string, RtcViewer> = {};
+  private watchingTimer: ReturnType<typeof setInterval> | null = null;
+  private watchingSaid = new Set<string>();
+  private watchingLive = new Set<string>();
   private window_hidden = false;
 
   // ------------------------------------------------------------------ frames
@@ -1064,14 +1068,14 @@ class Stage {
   viewersOf(id: string): number {
     const group = app.selected;
     const viewers = group ? app.room_viewers[group.id] : undefined;
-    return viewers ? Object.values(viewers).filter((target) => target === id).length : 0;
+    return viewers ? Object.values(viewers).filter((targets) => targets.includes(id)).length : 0;
   }
 
   viewerNames(id: string): string[] {
     const group = app.selected;
     const viewers = group ? app.room_viewers[group.id] : undefined;
     if (!viewers) return [];
-    return Object.entries(viewers).filter(([, target]) => target === id).map(([viewer]) => app.displayName(viewer));
+    return Object.entries(viewers).filter(([, targets]) => targets.includes(id)).map(([viewer]) => app.displayName(viewer));
   }
 
   /** A tile's pin button. */
@@ -1254,6 +1258,7 @@ class Stage {
     app.watch_rooms[userId] = room;
     this.setWatching(userId, true);
     this.rtcViewers[userId]?.stop(true);
+    this.watchingLive.delete(userId);
     let sounded = false;
     const viewer = createRtcViewer({
       room,
@@ -1272,6 +1277,10 @@ class Stage {
           playSound('SomeoneStartedWatchingYourStream.mp3', app.settings);
         }
         void invoke('watch_ready', { room, user: userId }).catch(() => {});
+        if (!this.watchingLive.has(userId)) {
+          this.watchingLive.add(userId);
+          this.sayWatching();
+        }
       },
       onEnded: (error) => {
         if (this.rtcViewers[userId] === viewer) this.watchEnded(userId, error);
@@ -1280,6 +1289,27 @@ class Stage {
     this.rtcViewers[userId] = viewer;
     this.startStats();
     this.updateWatchVisibility();
+  }
+
+  sayWatching(only?: string) {
+    const rooms: Record<string, string[]> = {};
+    for (const user of this.watchingLive) {
+      const room = app.watch_rooms[user];
+      if (room) (rooms[room] ??= []).push(user);
+    }
+    for (const room of only ? [only] : new Set([...Object.keys(rooms), ...this.watchingSaid])) {
+      const targets = rooms[room] ?? [];
+      if (!targets.length && !this.watchingSaid.has(room)) continue;
+      void invoke('room_signal', { room, payload: JSON.stringify({ type: 'stream.watching', targets }) }).catch(() => {});
+      if (targets.length) this.watchingSaid.add(room);
+      else this.watchingSaid.delete(room);
+    }
+    const any = Object.keys(rooms).length > 0;
+    if (any && !this.watchingTimer) this.watchingTimer = setInterval(() => this.sayWatching(), watchingEveryMs);
+    if (!any && this.watchingTimer) {
+      clearInterval(this.watchingTimer);
+      this.watchingTimer = null;
+    }
   }
 
   /** Mirrors the monitor being shared straight from a local capture: no network, no
@@ -1325,6 +1355,8 @@ class Stage {
     const viewer = this.rtcViewers[user];
     if (!viewer) return false;
     delete this.rtcViewers[user];
+    this.watchingLive.delete(user);
+    this.sayWatching();
     viewer.stop(paused);
     return true;
   }
@@ -2806,6 +2838,9 @@ class Stage {
   handleRoomEvent(roomId: string, event: RoomEvent) {
     const me = app.me();
     switch (event.type) {
+      case 'room.snapshot':
+        this.sayWatching(roomId);
+        return;
       case 'stage.ping': {
         const sender = event.user_id;
         const target = event.target;
