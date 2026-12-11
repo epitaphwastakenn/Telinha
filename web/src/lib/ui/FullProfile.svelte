@@ -280,6 +280,9 @@
           </div>
         {/if}
       </div>
+      {#if theme}
+        <AmbienceCanvas id={theme.id} radius={radius} front {t} />
+      {/if}
       <div
         class="close abs center"
         role="presentation"

@@ -9,7 +9,13 @@
 </script>
 
 {#if known}
-  <div class="inset0" style="border-radius:{rad(radius)}px;overflow:hidden;opacity:{opacity};pointer-events:none">
+  <div class="plate inset0" style="border-radius:{rad(radius)}px;overflow:hidden;opacity:{opacity};pointer-events:none">
     <ArtCanvas kind="nameplate" id={known} radius={rad(radius)} {t} style="inset:0;width:100%;height:100%" />
   </div>
 {/if}
+
+<style>
+  .plate ~ :global(*) {
+    text-shadow: 0 1px 2px #000000b0;
+  }
+</style>

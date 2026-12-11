@@ -1,204 +1,118 @@
-// Oceano: rolling waves with a jellyfish, a school of fish and kelp; a ring of water
-// with foam and a fish swimming around the avatar; light rippling down the card.
+import { Pen, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Pt } from '../pen';
+import { cardEdge, each, edgeSweep, glowRing, plate, ridge, twinkles } from '../kit';
 
-import { Pen, fade, grad, hash, polar, solid, wave, clamp, TAU, PI } from '../pen';
-import type { Pt } from '../pen';
-
-/** `x as usize`: truncates toward zero and saturates negatives to 0. */
-const usize = (x: number) => Math.max(0, Math.trunc(x));
-
-export function nameplate(p: Pen, r: number, t: number): void {
-  const [w, h] = [p.w, p.h];
-  // Deep water, lighter towards the surface and the art.
-  p.rect(0, 0, w, h, r, grad(90, 0x0c4a6e, 0.12, 0x075985, 0.88));
-  p.rect(0, 0, w, h, r, grad(180, 0x7dd3fc, 0.16, 0x020617, 0.4));
-  // Caustics: light rippling under the surface.
-  for (let k = 0; k < 3; k++) {
-    const y0 = h * (0.1 + k * 0.1);
-    const ripple: Pt[] = [];
-    for (let i = 0; i <= 40; i++) {
-      const x = w * (0.34 + (0.6 * i) / 40);
-      const f = x / h;
-      ripple.push([x, y0 + Math.sin(f * (3.1 + k) + t * (1.1 + k * 0.3)) * h * 0.035 + Math.sin(f * 7.3 - t * 1.7) * h * 0.015]);
-    }
-    p.line(ripple, 0.7, grad(90, 0xe0f2fe, 0, 0xe0f2fe, 0.26 - k * 0.07));
-  }
-  // Sun rays from the surface.
-  for (let i = 0; i < 3; i++) {
-    const x = w * (0.52 + i * 0.15) + Math.sin(t * 0.4 + i * 2) * h * 0.2;
-    const [top, bottom] = [h * 0.12, h * 0.4];
-    const shine = 0.08 + 0.14 * wave(t * 0.7 + i * 1.3);
-    p.poly(
-      [[x - top, 0], [x + top, 0], [x + bottom + h * 0.3, h], [x - bottom + h * 0.3, h]],
-      grad(180, 0xe0f2fe, shine, 0xe0f2fe, 0),
-    );
-  }
-  // A jellyfish drifting in the back.
-  const [jx, jy] = [w * 0.6 + Math.sin(t * 0.23) * h * 0.3, h * (0.36 + Math.sin(t * 0.5) * 0.08)];
-  p.jelly(jx, jy, h * 0.26, t, 0xf0abfc, 0.6);
-  // Rolling waves, back to front, with a little school of fish between them.
-  const waves: [number, number, number, number, number][] = [
-    [0.4, 0x7dd3fc, 0.45, 0.9, 1],
-    [0.56, 0x0ea5e9, 0.62, -0.7, 1.3],
-    [0.72, 0x075985, 0.92, 0.55, 1.7],
-  ];
-  waves.forEach(([level, color, alpha, speed, freq], k) => {
-    const phase = t * speed + k * 1.9;
-    const top = (x: number) =>
-      h * level + Math.sin(((x / h) * 2.4) / freq + phase) * h * 0.07 + Math.sin(((x / h) * 5.3) / freq - phase * 1.4) * h * 0.025;
-    p.band(w * 0.26, w, r, top, () => h, grad(90, color, 0, color, alpha));
-    const crest: Pt[] = [];
-    for (let i = 0; i <= 48; i++) {
-      const x = w * (0.42 + (0.56 * i) / 48);
-      crest.push([x, top(x)]);
-    }
-    p.line(crest, 0.9, grad(90, 0xe0f2fe, 0, 0xe0f2fe, 0.55 - k * 0.12));
-    // Glints riding the crest.
-    for (let g = 0; g < 2; g++) {
-      const life = (t * (0.35 + g * 0.1) + k * 0.37 + g * 0.5) % 1;
-      const x = w * (0.5 + hash(g + k * 2 + usize(t * 0.35 + k) * 5, 70) * 0.45);
-      const shine = Math.sin(life * PI);
-      p.sparkle(x, top(x) - 0.5, h * 0.06 * shine, 0, solid(0xffffff, shine * (0.9 - k * 0.2)));
-    }
-    if (k === 0) {
-      for (let i = 0; i < 4; i++) {
-        const lap = (t * 0.045 + hash(i, 71) * 0.15) % 1;
-        const x = w * (1.02 - lap * 0.62) + (i % 2) * h * 0.25;
-        const y = h * (0.5 + hash(i, 72) * 0.12) + Math.sin(t * 2 + i) * h * 0.025;
-        const edge = clamp(Math.min(lap / 0.12, (1 - lap) / 0.12), 0, 1);
-        p.fish(x, y, h * 0.16, -1, t + i, 0xfdba74, 0xf97316, edge * 0.95);
-      }
+function shafts(p: Pen, x0: number, x1: number, top: number, reach: number, count: number, salt: number, alpha: number): void {
+  p.add((q) => {
+    for (let i = 0; i < count; i++) {
+      const x = x0 + (x1 - x0) * ((i + hash(i, salt) * 0.7) / count);
+      const wide = reach * (0.05 + hash(i, salt + 1) * 0.09);
+      const lean = reach * 0.42;
+      q.poly([[x - wide * 0.3, top], [x + wide * 0.3, top], [x - lean + wide, top + reach], [x - lean - wide, top + reach]], linear(180, [[0, 0xe0fbff, alpha * (0.5 + hash(i, salt + 2) * 0.5)], [1, 0x67e8f9, 0]]));
     }
   });
-  // Kelp swaying in front, clear of the rounded corner.
-  for (let i = 0; i < 3; i++) {
-    const x = w - r - h * (0.2 + i * 0.18);
-    p.kelp(x, h + 1, h * (0.55 + hash(i, 73) * 0.3), Math.max(h * 0.035, 0.8), t + i * 0.7, 0x064e3b, 0.85);
+}
+
+function bubble(p: Pen, x: number, y: number, r: number, alpha: number): void {
+  if (!(r > 0.3)) return;
+  p.add((q) => q.glow(x, y, r * 1.5, 0x67e8f9, alpha * 0.3));
+  p.fill((s) => s.circle(x, y, r), radial(0.36, 0.32, 1.1, [[0, 0xffffff, alpha * 0.5], [0.4, 0xa5f3fc, alpha * 0.1], [0.82, 0x67e8f9, alpha * 0.16], [1, 0xecfeff, alpha * 0.85]]));
+  p.circle(x - r * 0.34, y - r * 0.36, Math.max(r * 0.2, 0.3), solid(0xffffff, alpha * 0.9));
+}
+
+function bubbles(p: Pen, count: number, salt: number, t: number, x: (seed: number) => number, y0: number, rise: number, size: number, sway: number): void {
+  each(count, salt, t, 0.16, (life, i, seed) => {
+    const bx = x(seed) + Math.sin(life * 8 + i * 1.9) * sway;
+    bubble(p, bx, y0 - rise * life, size * (0.5 + hash(seed, 7) * 0.8) * (0.7 + life * 0.4), Math.min(life * 6, 1) * Math.min((1 - life) * 5, 1));
+  });
+}
+
+function swimmer(p: Pen, x: number, y: number, len: number, t: number, alpha: number): void {
+  const beat = Math.sin(t * 8) * len * 0.1;
+  p.poly([[x - len * 0.3, y], [x - len * 0.62, y - len * 0.2 + beat], [x - len * 0.62, y + len * 0.2 + beat]], solid(0x0b3b5c, alpha));
+  p.fill((s) => s.ellipse(x, y, len * 0.42, len * 0.17), linear(180, [[0, 0x67e8f9, alpha], [1, 0x0b3b5c, alpha]]));
+}
+
+function swell(p: Pen, c: number, base: number, amp: number, lobes: number, turn: number, colors: [number, number], alpha: number): void {
+  const outer: Pt[] = [];
+  const inner: Pt[] = [];
+  for (let i = 0; i <= 96; i++) {
+    const a = (i / 96) * TAU;
+    const lift = amp * (0.55 + 0.45 * Math.sin(a * lobes + turn) * Math.cos(a * (lobes - 3) - turn * 0.6));
+    outer.push(polar(c, c, a, base + Math.max(lift, 0)));
+    inner.unshift(polar(c, c, a, base - amp * 0.4));
   }
-  // Bubbles.
-  for (let i = 0; i < 8; i++) {
-    const life = (t * (0.2 + hash(i, 10) * 0.18) + hash(i, 11)) % 1;
-    const x = w * (0.4 + hash(i, 12) * 0.56) + Math.sin(life * 7 + i) * h * 0.06;
-    const s = h * (0.05 + hash(i, 13) * 0.06) * (0.6 + life * 0.5);
-    const alpha = fade(life);
-    p.circle(x, h * (1 - life * 1.05), s, solid(0x67e8f9, alpha * 0.15));
-    p.ring(x, h * (1 - life * 1.05), s, 0.8, 0xe0f2fe, alpha * 0.8);
-    p.circle(x - s * 0.3, h * (1 - life * 1.05) - s * 0.3, s * 0.25, solid(0xffffff, alpha * 0.8));
-  }
+  p.poly([...outer, ...inner], radial(0.5, 0.5, 1, [[0, colors[1], alpha], [0.7, colors[1], alpha], [0.9, colors[0], alpha * 0.7], [1, colors[0], alpha * 0.2]]));
+  p.add((q) => q.line(outer, Math.max(amp * 0.3, 0.6), solid(0xa5f3fc, alpha * 0.22)));
+}
+
+export function nameplate(p: Pen, r: number, t: number): void {
+  const at = plate(p, 'oceano-placa', [[0, 0x051f38, 0.3], [0.5, 0x073457, 0.9], [1, 0x0b4a75, 1]], (q, { w, h, X }) => {
+    q.rect(0, 0, w, h, 0, linear(180, [[0, 0x2aa7dc, 1], [0.4, 0x0e6f9c, 1], [1, 0x062a4a, 1]]));
+    q.add(() => q.blob(X(1.4), -h * 0.1, h * 2.6, h * 0.7, 0xa5f3fc, 0.55));
+    const floor = (x: number) => h * (0.86 + 0.07 * Math.sin(x / (h * 0.9)) + 0.04 * Math.sin(x / (h * 0.33) + 1));
+    ridge(q, X(5), w, (x) => floor(x) - h * 0.1, h, linear(180, [[0, 0x0d5578, 1], [1, 0x062a4a, 1]]), 2);
+    ridge(q, X(5), w, floor, h, linear(180, [[0, 0x0a3b5a, 1], [1, 0x041c33, 1]]), 2);
+    q.add(() => q.outline((s) => s.smooth(Array.from({ length: 18 }, (_, i) => [X(5) + ((w - X(5)) * i) / 17, floor(X(5) + ((w - X(5)) * i) / 17)] as Pt), false), Math.max(h * 0.02, 0.6), solid(0x67e8f9, 0.35)));
+  });
+  const { w, h, X, from, to } = at;
+  const fade = (x: number) => clamp((x / w - from) / (to - from), 0, 1);
+  const rays = p.sprite('oceano-raios', h * 4.4, h, (q) => shafts(q, h * 0.9, h * 4.3, 0, h * 1.05, 9, 4, 0.34));
+  p.add((q) => {
+    q.stamp(rays, X(4.4) + Math.sin(t * 0.3) * h * 0.1, 0, (0.55 + 0.4 * wave(t * 0.7)) * 0.9);
+    q.stamp(rays, X(4.1) - Math.sin(t * 0.23) * h * 0.14, 0, (0.5 + 0.4 * wave(t * 0.7 + 2)) * 0.6);
+  });
+  for (const [u, tall, phase] of [[0.5, 0.62, 0], [0.95, 0.44, 1.3], [3.2, 0.5, 2.2]]) p.kelp(X(u), h * 0.98, h * tall, Math.max(h * 0.035, 0.8), t * 0.8 + phase, 0x0f766e, 0.9);
+  p.jelly(X(2.15) + Math.sin(t * 0.3) * h * 0.2, h * (0.4 + 0.08 * Math.sin(t * 0.8)), h * 0.34, t, 0xc4b5fd, 0.85);
+  each(5, 14, t, 0.045, (life, i, seed) => {
+    const x = X(5.2 - life * 5.6 + (i % 3) * 0.22);
+    const y = h * (0.3 + hash(seed, 1) * 0.12 + ((i * 7) % 5) * 0.045) + Math.sin(t * 1.1 + i) * h * 0.02;
+    swimmer(p, x, y, h * (0.16 + hash(i, 2) * 0.06), t + i, 0.85 * fade(x));
+  }, 0);
+  bubbles(p, 9, 20, t, (seed) => X(0.2 + hash(seed, 1) * 3.6), h * 1.05, h * 1.1, h * 0.07, h * 0.05);
+  twinkles(p, 2, (i, n) => [X(0.4 + hash(i * 5 + n, 7) * 3), h * (0.1 + hash(i * 5 + n, 8) * 0.2)], h * 0.18, 20, t, 0xa5f3fc, 0.5);
 }
 
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
-  // Width of the main ring, which hugs the photo from the outside.
-  const w = Math.max(s * 0.07, 1.6);
-  if (front) {
-    oceanFish(p, c, s, w, t, true);
-    // Glints on the water.
-    for (let i = 0; i < 3; i++) {
-      const life = (t * 0.8 + i / 3) % 1;
-      const n = usize(t * 0.8 + i / 3) * 3 + i;
-      const [x, y] = polar(c, c, hash(n, 74) * TAU, c + w * (1.4 + hash(n, 75) * 0.5));
-      const k = Math.sin(life * PI) ** 2;
-      p.sparkle(x, y, s * 0.06 * k, 0, solid(0xffffff, k));
-    }
-    for (let i = 0; i < 5; i++) {
-      const life = (t * (0.4 + hash(i, 12) * 0.25) + hash(i, 13)) % 1;
-      const x = s * (0.75 + hash(i, 14) * 0.35) + Math.sin(life * 8 + i) * w;
-      const y = s * (1.05 - life * 1.35);
-      const r = s * (0.05 + hash(i, 15) * 0.06) * (0.6 + life * 0.5);
-      const alpha = fade(life);
-      p.circle(x, y, r, solid(0x67e8f9, alpha * 0.18));
-      p.ring(x, y, r, Math.max(s * 0.014, 0.7), 0xcffafe, alpha * 0.9);
-      p.circle(x - r * 0.35, y - r * 0.35, r * 0.28, solid(0xffffff, alpha * 0.85));
-    }
-  } else {
-    p.glow(c, c, c * 1.45, 0x0ea5e9, 0.45);
-    // Two layers of water with wavy edges, surf running around the outer one.
-    const layers: [number, number, number, number, number, number][] = [
-      [1.75, 0.32, 10, 1.6, 0x38bdf8, 0x1e3a8a],
-      [1.05, 0.22, 13, -2.2, 0xa5f3fc, 0x0284c7],
-    ];
-    for (const [reach, amp, lobes, speed, from, to] of layers) {
-      const shape: Pt[] = [];
-      for (let i = 0; i <= 96; i++) {
-        const a = (i / 96) * TAU;
-        shape.push(polar(c, c, a, c + w * (reach + amp * Math.sin(a * lobes + t * speed))));
-      }
-      for (let i = 48; i >= 0; i--) shape.push(polar(c, c, (i / 48) * TAU, c * 0.95));
-      p.poly(shape, grad(135, from, 1, to, 1));
-    }
-    // Foam along the inner crest.
-    const foam: Pt[] = [];
-    for (let i = 0; i <= 96; i++) {
-      const a = (i / 96) * TAU;
-      foam.push(polar(c, c, a, c + w * (1.05 + 0.22 * Math.sin(a * 13 - t * 2.2))));
-    }
-    p.line(foam, Math.max(s * 0.012, 0.5), solid(0xf0f9ff, 0.6));
-    for (let i = 0; i < 3; i++) {
-      const head = t * 1.2 + (i * TAU) / 3;
-      p.trail(c, c, c + w * 1.6, head, 0.8, w * 0.4, 0xf0f9ff, 0.85);
-    }
-    oceanFish(p, c, s, w, t, false);
+  const w = Math.max(s * 0.075, 1.8);
+  const small = s < 40;
+  if (!front) {
+    p.add((q) => {
+      q.blob(c, c, c * 1.8, c * 1.8, 0x0369a1, 0.6);
+      q.blob(c, c * 0.8, c * 1.3, c * 1.3, 0x22d3ee, 0.2 + 0.08 * wave(t));
+    });
+    swell(p, c, c + w * 1.5, w * 2.3, 7, t * 0.9, [0x0ea5e9, 0x075985], 0.75);
+    swell(p, c, c + w * 1.1, w * 1.7, 9, -t * 1.2 + 1, [0x67e8f9, 0x0891b2], 0.85);
+    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xa5f3fc, 0x22d3ee, 0x0ea5e9, 0x2dd4bf, 0x38bdf8, 0x67e8f9], u + t * 0.07));
+    return;
   }
-}
-
-/**
- * A little fish circling the avatar: in front of it on the lower half of its loop,
- * behind it on the upper half.
- */
-function oceanFish(p: Pen, c: number, s: number, w: number, t: number, front: boolean): void {
-  const a = t * 0.7;
-  const near = Math.sin(a) > 0;
-  if (near !== front) return;
-  const [x, y] = [c + Math.cos(a) * (c + w * 2.2), c + Math.sin(a) * (c + w * 0.9) * 0.55 + s * 0.12];
-  const depth = 0.75 + Math.sin(a) * 0.25;
-  // Swimming counterclockwise as seen from the front: left on the near side.
-  const dir = near ? -1 : 1;
-  p.fish(x, y, s * 0.2 * depth, dir, t, 0xfdba74, 0xf97316, near ? 1 : 0.75);
+  bubbles(p, small ? 4 : 9, 30, t, (seed) => c + (hash(seed, 1) < 0.5 ? -1 : 1) * c * (1.02 + hash(seed, 2) * 0.55), s * 1.15, s * 1.35, s * 0.05, s * 0.03);
+  twinkles(p, small ? 2 : 3, (i, n) => polar(c, c, hash(i * 3 + n, 5) * TAU, c * (1.3 + hash(n + i, 6) * 0.4)), s * (small ? 0.2 : 0.13), 40, t, 0xcffafe);
 }
 
 export function ambience(p: Pen, radius: number, t: number): void {
   const [w, h] = [p.w, p.h];
-  // Light rippling down from the surface.
-  for (let k = 0; k < 3; k++) {
-    const y0 = h * (0.04 + k * 0.035);
-    const ripple: Pt[] = [];
-    for (let i = 0; i <= 48; i++) {
-      const x = radius + ((w - radius * 2) * i) / 48;
-      const f = x / 40;
-      ripple.push([x, y0 + Math.sin(f * (1.3 + k * 0.4) + t * (0.9 + k * 0.25)) * 5 + Math.sin(f * 3.1 - t * 1.4) * 2]);
-    }
-    p.line(ripple, 0.8, solid(0xe0f2fe, 0.1 - k * 0.025));
+  const back = p.sprite('oceano-fundo', w, h, (q) => {
+    q.add(() => {
+      q.blob(w * 0.6, -h * 0.02, w * 0.9, h * 0.2, 0x38bdf8, 0.4);
+      q.blob(w * 0.2, h * 1.0, w * 0.7, h * 0.2, 0x0f766e, 0.3);
+    });
+    shafts(q, w * 0.3, w * 1.2, 0, h * 0.9, 8, 6, 0.16);
+  }, 0.6);
+  p.add((q) => q.stamp(back, Math.sin(t * 0.2) * w * 0.015, 0, 0.75 + 0.25 * wave(t * 0.6)));
+  bubbles(p, 14, 50, t * 0.6, (seed) => w * hash(seed, 1), h * 1.04, h * 1.0, clamp(w * 0.016, 2.5, 7), 6);
+  twinkles(p, 2, (i, n) => [w * (0.1 + hash(i * 3 + n, 37) * 0.8), h * (0.3 + hash(i * 3 + n, 38) * 0.6)], clamp(w * 0.03, 5, 12), 36, t, 0xa5f3fc, 0.3);
+}
+
+export function frame(p: Pen, radius: number, t: number): void {
+  const [w, h] = [p.w, p.h];
+  const tone = linear(170, [[0, 0xa5f3fc, 0.95], [0.4, 0x22d3ee, 0.5], [0.75, 0x0ea5e9, 0.6], [1, 0x67e8f9, 0.95]]);
+  const u = cardEdge(p, 'oceano-moldura', radius, tone, 0x0ea5e9);
+  for (const [lift, speed, color, alpha] of [[15, 1.1, 0x0ea5e9, 0.3], [10, -1.5, 0x67e8f9, 0.34]] as [number, number, number, number][]) {
+    const crest = (x: number) => h - (lift + 3.5 * Math.sin(x / (17 * u) + t * speed) + 2 * Math.sin(x / (7 * u) - t * speed * 1.4)) * u;
+    ridge(p, 0, w, crest, h, linear(180, [[0, color, alpha], [1, color, alpha * 0.3]]), 3);
+    p.add((q) => q.line(Array.from({ length: 41 }, (_, i) => [(w * i) / 40, crest((w * i) / 40)] as Pt), 1, solid(0xecfeff, 0.28)));
   }
-  for (let i = 0; i < 3; i++) {
-    const x = w * (0.2 + i * 0.3) + Math.sin(t * 0.25 + i * 2) * w * 0.08;
-    const shine = 0.05 + 0.06 * wave(t * 0.5 + i * 1.7);
-    const [top, bottom] = [w * 0.05, w * 0.16];
-    p.poly(
-      [[x - top, 0], [x + top, 0], [x + bottom + w * 0.15, h * 0.75], [x - bottom + w * 0.15, h * 0.75]],
-      grad(180, 0xe0f2fe, shine, 0xe0f2fe, 0),
-    );
-  }
-  // Fish passing by now and then, far in the back.
-  for (let i = 0; i < 3; i++) {
-    const lap = (t * (0.025 + hash(i, 41) * 0.015) + hash(i, 42)) % 1;
-    const dir = i % 2 === 0 ? 1 : -1;
-    const x = dir > 0 ? -20 + lap * (w + 40) : w + 20 - lap * (w + 40);
-    const y = h * (0.3 + hash(i, 43) * 0.45) + Math.sin(t * 1.3 + i) * 4;
-    const edge = clamp(Math.min((x - radius) / 30, (w - radius - x) / 30), 0, 1);
-    p.fish(x, y, 11 + hash(i, 44) * 5, dir, t + i, 0x7dd3fc, 0x38bdf8, edge * 0.22);
-  }
-  // Kelp in the lower corners.
-  for (let i = 0; i < 4; i++) {
-    const x = i < 2 ? radius + 4 + i * 9 : w - radius - 4 - (i - 2) * 9;
-    p.kelp(x, h - radius * 0.6, h * (0.16 + hash(i, 45) * 0.1), 1.6, t + i, 0x0d9488, 0.2);
-  }
-  for (let i = 0; i < 12; i++) {
-    const life = (t * (0.05 + hash(i, 10) * 0.05) + hash(i, 11)) % 1;
-    const x = w * hash(i, 12) + Math.sin(life * 7 + i) * 8;
-    const r = 2.5 + hash(i, 13) * 4.5;
-    const y = h * (1.05 - life * 1.1);
-    p.ring(x, y, r, 0.9, 0xe0f2fe, fade(life) * 0.4);
-    p.circle(x - r * 0.35, y - r * 0.35, r * 0.25, solid(0xffffff, fade(life) * 0.35));
-  }
+  edgeSweep(p, t, 0.06, 0xa5f3fc, u);
+  bubbles(p, 6, 80, t, (seed) => (hash(seed, 1) < 0.5 ? 14 * u + hash(seed, 2) * 26 * u : w - 14 * u - hash(seed, 2) * 26 * u), h - 6 * u, 70 * u, 3.4 * u, 3 * u);
 }

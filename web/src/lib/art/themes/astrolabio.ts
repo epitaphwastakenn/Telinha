@@ -1,374 +1,146 @@
-// Astrolábio: an arcane celestial astrolabe of counter-rotating golden degree rings,
-// glowing astral-cyan octagram chords, tilted 3D armillary orbits and living star-chart
-// constellations over midnight sapphire.
+import { Pen, clamp, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
+import { cardEdge, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
 
-import {
-  FRAC_PI_2,
-  PI,
-  Pen,
-  TAU,
-  clamp,
-  cycle,
-  fade,
-  grad,
-  hash,
-  mix,
-  polar,
-  remEuclid,
-  solid,
-  wave,
-  type Pt,
-} from '../pen';
+const gold = 0xfcd34d;
+const pale = 0xfff7d6;
+const cyan = 0x67e8f9;
+const lilac = 0xc4b5fd;
+const iris = [0xfde68a, 0x67e8f9, 0xc4b5fd, 0xf0abfc, 0xfde68a, 0x5eead4];
 
-const GOLD = 0xfde68a;
-const AMBER = 0xf59e0b;
-const CYAN = 0x67e8f9;
-const SKY = 0x38bdf8;
-const VIOLET = 0xc084fc;
-const IVORY = 0xfffbeb;
-
-/** Engraved degree ticks around radius `r`, every third tick longer and tipped with a golden bead. */
-function degreeTicks(p: Pen, cx: number, cy: number, r: number, count: number, rot: number, stroke: number, alpha: number) {
-  if (!(r >= 3 && stroke > 0 && alpha > 0.01)) return;
-  for (let i = 0; i < count; i++) {
-    const major = i % 3 === 0;
-    const a = rot + (i / count) * TAU;
-    const len = r * (major ? 0.13 : 0.065);
-    if (len < 0.4) continue;
-    const p0 = polar(cx, cy, a, r);
-    const p1 = polar(cx, cy, a, r + len);
-    const col = major ? GOLD : mix(GOLD, CYAN, 0.35);
-    p.line([p0, p1], stroke * (major ? 1.15 : 0.75), solid(col, alpha * (major ? 0.9 : 0.5)));
-    if (major && r >= 12) {
-      const tip = polar(cx, cy, a, r + len + stroke * 1.4);
-      p.circle(tip[0], tip[1], Math.max(stroke * 1.15, 0.55), solid(IVORY, alpha * 0.85));
+function dial(p: Pen, key: string, r: number, ticks: number): Sprite | undefined {
+  const span = r * 2.2;
+  return p.sprite(key, span, span, (q) => {
+    const m = span / 2;
+    const thin = clamp(r * 0.012, 0.5, 1.1);
+    q.add(() => q.ring(m, m, r * 0.93, r * 0.16, gold, 0.08));
+    q.ring(m, m, r, thin, pale, 0.7);
+    q.ring(m, m, r * 0.86, thin, gold, 0.45);
+    for (let i = 0; i < ticks; i++) {
+      const a = (i / ticks) * TAU;
+      const major = i % 5 === 0;
+      q.line([polar(m, m, a, r * (major ? 0.87 : 0.93)), polar(m, m, a, r * 0.995)], thin * (major ? 1.5 : 1), solid(major ? pale : gold, major ? 0.9 : 0.55));
     }
-  }
-}
-
-/** Two interlocked squares forming an 8-point arcane octagram inside radius `r`. */
-function octagram(p: Pen, cx: number, cy: number, r: number, rot: number, stroke: number, alpha: number) {
-  if (!(r >= 2.5 && stroke > 0 && alpha > 0.01)) return;
-  for (let sq = 0; sq < 2; sq++) {
-    const base = rot + sq * (PI / 4);
-    const pts: Pt[] = [];
-    for (let k = 0; k <= 4; k++) pts.push(polar(cx, cy, base + k * FRAC_PI_2, r));
-    p.neon([pts], stroke, sq === 0 ? SKY : CYAN, alpha * 0.78);
-  }
-  if (r >= 6) {
-    for (let k = 0; k < 8; k++) {
-      const [vx, vy] = polar(cx, cy, rot + k * (PI / 4), r);
-      p.circle(vx, vy, Math.max(stroke * 1.35, 0.6), solid(GOLD, alpha * 0.95));
-    }
-  }
-}
-
-/** Complete astrolabe mechanism centered at `(cx, cy)` with outer radius `r`. */
-function astrolabeSeal(p: Pen, cx: number, cy: number, r: number, t: number, alpha: number) {
-  if (!(r >= 3 && alpha > 0.01)) return;
-  const pulse = wave(t * 1.2);
-  const thin = Math.max(r * 0.038, 0.55);
-
-  // Ambient celestial aura
-  p.glow(cx, cy, r * 2.1, SKY, alpha * (0.28 + pulse * 0.08));
-  p.glow(cx, cy, r * 1.35, AMBER, alpha * (0.24 + pulse * 0.08));
-
-  // Outer segmented arcs turning clockwise
-  for (let k = 0; k < 4; k++) {
-    const a0 = t * 0.16 + k * FRAC_PI_2 + 0.16;
-    p.arc(cx, cy, r * 1.18, a0, a0 + 1.05, thin * 0.95, solid(GOLD, alpha * 0.68));
-  }
-
-  // Main brass rim + counter-rotating degree ticks
-  p.ring(cx, cy, r, thin * 1.35, GOLD, alpha * 0.92);
-  p.ring(cx, cy, r * 0.84, thin * 0.75, CYAN, alpha * 0.48);
-  degreeTicks(p, cx, cy, r, 24, -t * 0.11, thin * 0.85, alpha * 0.85);
-
-  // Glowing inscribed octagram
-  octagram(p, cx, cy, r * 0.78, t * 0.14, thin * 0.85, alpha);
-
-  // Inner eccentric ecliptic circle
-  const eclA = -t * 0.24;
-  const [ex, ey] = polar(cx, cy, eclA, r * 0.16);
-  p.ring(ex, ey, r * 0.46, thin * 0.9, GOLD, alpha * 0.75);
-
-  // Sweeping golden alidade pointer rule across the center
-  const ruleA = t * 0.29 + 0.6;
-  const [dx, dy] = [Math.cos(ruleA), Math.sin(ruleA)];
-  const [nx, ny] = [-dy, dx];
-  const rw = Math.max(thin * 1.45, 0.7);
-  const reach = r * 0.94;
-  p.poly(
-    [
-      [cx - dx * reach, cy - dy * reach],
-      [cx + nx * rw, cy + ny * rw],
-      [cx + dx * reach, cy + dy * reach],
-      [cx - nx * rw, cy - ny * rw],
-    ],
-    grad(90, IVORY, alpha * 0.95, AMBER, alpha * 0.85),
-  );
-
-  // Radiant astral core
-  p.glow(cx, cy, r * 0.42, IVORY, alpha * 0.75);
-  p.sparkle(cx, cy, Math.max(r * 0.28 * (0.85 + 0.2 * pulse), 0.5), t * 0.2, solid(IVORY, alpha));
-  p.circle(cx, cy, Math.max(r * 0.08, 0.45), solid(0xffffff, alpha));
-}
-
-/** Faceted diamond rune gem at `(x, y)` aligned along angle `a`. */
-function cardinalGem(p: Pen, x: number, y: number, r: number, a: number, color: number, alpha: number) {
-  if (!(r >= 0.6 && alpha > 0.01)) return;
-  const [s, c] = [Math.sin(a), Math.cos(a)];
-  const at = (u: number, v: number): Pt => [x + u * c - v * s, y + u * s + v * c];
-  p.glow(x, y, r * 2.2, color, alpha * 0.55);
-  p.poly([at(r * 1.25, 0), at(0, r * 0.72), at(-r * 0.95, 0), at(0, -r * 0.72)], grad(135, IVORY, alpha, color, alpha * 0.95));
-  p.poly([at(r * 1.25, 0), at(0, r * 0.72), at(0, 0)], solid(0xffffff, alpha * 0.35));
-}
-
-export function nameplate(p: Pen, r: number, t: number) {
-  const [w, h] = [p.w, p.h];
-  if (!(w >= 4 && h >= 4)) return;
-
-  // Deep sapphire-indigo velvet backdrop warming toward the astrolabe on the right.
-  p.plate(r, grad(90, 0x151d42, 0.22, 0x1b143a, 0.96));
-  const cx = w - r * 0.35 - h * 1.18;
-  const cy = h * 0.5;
-  const sr = h * 0.31;
-
-  const auraX = Math.max(cx - h * 2.2, 0);
-  if (w > auraX + 1) {
-    p.rect(auraX, 0, w - auraX, h, r, grad(90, 0x1e3a8a, 0, 0x311042, 0.42));
-  }
-
-  // Living star-chart constellation lines across the middle-right
-  const nodes: Pt[] = [
-    [0.36, 0.28],
-    [0.45, 0.68],
-    [0.54, 0.34],
-    [0.63, 0.74],
-    [0.69, 0.24],
-    [0.76, 0.58],
-  ];
-  const screenNodes: Pt[] = nodes.map(([fx, fy]) => {
-    const drift = Math.sin(t * 0.45 + fx * 9) * h * 0.025;
-    return [w * fx, clamp(h * fy + drift, 2, Math.max(h - 2, 2))];
   });
-  const edges: [number, number][] = [
-    [0, 1],
-    [1, 2],
-    [2, 3],
-    [2, 4],
-    [4, 5],
-    [3, 5],
-  ];
-  edges.forEach(([i0, i1], i) => {
-    const shimmer = 0.14 + 0.22 * wave(t * 1.1 - i * 0.8) ** 2;
-    p.line([screenNodes[i0], screenNodes[i1]], Math.max(h * 0.014, 0.55), solid(CYAN, shimmer));
+}
+
+function hoop(p: Pen, cx: number, cy: number, rx: number, ry: number, tilt: number, from: number, to: number, width: number, color: number, alpha: number): void {
+  const points = Pen.ellipsePoints(cx, cy, rx, ry, tilt, from, to, 28);
+  p.add((q) => q.line(points, width * 3.2, solid(color, alpha * 0.22)));
+  p.line(points, width, linear(120, [[0, pale, alpha], [0.5, color, alpha], [1, pale, alpha * 0.8]]));
+}
+
+function bead(p: Pen, at: Pt, r: number, color: number): void {
+  p.add((q) => q.glow(at[0], at[1], r * 3, color, 0.8));
+  p.ball(at[0], at[1], r, [[0, 0xffffff, 1], [0.5, color, 1], [1, color, 1]]);
+}
+
+function sphere(p: Pen, x: number, y: number, r: number, t: number): void {
+  p.add((q) => {
+    q.glow(x, y, r * 1.6, 0x6366f1, 0.4);
+    q.glow(x, y, r * 0.7, gold, 0.5 + 0.2 * wave(t * 1.2));
   });
-  screenNodes.forEach(([nx, ny], i) => {
-    const inset = p.inset(nx, r);
-    if (ny <= inset + 1 || ny >= h - inset - 1) return;
-    const tw = wave(t * (1.3 + i * 0.25) + i * 1.7) ** 2;
-    const col = i % 2 === 0 ? GOLD : CYAN;
-    p.glow(nx, ny, h * 0.09, col, 0.22 + tw * 0.3);
-    p.circle(nx, ny, Math.max(h * 0.022, 0.7) * (0.8 + tw * 0.4), solid(IVORY, 0.55 + tw * 0.45));
-  });
+  const width = Math.max(r * 0.05, 0.6);
+  const hoops: [number, number, number, number][] = [[0.45, 0.5, 0.35, cyan], [-0.5, -0.37, 0.6, lilac], [1.3, 0.28, 0.2, gold]];
+  for (const [tilt, speed, squash, color] of hoops) hoop(p, x, y, r, r * Math.abs(Math.cos(t * speed + tilt)) * 0.9 + r * squash * 0.12, tilt + t * speed * 0.2, 0, TAU, width, color, 0.9);
+  hoop(p, x, y, r * 1.12, r * 1.12, 0, 0, TAU, width * 0.8, gold, 0.7);
+  p.glint(x, y, r * 0.5, pale, 1, t * 0.2);
+  bead(p, Pen.ellipsePoint(x, y, r * 1.12, r * 1.12, 0, t * 0.6), r * 0.07, cyan);
+}
 
-  // Far halves of two tilted 3D armillary orbits behind the astrolabe
-  const orbits: [number, number, number][] = [
-    [0.42, 0.85, CYAN],
-    [-0.38, -0.65, GOLD],
-  ];
-  if (sr >= 4) {
-    for (const [tilt, , col] of orbits) {
-      const path = Pen.ellipsePoints(cx, cy, sr * 1.75, sr * 0.52, tilt, PI, TAU, 24);
-      p.line(path, Math.max(h * 0.016, 0.6), solid(col, 0.28));
-    }
-  }
-
-  // Main rotating astrolabe seal
-  astrolabeSeal(p, cx, cy, sr, t, 0.95);
-
-  // Near halves of the 3D armillary orbits + orbiting celestial pearls
-  if (sr >= 4) {
-    for (const [tilt, speed, col] of orbits) {
-      const [rx, ry] = [sr * 1.75, sr * 0.52];
-      const path = Pen.ellipsePoints(cx, cy, rx, ry, tilt, 0, PI, 24);
-      p.line(path, Math.max(h * 0.018, 0.65), solid(col, 0.55));
-      const a = remEuclid(t * speed, TAU);
-      const [pxO, pyO] = Pen.ellipsePoint(cx, cy, rx, ry, tilt, a);
-      const inset = p.inset(pxO, r);
-      if (pyO > inset + 1 && pyO < h - inset - 1) {
-        const pr = Math.max(h * 0.036, 0.9);
-        p.glow(pxO, pyO, pr * 2.8, col, 0.75);
-        p.circle(pxO, pyO, pr, solid(IVORY, 0.95));
-      }
-    }
-  }
-
-  // Subtle drifting astral sparks
-  for (let i = 0; i < 9; i++) {
-    const life = (t * (0.18 + hash(i, 41) * 0.12) + hash(i, 42)) % 1;
-    const x = w * (0.32 + hash(i, 43) * 0.64);
-    const y = h * (0.88 - life * 0.76);
-    const inset = p.inset(x, r);
-    if (y <= inset + 1 || y >= h - inset - 1) continue;
-    const a = fade(life) * 0.75;
-    const col = i % 3 === 0 ? VIOLET : i % 2 === 0 ? GOLD : CYAN;
-    p.glow(x, y, h * 0.07, col, a * 0.5);
-    p.circle(x, y, Math.max(h * 0.013, 0.5), solid(IVORY, a));
+function chart(p: Pen, x: number, y: number, w: number, h: number, salt: number, alpha: number): void {
+  const stars: Pt[] = [];
+  for (let i = 0; i < 6; i++) stars.push([x + w * ((i + hash(i, salt) * 0.7) / 6), y + h * hash(i, salt + 1)]);
+  p.line(stars, Math.max(h * 0.012, 0.5), solid(cyan, alpha * 0.4));
+  for (const [sx, sy] of stars) {
+    p.add((q) => q.glow(sx, sy, h * 0.1, cyan, alpha * 0.7));
+    p.circle(sx, sy, Math.max(h * 0.025, 0.6), solid(0xffffff, alpha));
   }
 }
 
-export function decoration(p: Pen, front: boolean, s: number, t: number) {
-  if (!(s >= 4)) return;
+export function nameplate(p: Pen, r: number, t: number): void {
+  const roomy = p.w / p.h >= 6.4;
+  const at = plate(p, 'astrolabio-placa', [[0, 0x0c1030, 0.3], [0.5, 0x13193b, 0.9], [1, 0x1f1a4a, 1]], (q, { w, h, X }) => {
+    q.rect(0, 0, w, h, 0, linear(100, [[0, 0x0c1030, 1], [0.55, 0x1b2060, 1], [1, 0x3b2a78, 1]]));
+    q.add(() => {
+      q.blob(X(1.1), h * 0.5, h * 1.7, h * 1.1, 0x6366f1, 0.35);
+      q.blob(X(3.4), h * 0.2, h * 1.8, h * 0.6, 0x22d3ee, 0.16);
+      q.blob(X(0.3), h * 0.9, h * 1.2, h * 0.6, 0xf0abfc, 0.2);
+    });
+    starfield(q, 40, X(5.2), 0, h * 5.2, h, 5, 0.8, [0xffffff, 0xfde68a, 0xa5f3fc]);
+    chart(q, X(4.6), h * 0.2, h * 2.3, h * 0.55, 11, 0.9);
+    q.stampAt(dial(q, 'astrolabio-placa-mostrador', h * 1.25, 60), X(1.1), h * 0.5, 1, 0, 0.5);
+  });
+  const { w, h, X } = at;
+  const fade = shade(at);
+  sphere(p, X(roomy ? 1.1 : 0.95), h * 0.5, h * (roomy ? 0.36 : 0.32), t);
+  twinkles(p, 3, (i, n) => [X(2 + hash(i * 5 + n, 7) * 2.4), h * (0.14 + hash(i * 5 + n, 8) * 0.7)], h * 0.16, 30, t, pale, 0.5);
+  for (let i = 0; i < 4; i++) {
+    const sx = X(2.2 + hash(i, 11) * 2.4);
+    p.circle(sx, h * (0.12 + hash(i, 12) * 0.76), Math.max(h * 0.014, 0.4), solid(0xffffff, wave(t * (1 + hash(i, 13) * 2) + i * 2) * 0.8 * fade(sx)));
+  }
+}
+
+export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
-  const w = Math.max(s * 0.068, 1.5);
-  const ringR = c + w * 0.55;
-  const orbits: [number, number, number][] = [
-    [0.48, 0.95, CYAN],
-    [-0.48, -0.75, GOLD],
-  ];
-
+  const w = Math.max(s * 0.07, 1.7);
+  const small = s < 40;
+  const width = Math.max(s * 0.014, 0.7);
+  const orbits: [number, number, number][] = [[0.42, 0.55, cyan], [-0.5, -0.4, lilac]];
+  const [rx, ry] = [c * 1.46, c * 0.46];
   if (!front) {
-    const pulse = wave(t * 1.15);
-    p.glow(c, c, c * 1.55, SKY, 0.3 + pulse * 0.08);
-    p.glow(c, c, c * 1.32, AMBER, 0.25 + pulse * 0.07);
-
-    // Counter-rotating outer degree ticks & arcane broken arcs
-    const outer = ringR + w * 1.25;
-    degreeTicks(p, c, c, outer, 18, -t * 0.14, Math.max(s * 0.014, 0.55), 0.85);
-    for (let k = 0; k < 4; k++) {
-      const a0 = t * 0.22 + k * FRAC_PI_2 + 0.22;
-      p.arc(c, c, outer + w * 0.95, a0, a0 + 0.95, Math.max(s * 0.015, 0.6), solid(CYAN, 0.65));
-    }
-
-    // Main celestial brass-and-cyan conic bezel
-    p.conicRing(c, c, ringR, w * 0.95, (u) => [cycle([GOLD, SKY, IVORY, VIOLET, GOLD, CYAN], u + t * 0.12), 0.96]);
-    p.ring(c, c, c + Math.max(w * 0.18, 0.5), Math.max(w * 0.24, 0.55), IVORY, 0.75);
-
-    // Far half of the 3D armillary rings + back-half orbiting comets
-    for (const [tilt, speed, col] of orbits) {
-      const [rx, ry] = [c * 1.4, c * 0.44];
-      const backArc = Pen.ellipsePoints(c, c, rx, ry, tilt, PI, TAU, 26);
-      p.line(backArc, Math.max(s * 0.015, 0.6), solid(col, 0.36));
-      const a = remEuclid(t * speed, TAU);
-      if (a >= PI) {
-        const sign = speed >= 0 ? 1 : -1;
-        const tail = Pen.ellipsePoints(c, c, rx, ry, tilt, a - 0.75 * sign, a, 10);
-        p.line(tail, Math.max(s * 0.026, 0.75), grad(90, col, 0, col, 0.55));
-        const [ox, oy] = Pen.ellipsePoint(c, c, rx, ry, tilt, a);
-        const pr = Math.max(s * 0.048, 0.8);
-        p.glow(ox, oy, pr * 2.2, col, 0.7);
-        p.circle(ox, oy, pr, solid(IVORY, 0.95));
-      }
-    }
-  } else {
-    // Near half of the 3D armillary rings sweeping over the avatar + front comets
-    for (const [tilt, speed, col] of orbits) {
-      const [rx, ry] = [c * 1.4, c * 0.44];
-      const frontArc = Pen.ellipsePoints(c, c, rx, ry, tilt, 0, PI, 26);
-      p.line(frontArc, Math.max(s * 0.017, 0.65), solid(col, 0.62));
-      const a = remEuclid(t * speed, TAU);
-      if (a < PI) {
-        const sign = speed >= 0 ? 1 : -1;
-        const tail = Pen.ellipsePoints(c, c, rx, ry, tilt, a - 0.85 * sign, a, 12);
-        p.line(tail, Math.max(s * 0.03, 0.8), grad(90, col, 0, col, 0.72));
-        const [ox, oy] = Pen.ellipsePoint(c, c, rx, ry, tilt, a);
-        const pr = Math.max(s * 0.056, 0.9);
-        p.glow(ox, oy, pr * 2.5, col, 0.85);
-        p.circle(ox, oy, pr, grad(145, 0xffffff, 1, col, 1));
-      }
-    }
-
-    // Four diagonal compass gems framing the avatar with alternating glints
-    for (let k = 0; k < 4; k++) {
-      const a = PI / 4 + k * FRAC_PI_2 + Math.sin(t * 0.35) * 0.04;
-      const [gx, gy] = polar(c, c, a, ringR + w * 0.35);
-      const col = k % 2 === 0 ? GOLD : CYAN;
-      cardinalGem(p, gx, gy, Math.max(s * 0.055, 0.75), a, col, 0.95);
-      const glint = wave(t * 1.8 + k * 1.6) ** 4;
-      if (glint > 0.15) {
-        p.sparkle(gx, gy, Math.max(s * 0.075 * glint, 0.4), t * 0.4, solid(0xffffff, glint));
-      }
-    }
+    p.add((q) => {
+      q.blob(c, c, c * 1.8, c * 1.8, 0x4338ca, 0.45);
+      q.blob(c, c, c * 1.4, c * 1.4, cyan, 0.08 + 0.05 * wave(t));
+    });
+    p.stampAt(dial(p, 'astrolabio-mostrador', c + w * 3.3, small ? 30 : 60), c, c, 1, t * 0.06, 0.9);
+    for (const [tilt, , color] of orbits) hoop(p, c, c, rx, ry, tilt, PI, TAU, width, color, 0.55);
+    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle(iris, u + t * 0.05), 0.9);
+    return;
   }
+  for (const [tilt, speed, color] of orbits) {
+    hoop(p, c, c, rx, ry, tilt, 0, PI, width, color, 0.9);
+    const a = (((t * speed) % TAU) + TAU) % TAU;
+    if (a < PI) bead(p, Pen.ellipsePoint(c, c, rx, ry, tilt, a), s * (small ? 0.06 : 0.045), color);
+  }
+  const [gx, gy] = polar(c, c, -PI / 2, c + w * 3.3);
+  p.glint(gx, gy, s * (small ? 0.2 : 0.15) * (0.8 + 0.2 * wave(t * 1.5)), pale, 1, 0);
+  twinkles(p, small ? 1 : 2, (i, n) => polar(c, c, hash(i * 3 + n, 5) * TAU, c * (1.35 + hash(n + i, 6) * 0.4)), s * (small ? 0.16 : 0.1), 40, t, pale, 0.5);
 }
 
-export function ambience(p: Pen, radius: number, t: number) {
+export function ambience(p: Pen, radius: number, t: number): void {
   const [w, h] = [p.w, p.h];
-  if (!(w >= 8 && h >= 8)) return;
-
-  // Subtle upper constellation web
-  const chart: Pt[] = [
-    [0.16, 0.18],
-    [0.34, 0.12],
-    [0.52, 0.24],
-    [0.74, 0.15],
-    [0.64, 0.34],
-  ];
-  const pts: Pt[] = chart.map(([u, v]) => [w * u, h * v]);
-  const links: [number, number][] = [
-    [0, 1],
-    [1, 2],
-    [2, 3],
-    [2, 4],
-    [3, 4],
-  ];
-  links.forEach(([aI, bI], i) => {
-    const pulse = 0.06 + 0.1 * wave(t * 0.8 + i * 1.1) ** 2;
-    p.line([pts[aI], pts[bI]], 0.8, solid(CYAN, pulse));
+  const back = p.sprite('astrolabio-fundo', w, h, (q) => {
+    q.add(() => {
+      q.blob(w * 0.88, h * 0.3, w * 0.5, h * 0.22, 0x6366f1, 0.22);
+      q.blob(w * 0.1, h * 0.98, w * 0.6, h * 0.2, 0x22d3ee, 0.14);
+    });
+    starfield(q, 46, 0, h * 0.24, w, h * 0.76, 7, 0.6, [0xffffff, 0xfde68a, 0xa5f3fc]);
+    chart(q, w * 0.08, h * 0.42, w * 0.5, h * 0.14, 17, 0.5);
   });
-  pts.forEach(([x, y], i) => {
-    const inset = p.inset(x, radius);
-    if (y <= inset + 1 || y >= h - inset - 1) return;
-    const tw = wave(t * (1.0 + i * 0.3) + i * 2.1) ** 2;
-    p.glow(x, y, 6, i % 2 === 0 ? GOLD : SKY, 0.12 + tw * 0.18);
-    p.circle(x, y, 0.9 + tw * 0.5, solid(IVORY, 0.25 + tw * 0.45));
-  });
+  p.stamp(back, 0, 0);
+  const size = Math.min(w, h) * 0.62;
+  p.stampAt(dial(p, 'astrolabio-fundo-mostrador', size, 120), w, h, 1, t * 0.03, 0.32);
+  p.stampAt(dial(p, 'astrolabio-fundo-menor', size * 0.62, 60), w, h, 1, -t * 0.05, 0.28);
+  twinkles(p, 3, (i, n) => [w * (0.08 + hash(i * 3 + n, 37) * 0.84), h * (0.3 + hash(i * 3 + n, 38) * 0.64)], clamp(w * 0.03, 5, 12), 36, t, pale, 0.35);
+}
 
-  // Giant delicate partial astrolabe dial anchored past the lower-right corner
-  const dialR = Math.max(Math.min(w, h) * 0.44, 6);
-  const [cx, cy] = [w * 0.92, h * 0.88];
-  p.glowBox(cx - dialR * 0.35, cy - dialR * 0.35, dialR * 0.9, dialR * 0.7, SKY, 0.12);
-  p.glowBox(cx - dialR * 0.2, cy - dialR * 0.2, dialR * 0.6, dialR * 0.5, AMBER, 0.1);
-
-  p.arc(cx, cy, dialR, PI * 0.96, PI * 1.54, 1.1, solid(GOLD, 0.22));
-  p.arc(cx, cy, dialR * 0.82, PI * 0.98, PI * 1.52, 0.8, solid(CYAN, 0.18));
-  p.arc(cx, cy, dialR * 0.58, PI * 0.98, PI * 1.52, 0.9, solid(VIOLET, 0.16));
-
-  for (let i = 0; i < 16; i++) {
-    const a = PI * 0.95 + remEuclid((i / 16) * PI * 0.62 + t * 0.03, PI * 0.62);
-    const major = i % 3 === 0;
-    const len = dialR * (major ? 0.09 : 0.045);
-    const p0 = polar(cx, cy, a, dialR);
-    const p1 = polar(cx, cy, a, dialR + len);
-    const inset0 = p.inset(p0[0], radius);
-    const inset1 = p.inset(p1[0], radius);
-    if (
-      p0[0] > radius &&
-      p0[0] < w - radius &&
-      p1[0] > radius &&
-      p1[0] < w - radius &&
-      p0[1] > inset0 + 1 &&
-      p0[1] < h - inset0 - 1 &&
-      p1[1] > inset1 + 1 &&
-      p1[1] < h - inset1 - 1
-    ) {
-      p.line([p0, p1], major ? 1.1 : 0.75, solid(GOLD, major ? 0.28 : 0.15));
+export function frame(p: Pen, radius: number, t: number): void {
+  const [w, h] = [p.w, p.h];
+  const tone = linear(150, [[0, pale, 0.95], [0.35, gold, 0.6], [0.65, cyan, 0.5], [1, lilac, 0.9]]);
+  const u = cardEdge(p, 'astrolabio-moldura', radius, tone, 0x6366f1, (q, k) => {
+    for (const y of [4 * k, h - 4 * k]) {
+      const n = Math.floor((w * 0.5) / (6 * k));
+      for (let i = 0; i <= n; i++) {
+        const major = i % 5 === 0;
+        const len = (major ? 6 : 3) * k * (y < h / 2 ? 1 : -1);
+        q.line([[w * 0.25 + i * 6 * k, y], [w * 0.25 + i * 6 * k, y + len]], (major ? 1 : 0.7) * k, solid(major ? pale : gold, major ? 0.8 : 0.5));
+      }
     }
-  }
-
-  // Drifting golden and cyan arcane dust motes
-  for (let i = 0; i < 14; i++) {
-    const u = remEuclid(hash(i, 61) + t * (0.005 + hash(i, 62) * 0.005), 1);
-    const x = radius + Math.max(w - radius * 2, 0) * hash(i, 63);
-    const y = h * (0.92 - u * 0.82);
-    const inset = p.inset(x, radius);
-    if (x <= inset + 1 || x >= w - inset - 1 || y <= inset + 1 || y >= h - inset - 1) continue;
-    const edge = clamp(Math.min(u / 0.14, (1 - u) / 0.14), 0, 1);
-    const a = (0.12 + 0.22 * wave(t * 1.2 + i * 1.9)) * edge;
-    const col = i % 2 === 0 ? GOLD : CYAN;
-    p.glow(x, y, 5.5, col, a * 0.45);
-    p.circle(x, y, 0.8, solid(IVORY, a * 1.3));
-  }
+    for (const [x, y] of [[12 * k, 12 * k], [w - 12 * k, h - 12 * k]]) {
+      q.add(() => q.glow(x, y, 10 * k, gold, 0.5));
+      q.star(x, y, 6 * k, 0.4, 4, PI / 4, solid(pale, 1));
+    }
+  });
+  edgeSweep(p, t, 0.05, pale, u);
+  for (const [x, y, phase] of [[12 * u, 12 * u, 0], [w - 12 * u, h - 12 * u, 2]]) p.glint(x, y, 10 * u * wave(t * 1.2 + phase) ** 3, pale, wave(t * 1.2 + phase) ** 3);
 }

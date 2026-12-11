@@ -19,7 +19,7 @@
   {#if id}
     <ArtCanvas kind="decoration" {id} front={false} {size} {t} style={frame} />
   {/if}
-  <div style="width:{size}px;height:{size}px;border-radius:9999px;overflow:hidden;flex-shrink:0">
+  <div class="rel" style="width:{size}px;height:{size}px;border-radius:9999px;overflow:hidden;flex-shrink:0">
     <img src={failed ? '/avatar.png' : src} alt="" draggable="false" onerror={() => (failed = true)} style="width:100%;height:100%;object-fit:cover" />
   </div>
   {#if id}

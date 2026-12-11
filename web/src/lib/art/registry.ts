@@ -8,6 +8,7 @@ export interface Art {
   nameplate: (p: Pen, r: number, t: number) => void;
   decoration: (p: Pen, front: boolean, s: number, t: number) => void;
   ambience: (p: Pen, r: number, t: number) => void;
+  frame?: (p: Pen, r: number, t: number) => void;
 }
 
 /** (theme and nameplate id, decoration id, art) */
@@ -30,6 +31,9 @@ const ALL: [string, string, () => Promise<Art>][] = [
   ['gatinho', 'gatinho', () => import('./themes/gatinho')],
   ['hacker', 'hacker', () => import('./themes/hacker')],
   ['astrolabio', 'astrolabio', () => import('./themes/astrolabio')],
+  ['prisma', 'prisma', () => import('./themes/prisma')],
+  ['outono', 'outono', () => import('./themes/outono')],
+  ['rosas', 'rosas', () => import('./themes/rosas')],
 ];
 
 const loaded = new Map<string, Art>();

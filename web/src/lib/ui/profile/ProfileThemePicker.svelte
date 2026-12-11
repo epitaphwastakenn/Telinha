@@ -83,6 +83,9 @@
             <div class="truncate" style="{nameStyle(draft.font, 14)}font-weight:600;color:{rgb(nameColor)}">{draft.display_name}</div>
             <div class="truncate" style="font-size:{ts(10.5)}px;color:{rgb(tp.muted)}">@{draft.username}</div>
           </div>
+          {#if theme}
+            <AmbienceCanvas id={theme.id} radius={rad(12)} front {t} />
+          {/if}
         </div>
         <div style="padding:0 4px 2px;display:flex;align-items:center;gap:6px">
           {#if theme}

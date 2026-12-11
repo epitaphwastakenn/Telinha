@@ -109,7 +109,31 @@ export interface Paint {
   angle: number;
   to: number;
   toAlpha: number;
+  stops?: Stop[];
+  radial?: [number, number, number];
 }
+
+export type Stop = [number, number, number];
+
+export function linear(angle: number, stops: Stop[]): Paint {
+  const [first, last] = [stops[0], stops[stops.length - 1]];
+  return { solid: false, alpha: Math.max(...stops.map((s) => s[2])), color: first[1], colorAlpha: first[2], angle, to: last[1], toAlpha: last[2], stops };
+}
+
+export function radial(fx: number, fy: number, r: number, stops: Stop[]): Paint {
+  return { ...linear(0, stops), radial: [fx, fy, r] };
+}
+
+export interface Sprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+const sprites = new Map<string, Sprite>();
+const spriteLimit = 220;
+const spriteBudget = 9_000_000;
+let spritePixels = 0;
 
 /** Linear gradient between two translucent colors. `angle` follows CSS. */
 export function grad(angle: number, from: number, fromAlpha: number, to: number, toAlpha: number): Paint {
@@ -138,7 +162,7 @@ const grow = (b: Box, x: number, y: number) => {
 };
 
 /** A shape laid out in local coordinates, with its bounds (curves flattened for them). */
-class Shape {
+export class Shape {
   path = new Path2D();
   box = emptyBox();
   broken = false;
@@ -180,6 +204,44 @@ class Shape {
   }
   close() {
     this.path.closePath();
+  }
+  ellipse(cx: number, cy: number, rx: number, ry: number, rot = 0, from = 0, to = TAU) {
+    const [sn, cs] = [Math.sin(rot), Math.cos(rot)];
+    for (let i = 0; i <= 16; i++) {
+      const a = from + ((to - from) * i) / 16;
+      const [x, y] = [rx * Math.cos(a), ry * Math.sin(a)];
+      this.at([cx + x * cs - y * sn, cy + x * sn + y * cs]);
+    }
+    this.path.ellipse(cx + this.ox, cy + this.oy, Math.abs(rx), Math.abs(ry), rot, from, to, to < from);
+    this.last = [cx + rx * Math.cos(to) * cs - ry * Math.sin(to) * sn, cy + rx * Math.cos(to) * sn + ry * Math.sin(to) * cs];
+  }
+  circle(cx: number, cy: number, r: number) {
+    this.path.moveTo(cx + r + this.ox, cy + this.oy);
+    this.ellipse(cx, cy, r, r);
+    this.path.closePath();
+  }
+  rect(x: number, y: number, w: number, h: number, r = 0) {
+    this.at([x, y]);
+    this.at([x + w, y + h]);
+    this.path.roundRect(x + this.ox, y + this.oy, w, h, Math.max(Math.min(r, w / 2, h / 2), 0));
+  }
+  points(points: Pt[], closed = true) {
+    if (points.length === 0) return;
+    this.moveTo(points[0]);
+    for (let i = 1; i < points.length; i++) this.lineTo(points[i]);
+    if (closed) this.close();
+  }
+  smooth(points: Pt[], closed = true) {
+    const n = points.length;
+    if (n < 3) return this.points(points, closed);
+    const at = (i: number) => points[closed ? ((i % n) + n) % n : clamp(i, 0, n - 1)];
+    this.moveTo(points[0]);
+    const count = closed ? n : n - 1;
+    for (let i = 0; i < count; i++) {
+      const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+      this.cubicTo([p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6], p2);
+    }
+    if (closed) this.close();
   }
 }
 
@@ -228,7 +290,7 @@ function glowSprite(color: number): HTMLCanvasElement {
 
 export class Pen {
   /** Rounded shapes keep square lower corners (the area continues below). */
-  private flat = false;
+  flat = false;
   private ox = 0;
   private oy = 0;
 
@@ -283,10 +345,165 @@ export class Pen {
     const len = Math.hypot(dx, dy) || 1;
     const [ux, uy] = [dx / len, dy / len];
     const span = Math.abs(dx) > Math.abs(dy) ? w : h;
+    if (bg.radial) {
+      const [fx, fy, fr] = bg.radial;
+      const [gx, gy] = [box.x0 + w * fx, box.y0 + h * fy];
+      const round = this.ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max((Math.max(w, h) / 2) * fr, 0.01));
+      for (const [at, color, alpha] of bg.stops ?? []) round.addColorStop(clamp(at, 0, 1), rgbaOf(color, alpha));
+      return round;
+    }
     const g = this.ctx.createLinearGradient(cx - (ux * span) / 2, cy - (uy * span) / 2, cx + (ux * span) / 2, cy + (uy * span) / 2);
+    if (bg.stops) {
+      for (const [at, color, alpha] of bg.stops) g.addColorStop(clamp(at, 0, 1), rgbaOf(color, alpha));
+      return g;
+    }
     g.addColorStop(0, rgbaOf(bg.color, bg.colorAlpha));
     g.addColorStop(1, rgbaOf(bg.to, bg.toAlpha));
     return g;
+  }
+
+  private pixels(): number {
+    const m = this.ctx.getTransform();
+    return Math.hypot(m.a, m.b) || 1;
+  }
+
+  layer(opts: { blend?: GlobalCompositeOperation; alpha?: number; shadow?: [number, number, number] }, draw: (p: Pen) => void) {
+    const ctx = this.ctx;
+    if (opts.alpha != null && !shows(opts.alpha)) return;
+    ctx.save();
+    if (opts.blend) ctx.globalCompositeOperation = opts.blend;
+    if (opts.alpha != null) ctx.globalAlpha *= clamp(opts.alpha, 0, 1);
+    if (opts.shadow) {
+      ctx.shadowColor = rgbaOf(opts.shadow[0], opts.shadow[1]);
+      ctx.shadowBlur = opts.shadow[2] * this.pixels();
+    }
+    draw(this);
+    ctx.restore();
+  }
+
+  add(draw: (p: Pen) => void, alpha = 1) {
+    this.layer({ blend: 'lighter', alpha }, draw);
+  }
+
+  placed(x: number, y: number, scale: number, rot: number, draw: (p: Pen) => void, scaleY = scale) {
+    if (!finite([x, y, scale, rot, scaleY]) || scale === 0 || scaleY === 0) return;
+    const ctx = this.ctx;
+    const [ox, oy] = [this.ox, this.oy];
+    ctx.save();
+    ctx.translate(x + ox, y + oy);
+    if (rot !== 0) ctx.rotate(rot);
+    ctx.scale(scale, scaleY);
+    this.ox = 0;
+    this.oy = 0;
+    draw(this);
+    this.ox = ox;
+    this.oy = oy;
+    ctx.restore();
+  }
+
+  fill(build: (s: Shape) => void, bg: Paint) {
+    if (!shows(bg.alpha)) return;
+    const s = this.shape();
+    build(s);
+    this.fillShape(s, bg);
+  }
+
+  outline(build: (s: Shape) => void, width: number, bg: Paint) {
+    if (!(width > 0) || !shows(bg.alpha)) return;
+    const s = this.shape();
+    build(s);
+    this.strokeShape(s, width, 'round', bg);
+  }
+
+  clip(build: (s: Shape) => void, draw: (p: Pen) => void) {
+    const s = this.shape();
+    build(s);
+    if (s.broken) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.clip(s.path, 'evenodd');
+    draw(this);
+    ctx.restore();
+  }
+
+  sprite(key: string, w: number, h: number, draw: (p: Pen) => void, quality = 1): Sprite | undefined {
+    if (!finite([w, h]) || !(w > 0 && h > 0)) return undefined;
+    const k = this.pixels() * quality;
+    const [pw, ph] = [Math.ceil(w * k), Math.ceil(h * k)];
+    if (pw * ph > 3_000_000) return undefined;
+    const id = `${key}|${Math.round(w * 4)}|${Math.round(h * 4)}|${pw}|${ph}`;
+    const cached = sprites.get(id);
+    if (cached) {
+      sprites.delete(id);
+      sprites.set(id, cached);
+      return cached;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = pw;
+    canvas.height = ph;
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
+    const pen = new Pen(ctx, w, h);
+    pen.flat = this.flat;
+    draw(pen);
+    const made = { canvas, w, h };
+    sprites.set(id, made);
+    spritePixels += pw * ph;
+    while (sprites.size > spriteLimit || spritePixels > spriteBudget) {
+      const oldest = sprites.keys().next().value!;
+      if (oldest === id) break;
+      const gone = sprites.get(oldest)!;
+      spritePixels -= gone.canvas.width * gone.canvas.height;
+      sprites.delete(oldest);
+    }
+    return made;
+  }
+
+  stamp(sprite: Sprite | undefined, x: number, y: number, alpha = 1) {
+    if (!sprite || !shows(alpha) || !finite([x, y])) return;
+    const ctx = this.ctx;
+    const prev = ctx.globalAlpha;
+    ctx.globalAlpha = prev * clamp(alpha, 0, 1);
+    ctx.drawImage(sprite.canvas, x + this.ox, y + this.oy, sprite.w, sprite.h);
+    ctx.globalAlpha = prev;
+  }
+
+  stampAt(sprite: Sprite | undefined, cx: number, cy: number, scale = 1, rot = 0, alpha = 1) {
+    if (!sprite || !shows(alpha)) return;
+    this.placed(cx, cy, scale, rot, (p) => p.stamp(sprite, -sprite.w / 2, -sprite.h / 2, alpha));
+  }
+
+  mask(bg: Paint) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = this.style(bg, { x0: this.ox, y0: this.oy, x1: this.ox + this.w, y1: this.oy + this.h });
+    ctx.fillRect(this.ox, this.oy, this.w, this.h);
+    ctx.restore();
+  }
+
+  ball(cx: number, cy: number, r: number, stops: Stop[], lx = 0.34, ly = 0.3) {
+    if (!(r > 0)) return;
+    this.fill((s) => s.circle(cx, cy, r), radial(lx, ly, 1.25, stops));
+  }
+
+  blob(cx: number, cy: number, rx: number, ry: number, color: number, alpha: number, rot = 0) {
+    if (!shows(alpha) || !(rx > 0 && ry > 0)) return;
+    this.placed(cx, cy, rx, rot, (p) => p.fill((s) => s.circle(0, 0, 1), radial(0.5, 0.5, 1, [[0, color, alpha], [0.45, color, alpha * 0.5], [1, color, 0]])), ry);
+  }
+
+  glint(cx: number, cy: number, r: number, color: number, alpha: number, rot = 0) {
+    if (!(r >= 0.25) || !shows(alpha)) return;
+    this.add((p) => {
+      p.glow(cx, cy, r * 1.5, color, alpha * 0.55);
+      p.glow(cx, cy, r * 0.5, 0xffffff, alpha * 0.8);
+    });
+    const tip = (a: number, d: number): Pt => [cx + Math.cos(a + rot) * d, cy + Math.sin(a + rot) * d];
+    const waist = r * 0.09;
+    for (const [a, len] of [[0, r], [FRAC_PI_2, r * 0.82]]) {
+      this.poly([tip(a, len), tip(a + FRAC_PI_2, waist), tip(a + PI, len), tip(a - FRAC_PI_2, waist)], solid(mix(color, 0xffffff, 0.8), alpha));
+    }
+    this.circle(cx, cy, Math.max(r * 0.13, 0.3), solid(0xffffff, alpha));
   }
 
   private fillShape(shape: Shape, bg: Paint) {

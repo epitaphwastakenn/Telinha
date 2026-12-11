@@ -20,7 +20,7 @@
   {#if id}
     <ArtCanvas kind="decoration" {id} front={false} {size} {t} style="left:{-margin}px;top:{-margin}px;width:{size + margin * 2}px;height:{size + margin * 2}px" />
   {/if}
-  <Avatar {user} {version} {size} />
+  <div class="rel"><Avatar {user} {version} {size} /></div>
   {#if id}
     <ArtCanvas kind="decoration" {id} front={true} {size} {t} style="left:{-margin}px;top:{-margin}px;width:{size + margin * 2}px;height:{size + margin * 2}px" />
   {/if}

@@ -34,6 +34,9 @@ export const THEMES: ProfileTheme[] = [
   theme('gatinho', 'Gatinho', 'gatinho', 0x2a1845, 0x4a2159, 0xf0abfc),
   theme('hacker', 'Hacker', 'hacker', 0x061a10, 0x0b1510, 0x4ade80),
   theme('astrolabio', 'Astrolábio', 'astrolabio', 0x13193b, 0x221545, 0x67e8f9),
+  theme('prisma', 'Prisma', 'prisma', 0x262a47, 0x191b30, 0xe0e7ff),
+  theme('outono', 'Outono', 'outono', 0x3a1c0b, 0x24120a, 0xf0b168),
+  theme('rosas', 'Rosas', 'rosas', 0x2a0710, 0x14060a, 0xff7d8c),
 ];
 
 export function findTheme(id: string | null | undefined): ProfileTheme | undefined {
