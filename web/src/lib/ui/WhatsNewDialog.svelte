@@ -178,13 +178,13 @@
   .banner {
     position: relative;
     flex-shrink: 0;
-    height: 96px;
-    overflow: hidden;
+    min-height: 96px;
+    display: flex;
   }
   .head {
-    position: absolute;
-    inset: 0;
-    padding: 0 24px;
+    flex: 1 1 0%;
+    min-width: 0;
+    padding: 18px 52px 18px 24px;
     display: flex;
     align-items: center;
     gap: 16px;
