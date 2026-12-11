@@ -163,3 +163,7 @@ export function spark(p: Pen, points: Pt[], width: number, color: number, alpha:
     q.line(points, width, solid(0xffffff, alpha));
   });
 }
+
+export function bucket(size: number): number {
+  return 4 * 1.5 ** Math.ceil(Math.log(Math.max(size, 0.5) / 4) / Math.log(1.5));
+}

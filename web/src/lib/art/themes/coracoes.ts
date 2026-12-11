@@ -1,9 +1,9 @@
 import { Pen, bezier, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
-import { cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
+import { bucket, cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
 
 function heart(p: Pen, x: number, y: number, size: number, rot: number, alpha = 1): void {
   if (!(size > 0.5)) return;
-  const base = 4 * 1.5 ** Math.ceil(Math.log(size / 4) / Math.log(1.5));
+  const base = bucket(size);
   const span = base * 1.9;
   const art = p.sprite('coracoes-coracao', span, span, (q) => {
     const m = span / 2;

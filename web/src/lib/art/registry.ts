@@ -31,6 +31,9 @@ const ALL: [string, string, () => Promise<Art>][] = [
   ['gatinho', 'gatinho', () => import('./themes/gatinho')],
   ['hacker', 'hacker', () => import('./themes/hacker')],
   ['astrolabio', 'astrolabio', () => import('./themes/astrolabio')],
+  ['prisma', 'prisma', () => import('./themes/prisma')],
+  ['outono', 'outono', () => import('./themes/outono')],
+  ['rosas', 'rosas', () => import('./themes/rosas')],
 ];
 
 const loaded = new Map<string, Art>();

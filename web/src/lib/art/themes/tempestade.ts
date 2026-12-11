@@ -24,12 +24,12 @@ function bolt(p: Pen, from: Pt, to: Pt, salt: number, width: number, alpha: numb
 function storm(p: Pen, x: number, y: number, w: number, h: number, count: number, salt: number): void {
   for (let i = 0; i < count; i++) {
     const size = h * (0.3 + hash(i, salt + 2) * 0.5);
-    p.blob(x + w * hash(i, salt), y + h * hash(i, salt + 1) * 0.7, size * (1.2 + hash(i, salt + 3)), size, mix(0x111827, 0x475569, hash(i, salt + 4)), 0.55 + hash(i, salt + 5) * 0.4);
+    p.blob(x + w * hash(i, salt), y + h * hash(i, salt + 1) * 0.7, size * (1.2 + hash(i, salt + 3)), size, mix(0x0b1020, 0x3d4a70, hash(i, salt + 4)), 0.65 + hash(i, salt + 5) * 0.35);
   }
   p.add((q) => {
     for (let i = 0; i < count / 2; i++) {
       const size = h * (0.16 + hash(i, salt + 7) * 0.24);
-      q.blob(x + w * hash(i, salt + 6), y + h * hash(i, salt + 8) * 0.4, size * 2, size * 0.7, 0xa5b4fc, 0.16 + hash(i, salt + 9) * 0.2);
+      q.blob(x + w * hash(i, salt + 6), y + h * (0.1 + hash(i, salt + 8) * 0.5), size * 1.7, size * 0.5, 0xa5b4fc, 0.22 + hash(i, salt + 9) * 0.26);
     }
   });
 }
@@ -55,14 +55,17 @@ function arcs(p: Pen, count: number, salt: number, t: number, cx: number, cy: nu
 
 export function nameplate(p: Pen, r: number, t: number): void {
   const at = plate(p, 'tempestade-placa', [[0, 0x0a0f1f, 0.3], [0.5, 0x121a33, 0.9], [1, 0x1b2547, 1]], (q, { w, h, X }) => {
-    q.rect(0, 0, w, h, 0, linear(180, [[0, 0x0f172a, 1], [0.6, 0x1e2a52, 1], [1, 0x3a4a8f, 1]]));
-    q.add(() => q.blob(X(2), h * 1.05, h * 3, h * 0.5, 0x6366f1, 0.35));
-    storm(q, X(5.2), -h * 0.25, h * 5.4, h * 0.75, 22, 3);
+    q.rect(0, 0, w, h, 0, linear(180, [[0, 0x0f172a, 1], [0.55, 0x243266, 1], [1, 0x5563c4, 1]]));
+    q.add(() => {
+      q.blob(X(2), h * 1.05, h * 3, h * 0.55, 0x818cf8, 0.45);
+      q.blob(X(0.8), h * 0.9, h * 1.2, h * 0.5, 0x38bdf8, 0.25);
+    });
+    storm(q, X(5.2), -h * 0.3, h * 5.4, h * 0.85, 26, 3);
   });
   const { w, h, X } = at;
   const fade = shade(at);
-  rain(p, 12, 20, t, w, h, h * 0.3, 0.6, fade);
-  const [k, n] = strike(t, 0.3, 0.3);
+  rain(p, 16, 20, t, w, h, h * 0.3, 0.8, fade);
+  const [k, n] = strike(t, 0.42, 0.012);
   const x = X(0.6 + hash(n, 3) * 1.3);
   const lit = k * fade(x);
   p.add((q) => {
