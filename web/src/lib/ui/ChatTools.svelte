@@ -1,22 +1,19 @@
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { chatSearch } from '../chatSearch.svelte';
   import { roomMenus } from '../roomMenu.svelte';
   import { active, hover, rad, rgb } from '../theme';
   import { line } from '../icons';
-  import { shown } from '../shortcuts';
   import { tip } from '../tooltip.svelte';
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
   const room = $derived(app.chatRoom());
   const muted = $derived(room ? app.isMuted(room) : false);
-  const searching = $derived(chatSearch.open && chatSearch.room === room);
   const label = $derived.by(() => {
     const friend = app.dmPartner();
-    if (friend) return friend.user.display_name.toUpperCase();
+    if (friend) return friend.user.display_name;
     const channel = app.currentTextChannel();
-    return channel ? `#${channel.name}`.toUpperCase() : 'ESTA CONVERSA';
+    return channel ? `#${channel.name}` : 'Esta conversa';
   });
 </script>
 
@@ -32,15 +29,6 @@
   </div>
 {/if}
 {#if room}
-  <div
-    class="tool center"
-    role="presentation"
-    use:tip={{ text: 'Buscar nesta conversa', keys: shown(app.settings, 'buscar-chat') }}
-    onclick={() => (searching ? chatSearch.close() : chatSearch.show(room))}
-    style="border-radius:{rad(7)}px;background:{searching ? active(p) : ''};--hover:{hover(p)}"
-  >
-    <LineIcon name={line.SEARCH} size={17} color={rgb(searching ? p.text : p.muted)} />
-  </div>
   <div
     class="tool center"
     role="presentation"

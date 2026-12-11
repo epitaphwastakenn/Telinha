@@ -29,7 +29,7 @@
   <div class="card" style="border-radius:{rad(14)}px;background:{withAlpha(p.accent, 0.08)};border:1px solid {withAlpha(p.accent, 0.22)}">
     <div class="head">
       <div class="grow">
-        <div style="font-size:{ts(FONT + 2)}px;font-weight:700;color:{rgb(p.text)}">Primeiros passos</div>
+        <div style="font-size:{ts(FONT + 2)}px;font-weight:600;color:{rgb(p.text)}">Primeiros passos</div>
         <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">{doneCount} de {steps.length} prontos</div>
       </div>
       <div class="x center" role="presentation" use:tip={'Esconder'} onclick={hide} style="--hover:{hover(p)}">

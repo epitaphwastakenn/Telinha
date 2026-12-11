@@ -16,7 +16,7 @@
   style="--border:{rgba(p.glass_border)};--muted:{rgb(p.muted)};--hover:{hover(p)};--hover-border:{hoverBorder(p)};--text:{rgb(p.text)}"
 >
   <div class="ring"><Icon glyph={icons.CLOSE} size={11} /></div>
-  <div class="esc-hint" style="font-size:{ts(10)}px;font-weight:700;color:{rgb(p.muted)}">ESC</div>
+  <div class="esc-hint" style="font-size:{ts(10)}px;font-weight:600;color:{rgb(p.muted)}">ESC</div>
 </div>
 
 <style>

@@ -35,7 +35,7 @@
 {/snippet}
 
 {#snippet heading(text: string)}
-  <div class="truncate" style="padding:4px 8px 6px;font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">{text}</div>
+  <div class="truncate" style="padding:4px 8px 6px;font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{text}</div>
 {/snippet}
 
 {#if menu}
@@ -48,7 +48,7 @@
       style="left:{menu.x}px;top:{menu.y}px;width:{roomMenuW}px;border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};transform-origin:top left"
     >
       {#if menu.kind === 'dnd'}
-        {@render heading('NÃO PERTURBE')}
+        {@render heading('Não perturbe')}
         {#if app.dndOn()}
           <div style="padding:0 8px 6px;font-size:{ts(FONT - 1)}px;color:{rgb(p.text)}">Ligado {timeLeft(app.settings.dnd_until ?? 0).replace('reativar', 'desligar')}.</div>
           {@render item(line.bell, 'Desligar agora', () => {

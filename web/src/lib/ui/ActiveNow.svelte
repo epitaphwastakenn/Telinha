@@ -42,7 +42,7 @@
 {:else}
   <SidePanel>
     <div style="height:32px;opacity:{fade};display:flex;align-items:center;gap:8px">
-      <div class="grow" style="font-size:{ts(17)}px;font-weight:700;color:{rgb(p.text)}">Ativo agora</div>
+      <div class="grow" style="font-size:{ts(17)}px;font-weight:600;color:{rgb(p.text)}">Ativo agora</div>
       <div
         class="icon-btn"
         role="presentation"
@@ -57,8 +57,8 @@
       {#if live.length === 0}
         <div style="padding-top:20px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center">
           <LineIcon name={line.LIVE} size={34} color={rgb(p.muted)} />
-          <div style="font-size:{ts(FONT + 1)}px;font-weight:600;color:{rgb(p.text)}">Está tudo quieto por enquanto…</div>
-          <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">Quando um amigo começar a transmitir, ele aparece aqui.</div>
+          <div style="font-size:{ts(FONT + 1)}px;font-weight:600;color:{rgb(p.text)}">Ninguém transmitindo agora</div>
+          <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">Quando um amigo começar a transmitir, ele aparece aqui</div>
         </div>
       {/if}
       {#each live as { friend, room, private: isPrivate } (friend.user.id)}
@@ -70,7 +70,7 @@
           role="presentation"
           onpointerenter={() => (artHover = key)}
           onpointerleave={() => artHover === key && (artHover = null)}
-          style="border-radius:{rad(12)}px;background:{withAlpha(p.base, 0.35)};border:1px solid {rgba(p.glass_border)}"
+          style="border-radius:{rad(12)}px;background:{withAlpha(p.text, 0.04)};border:1px solid {rgba(p.glass_border)}"
         >
           <div style="display:flex;align-items:center;gap:8px">
             <StatusAvatar user={user.id} version={user.avatar_version} size={32} decoration={user.decoration} t={artT(key)} status={p.danger} panel={channelSolid(p)} />
@@ -84,11 +84,10 @@
             </div>
             {#if isPrivate}<LineIcon name={line.LOCK} size={14} color={rgb(p.accent)} />{/if}
           </div>
-          <div style="padding:10px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};display:flex;align-items:center;gap:8px">
-            <LineIcon name={line.SHARE} size={20} color={rgb(p.danger)} />
+          <div style="padding-top:12px;border-top:1px solid {rgba(p.glass_border)};display:flex;align-items:center;gap:8px">
             <div class="grow" style="min-width:0">
-              <div style="font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(p.text)}">Compartilhando a tela</div>
-              <div style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{stream ? `${stream.height}p · ${stream.fps} FPS` : ''}</div>
+              <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.text)}">Tela ao vivo</div>
+              <div class="truncate" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{stream ? `${stream.height}p · ${stream.fps} FPS` : ''}</div>
             </div>
             <Btn
               tone="primary"

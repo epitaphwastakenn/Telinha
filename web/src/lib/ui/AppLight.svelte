@@ -35,8 +35,8 @@
       const y = i === 2 ? h * (0.86 + 0.08 * wave(t * 0.05)) : h * (0.04 + 0.1 * wave(t * 0.06 + i * 1.3));
       const alpha = Math.min(0.85, strength * boost * (0.22 + 0.07 * wave(t * 0.25 + i * 1.7)) * (i === 2 ? 0.7 : 1));
       const [rx, ry] = [w * 0.34, h * 0.3];
-      const [ow, oh] = [rx * 2.4, ry * 2.4];
-      const bg = `radial-gradient(ellipse at center, ${withAlpha(color, alpha)} 0%, ${withAlpha(color, alpha * 0.55)} 35%, ${withAlpha(color, alpha * 0.18)} 65%, transparent 100%)`;
+      const [ow, oh] = [rx * 3.1, ry * 3.1];
+      const bg = `radial-gradient(closest-side, ${withAlpha(color, alpha)} 0%, ${withAlpha(color, alpha * 0.55)} 35%, ${withAlpha(color, alpha * 0.18)} 65%, transparent 100%)`;
       return { x: x - ow / 2, y: y - oh / 2, w: ow, h: oh, bg };
     });
   });

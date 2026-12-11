@@ -38,7 +38,7 @@
 </script>
 
 {#snippet label(text: string)}
-  <div class="noshrink" style="padding:16px 8px 6px;font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">{text}</div>
+  <div class="noshrink" style="padding:16px 8px 6px;font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">{text}</div>
 {/snippet}
 
 {#snippet rule()}
@@ -46,7 +46,7 @@
 {/snippet}
 
 {#snippet section(text: string, top = 0)}
-  <div class="noshrink" style="margin-top:{top}px;font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">{text}</div>
+  <div class="noshrink" style="margin-top:{top}px;font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">{text}</div>
 {/snippet}
 
 {#if app.profile_anim > 0.01 && draft}
@@ -57,13 +57,13 @@
       <div class="noshrink" style="margin-bottom:8px;padding:8px;display:flex;align-items:center;gap:10px;border-radius:{rad(10)}px">
         <ProfileAvatar src={profile.avatarPreview} size={40} t={0} />
         <div style="flex:1 1 0%;min-width:0">
-          <div class="truncate" style="font-size:{ts(13 + 1)}px;font-weight:700">{draft.display_name}</div>
+          <div class="truncate" style="font-size:{ts(13 + 1)}px;font-weight:600">{draft.display_name}</div>
           <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">@{draft.username}</div>
         </div>
       </div>
-      {@render label('PERFIL')}
+      {@render label('Perfil')}
       {#each PROFILE_TABS as id (id)}
-        {#if id === 'Security'}{@render label('CONTA')}{/if}
+        {#if id === 'Security'}{@render label('Conta')}{/if}
         {@const [glyph, name] = tabInfo(id)}
         <ProfileShellNavItem {glyph} label={name} on={tab === id} onclick={() => profile.openTab(id)} />
       {/each}
@@ -81,7 +81,7 @@
                   <ProfileField
                     field="ProfileName"
                     bind:value={profile.name}
-                    label="NOME DE EXIBIÇÃO"
+                    label="Nome de exibição"
                     placeholder="Nome de exibição"
                     glyph={icons.PERSON}
                     emoji
@@ -100,7 +100,7 @@
                   <ProfileField
                     field="ProfileBio"
                     bind:value={profile.bio}
-                    label="SOBRE MIM"
+                    label="Sobre mim"
                     placeholder="Conte um pouco sobre você"
                     emoji
                     max={190}
@@ -138,9 +138,9 @@
         {/key}
         {#if wide}
           <div class="scroll-y col noshrink" style="width:{CARD_W}px;height:100%;padding:8px 0 24px;gap:8px">
-            {@render section('PRÉVIA')}
+            {@render section('Prévia')}
             <div class="noshrink"><ProfileCardBody info={draft} viewer={p} {t} /></div>
-            {@render section('NAS LISTAS', 8)}
+            {@render section('Nas listas', 8)}
             <NameplateRow id={profile.nameplate} {draft} {p} {t} />
             <div class="noshrink" style="font-size:{ts(FONT_SM - 0.5)}px;color:{rgb(p.muted)}">
               É assim que as pessoas veem seu perfil ao clicar em você.

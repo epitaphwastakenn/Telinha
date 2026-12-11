@@ -4,7 +4,7 @@
      (Rust priority 1450). -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { extras, imageUrl, isKey, previewKey } from '../chatExtras.svelte';
   import { openUrl } from '../open';
   import { FONT_SM, rad, ts, withAlpha } from '../theme';
@@ -16,7 +16,7 @@
 
   const viewer = $derived(extras.viewer);
   const anim = $derived(extras.viewer_anim);
-  const grow = $derived(easeOutBack(anim));
+  const grow = $derived(easeOutCubic(anim));
   // While the full picture comes, the preview the chat already shows.
   const chatPicture = $derived(viewer ? isKey(viewer.image) : false);
   const natural = $derived(viewer ? (viewer.full ?? viewer.preview) : null);
@@ -83,6 +83,54 @@
     addEventListener('mouseup', up);
   }
 
+  const fingers = new Map<number, [number, number]>();
+  let pinchFrom: { dist: number; x: number; y: number } | null = null;
+  let swipeFrom: [number, number] | null = null;
+
+  function pinchShape() {
+    const [a, b] = [...fingers.values()];
+    return { dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), x: (a[0] + b[0]) / 2 - app.viewport_w / 2, y: (a[1] + b[1]) / 2 - app.viewport_h / 2 };
+  }
+
+  function touchDown(e: PointerEvent) {
+    if (e.pointerType !== 'touch') return;
+    if (e.isPrimary) fingers.clear();
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    pinchFrom = fingers.size === 2 ? pinchShape() : null;
+    swipeFrom = fingers.size === 1 && zoom <= 1 ? [e.clientX, e.clientY] : null;
+  }
+
+  function touchMove(e: PointerEvent) {
+    const last = fingers.get(e.pointerId);
+    if (e.pointerType !== 'touch' || !last) return;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinchFrom && fingers.size >= 2) {
+      const next = pinchShape();
+      zoomTo(zoom * (next.dist / pinchFrom.dist), next.x, next.y);
+      if (zoom > 1) {
+        panX += next.x - pinchFrom.x;
+        panY += next.y - pinchFrom.y;
+      }
+      pinchFrom = next;
+    } else if (fingers.size === 1 && zoom > 1) {
+      panX += e.clientX - last[0];
+      panY += e.clientY - last[1];
+    }
+  }
+
+  function touchUp(e: PointerEvent) {
+    if (e.pointerType !== 'touch' || !fingers.delete(e.pointerId)) return;
+    if (pinchFrom) {
+      pinchFrom = null;
+      if (zoom < 1.06) zoomTo(1);
+    } else if (swipeFrom && fingers.size === 0 && zoom <= 1) {
+      const dx = e.clientX - swipeFrom[0];
+      const dy = e.clientY - swipeFrom[1];
+      if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) extras.stepImage(dx < 0 ? 1 : -1);
+    }
+    swipeFrom = null;
+  }
+
   function doubleClick(e: MouseEvent) {
     const [x, y] = fromCenter(e);
     zoomTo(zoom > 1 ? 1 : 2.5, x, y);
@@ -125,6 +173,10 @@
       if (e.button === 0) extras.closeImageViewer();
     }}
     onwheel={wheel}
+    onpointerdown={touchDown}
+    onpointermove={touchMove}
+    onpointerup={touchUp}
+    onpointercancel={touchUp}
     style="background:{withAlpha(0x000000, 0.86 * anim)}"
   >
     {#if gallery.length > 1}
@@ -188,6 +240,7 @@
     position: absolute;
     inset: 0;
     z-index: 1450;
+    touch-action: none;
   }
   .tools {
     position: absolute;

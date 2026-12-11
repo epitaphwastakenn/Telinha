@@ -2,9 +2,8 @@
      live, with a button to watch (or to give up connecting). -->
 <script lang="ts">
   import { app } from '../../state.svelte';
-  import { clock, pulseValue, useClockWhen } from '../../anim.svelte';
+  import { clock, useClockWhen } from '../../anim.svelte';
   import { FONT_SM, rgb, ts } from '../../theme';
-  import { glowCss } from '../../style';
   import * as icons from '../../icons';
   import { hooks } from '../../friends.svelte';
   import { avatarVersion, decorationOf, stage } from '../../stage.svelte';
@@ -19,7 +18,6 @@
   const id = $derived(stream.user_id);
   const isMe = $derived(app.me() === id);
   const connecting = $derived(app.watching.has(id));
-  const beat = $derived(pulseValue(clock.t, 0.6));
   const artT = $derived(app.artT(stage.hovered_stream === id, clock.t));
 </script>
 
@@ -32,11 +30,10 @@
       hooks.openProfileCard(id, e.clientX, e.clientY);
     }}
   >
-    <div class="glow" style="box-shadow:{glowCss(p.danger, 0.35, 36)};opacity:{(0.1 + beat * 0.25) / 0.35}"></div>
     <DecoratedAvatar user={id} version={avatarVersion(id)} size={72} decoration={decorationOf(id)} t={artT} />
   </div>
   <div class="who">
-    <div style="font-size:{ts(16)}px;font-weight:700;color:{rgb(app.nameColorFor(id, p.elevated, p.text))}">
+    <div style="font-size:{ts(16)}px;font-weight:600;color:{rgb(app.nameColorFor(id, p.elevated, p.text))}">
       {isMe ? 'Sua transmissão' : stream.display_name}
     </div>
     <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
@@ -57,7 +54,7 @@
         tone="primary"
         glyph={icons.EYE}
         text={isMe ? 'Ver prévia' : 'Assistir'}
-        style="height:38px;padding:0 20px"
+        style="height:36px;padding:0 16px"
         onclick={() => stage.watchStream(id)}
       />
     </div>
@@ -78,12 +75,6 @@
   .avatar {
     position: relative;
     border-radius: 9999px;
-  }
-  .glow {
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    pointer-events: none;
   }
   .who {
     display: flex;

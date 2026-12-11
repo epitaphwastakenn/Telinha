@@ -82,7 +82,7 @@
       <div style="flex:1 1 0%;min-width:0;padding-bottom:6px">
         <div
           class="truncate"
-          style="{nameStyle(user.name_font, 19)}font-weight:700;color:{rgb(app.nameColorFor(user.id, surface, p.text))}"
+          style="{nameStyle(user.name_font, 19)}font-weight:600;color:{rgb(app.nameColorFor(user.id, surface, p.text))}"
         >
           {user.display_name}
         </div>
@@ -95,9 +95,9 @@
     <div
       style="margin:16px;padding:16px;border-radius:{rad(10)}px;background:{withAlpha(p.base, 0.4)};display:flex;gap:16px"
     >
-      {@render fact('NOME DE EXIBIÇÃO', user.display_name)}
-      {@render fact('USUÁRIO DE LOGIN', `@${user.username}`)}
-      {@render fact('GRUPOS', String(app.groups.length))}
+      {@render fact('Nome de exibição', user.display_name)}
+      {@render fact('Usuário de login', `@${user.username}`)}
+      {@render fact('Grupos', String(app.groups.length))}
     </div>
   </div>
   <ShellBlock
@@ -146,7 +146,7 @@
   {@render action('Comunidade', app.server ? `Você está em ${serverHost(app.server)}. Para entrar com esta conta em outro aparelho, escolha Já tenho uma conta e use este endereço.` : 'Entre em outra comunidade com um convite.', community)}
   {#if admin.known}
     <ShellRule />
-    <Section label="SERVIDOR DA COMUNIDADE" />
+    <Section label="Servidor da comunidade" />
     {#if admin.working}
       <div style="display:flex;align-items:center;gap:10px;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">
         <LoadingDots color={p.accent} />

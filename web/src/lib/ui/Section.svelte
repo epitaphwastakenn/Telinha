@@ -6,4 +6,4 @@
   const p = $derived(app.palette);
 </script>
 
-<div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)};{style}">{label}</div>
+<div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)};{style}">{label}</div>

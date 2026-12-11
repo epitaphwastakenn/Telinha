@@ -66,7 +66,7 @@
       style="border-radius:{rad(14)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)}"
     >
       <div class="head" style="border-bottom:1px solid {rgba(p.glass_border)}">
-        <div style="font-size:{ts(FONT + 1)}px;font-weight:700;color:{rgb(p.text)}">Caixa de entrada</div>
+        <div style="font-size:{ts(FONT + 1)}px;font-weight:600;color:{rgb(p.text)}">Caixa de entrada</div>
         <div class="grow"></div>
         {#if inbox.tab === 'mentions' && inbox.unread > 0}
           <div class="tab" role="presentation" onclick={() => inbox.readAll()} style="border-radius:{rad(7)}px;font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)};--hover:{hover(p)}">
@@ -85,7 +85,7 @@
           {@render row(entry)}
         {:else}
           <div style="padding:28px 24px;text-align:center;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">
-            {inbox.tab === 'mentions' ? 'Nenhuma menção por aqui. Quando alguém marcar você ou responder uma mensagem sua, aparece aqui.' : inbox.tab === 'saved' ? 'Nada salvo ainda. Clique com o botão direito numa mensagem e escolha Salvar mensagem.' : 'Nenhum lembrete. Clique com o botão direito numa mensagem e escolha quando quer ser lembrado.'}
+            {inbox.tab === 'mentions' ? 'Nenhuma menção por aqui. Quando alguém marcar você ou responder uma mensagem sua, aparece aqui.' : inbox.tab === 'saved' ? `Nada salvo ainda. ${app.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha Salvar mensagem.` : `Nenhum lembrete. ${app.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha quando quer ser lembrado.`}
           </div>
         {/each}
       </div>

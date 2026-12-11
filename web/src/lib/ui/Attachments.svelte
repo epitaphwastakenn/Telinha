@@ -59,7 +59,7 @@
       style="margin:10px;border-radius:{rad(16)}px;border:2px solid {rgb(p.accent)};background:{withAlpha(p.base, 0.82)}"
     >
       <div style="color:{rgb(p.accent)};display:flex"><Icon glyph={UPLOAD} size={36} /></div>
-      <div style="font-size:{ts(18)}px;font-weight:700;color:{rgb(p.text)}">Solte para mandar</div>
+      <div style="font-size:{ts(18)}px;font-weight:600;color:{rgb(p.text)}">Solte para mandar</div>
       <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
         Até {MAX_ATTACHMENTS} imagens; elas são comprimidas antes de ir.
       </div>

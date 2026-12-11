@@ -413,9 +413,11 @@
       dragging = null;
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
   }
 
   const away = $derived(!app.chat.stick && max - metrics.top > 600);
@@ -764,7 +766,7 @@
       {:else if block.kind === 'quote'}
         <div class="quote" style="border-left:3px solid {withAlpha(p.muted, 0.6)}">{@render inline(block.spans, look, id)}</div>
       {:else if block.kind === 'heading'}
-        <div style="font-size:{ts([0, 22, 18, 16][block.level])}px;line-height:1.35;font-weight:700;margin:4px 0 2px">{@render inline(block.spans, look, id)}</div>
+        <div style="font-size:{ts([0, 22, 18, 16][block.level])}px;line-height:1.35;font-weight:600;margin:4px 0 2px">{@render inline(block.spans, look, id)}</div>
       {:else}
         <div class="bullet"><span style="color:{rgb(p.muted)}">•</span><div>{@render inline(block.spans, look, id)}</div></div>
       {/if}
@@ -916,22 +918,15 @@
             {@const friend = app.dmPartner()}
             <div style="padding:24px 16px 8px;display:flex;flex-direction:column;gap:8px">
               {#if friend}
-                <DecoratedAvatar user={friend.user.id} version={friend.user.avatar_version} size={80} decoration={friend.user.decoration} t={app.artT(false, t)} />
-                <div style="{nameStyle(friend.user.name_font, 28)}font-weight:700;color:{rgb(p.text)}">{friend.user.display_name}</div>
-                <div style="font-size:{ts(17)}px;color:{rgb(p.text)}">@{friend.user.username}</div>
-                <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
-                  Este é o começo do seu histórico de mensagens diretas com {friend.user.display_name}. Só vocês dois podem ver esta conversa.
-                </div>
+                <DecoratedAvatar user={friend.user.id} version={friend.user.avatar_version} size={64} decoration={friend.user.decoration} t={app.artT(false, t)} />
+                <div style="{nameStyle(friend.user.name_font, 22)}font-weight:600;color:{rgb(p.text)}">{friend.user.display_name}</div>
+                <div style="font-size:{ts(FONT)}px;color:{rgb(p.muted)}">@{friend.user.username}</div>
+                <div style="font-size:{ts(FONT)}px;color:{rgb(p.muted)}">Começo da conversa. Só vocês dois veem estas mensagens.</div>
               {:else}
                 {@const name = app.selected?.name ?? ''}
                 {@const channelName = channel?.name ?? 'chat'}
-                <div class="center" style="width:56px;height:56px;border-radius:{rad(12)}px;background:{rgba(p.glass_elevated)}">
-                  <LineIcon name={line.HASH} size={30} color={rgb(p.text)} />
-                </div>
-                <div style="font-size:{ts(28)}px;font-weight:700;color:{rgb(p.text)}">Boas-vindas a #{channelName}!</div>
-                <div style="font-size:{ts(FONT + 1)}px;color:{rgb(p.muted)}">
-                  Este é o começo do canal #{channelName} de {name}. Converse com o grupo, mande emojis e GIFs.
-                </div>
+                <div style="font-size:{ts(22)}px;font-weight:600;color:{rgb(p.text)}">#{channelName}</div>
+                <div style="font-size:{ts(FONT)}px;color:{rgb(p.muted)}">Começo do canal em {name}</div>
               {/if}
             </div>
           {/if}
@@ -946,7 +941,7 @@
             {#if message.id === dividerId}
               <div class="new-line" style="--danger:{rgb(p.danger)};font-size:{ts(10.5)}px">
                 <div class="grow" style="height:1px;background:{rgb(p.danger)}"></div>
-                <div class="new-tag">NOVAS</div>
+                <div class="new-tag">Novas</div>
               </div>
             {/if}
             {@const mine = me === message.author_id}
@@ -973,8 +968,18 @@
                   selection: selectionIn(e.currentTarget as Element),
                 });
               }}
-              onpointerenter={() => (app.chat.hovered = message.id)}
-              onpointerleave={() => {
+              onpointerenter={(e) => {
+                if (e.pointerType !== 'touch') app.chat.hovered = message.id;
+              }}
+              onclick={app.mobile
+                ? (e) => {
+                    if ((e.target as Element).closest('a, img, video, button, [role="button"], .pointer')) return;
+                    app.chat.hovered = app.chat.hovered === message.id ? null : message.id;
+                    app.chat.delete_armed = null;
+                  }
+                : undefined}
+              onpointerleave={(e) => {
+                if (e.pointerType === 'touch') return;
                 if (app.chat.hovered === message.id) {
                   app.chat.hovered = null;
                   app.chat.delete_armed = null;
@@ -1093,7 +1098,7 @@
     <div class="composer-box rel noshrink">
       {#if commands.length > 0}
         <div class="suggest" role="presentation" onpointerdown={(e) => e.preventDefault()} style="bottom:{58 + raised}px;border-radius:{rad(10)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(0.8)}">
-          <div class="suggest-title" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{app.mobile ? 'COMANDOS — toque para escolher' : 'COMANDOS — Tab ou Enter para escolher'}</div>
+          <div class="suggest-title" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{app.mobile ? 'Comandos · toque para escolher' : 'Comandos · Tab ou Enter para escolher'}</div>
           {#each commands as command, i (command.name)}
             <div
               class="suggest-row"
@@ -1113,7 +1118,7 @@
         <!-- Like Discord's list above the composer (`mention_list`); a tap picks on a phone. -->
         <div class="suggest" role="presentation" onpointerdown={(e) => e.preventDefault()} style="bottom:{58 + raised}px;border-radius:{rad(10)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(0.8)}">
           <div class="suggest-title" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">
-            {app.mobile ? 'MEMBROS — toque para mencionar' : 'MEMBROS — Tab ou Enter para mencionar'}
+            {app.mobile ? 'Membros · toque para mencionar' : 'Membros · Tab ou Enter para mencionar'}
           </div>
           {#each people as person, i (person.id)}
             {@const look = personLook(person.id, null)}
@@ -1136,7 +1141,7 @@
         <!-- `:shortcode` completions (`suggestions`). -->
         <div class="suggest" role="presentation" onpointerdown={(e) => e.preventDefault()} style="bottom:{58 + raised}px;border-radius:{rad(10)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(0.8)}">
           <div class="suggest-title" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">
-            {app.mobile ? 'EMOJIS — toque para escolher' : 'EMOJIS — Tab ou Enter para escolher'}
+            {app.mobile ? 'Emojis · toque para escolher' : 'Emojis · Tab ou Enter para escolher'}
           </div>
           {#each shortcodes as emoji, i (i)}
             <div
@@ -1175,7 +1180,7 @@
               style="border-radius:{rad(5)}px;font-size:{ts(11)}px;color:{rgb(replyingTo.ping ? p.accent : p.muted)};--hover:{hover(p)}"
             >
               <LineIcon name={line.AT} size={13} color={rgb(replyingTo.ping ? p.accent : p.muted)} />
-              {replyingTo.ping ? 'ATIVADO' : 'DESATIVADO'}
+              {replyingTo.ping ? 'Ativado' : 'Desativado'}
             </div>
           {/if}
           <div class="x center" role="presentation" use:tip={'Cancelar resposta (Esc)'} onclick={() => (app.chat.replying = null)} style="--hover:{hover(p)}">
@@ -1253,7 +1258,7 @@
           </div>
         {/if}
       </div>
-      <div style="height:20px;display:flex;align-items:center;gap:8px;font-size:{ts(11)}px;color:{rgb(p.muted)}">
+      <div class="under-note" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">
         {#if typingLine}
           <LoadingDots color={p.muted} style="opacity:0.8" />
           <div style="font-weight:600">{typingLine}</div>
@@ -1263,9 +1268,9 @@
           {#if note.warning}
             <div class="truncate" style="color:{rgb(note.color)}">{note.warning}</div>
           {/if}
-          <div class="noshrink" style="color:{rgb(note.warning ? note.color : p.muted)};font-weight:{note.warning ? 600 : 400}">
-            {app.layout.content < 700 ? `${Math.min(stored, limit)}/${limit}` : `${Math.min(stored, limit)}/${limit} mensagens enviadas`}
-          </div>
+          {#if note.warning}
+            <div class="noshrink" style="color:{rgb(note.color)};font-weight:600">{Math.min(stored, limit)}/{limit}</div>
+          {/if}
         </div>
       </div>
     </div>
@@ -1398,6 +1403,10 @@
     flex-direction: column;
     gap: 2px;
   }
+  :global(.mobile) .message-text {
+    user-select: none;
+    -webkit-user-select: none;
+  }
   .message-text {
     white-space: pre-wrap;
     user-select: text;
@@ -1519,7 +1528,7 @@
     border-radius: 0 4px 4px 0;
     background: var(--danger);
     color: #ffffff;
-    font-weight: 700;
+    font-weight: 600;
   }
   .skeleton {
     margin-top: auto;
@@ -1621,6 +1630,10 @@
   .act {
     color: var(--rest);
   }
+  :global(.mobile) .act {
+    width: 38px;
+    height: 38px;
+  }
   .act.quick {
     transition: transform 0.12s;
   }
@@ -1661,7 +1674,18 @@
     font-weight: 600;
   }
   .composer-box {
-    padding: 0 16px 4px;
+    padding: 0 16px 16px;
+  }
+  .under-note {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 0;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
   }
   .reply-bar {
     margin-bottom: -6px;
@@ -1679,7 +1703,7 @@
     align-items: center;
     gap: 3px;
     cursor: pointer;
-    font-weight: 700;
+    font-weight: 600;
   }
   .ping:hover,
   .x:hover {
@@ -1696,7 +1720,7 @@
   }
   .suggest-title {
     padding: 4px 8px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .suggest-row {
     padding: 0 8px;
@@ -1757,7 +1781,7 @@
     border: 2px solid var(--muted);
     display: flex;
     align-items: center;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--muted);
   }
   .gif:hover .gif-mark {

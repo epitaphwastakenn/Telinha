@@ -3,9 +3,9 @@
      window's root. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { FONT, FONT_SM, rad, rgb, rgba, ts, withAlpha, active, hover } from '../theme';
-  import { elevationCss, glowCss } from '../style';
+  import { elevationCss, ringCss } from '../style';
   import * as icons from '../icons';
   import { avatarVersion, stage } from '../stage.svelte';
   import Avatar from './Avatar.svelte';
@@ -15,10 +15,10 @@
   const p = $derived(app.palette);
   const uid = $derived(stage.stream_menu);
   const menuAnim = $derived(stage.stream_menu_anim);
-  const shown = $derived(uid != null ? easeOutBack(menuAnim) : menuAnim);
+  const shown = $derived(uid != null ? easeOutCubic(menuAnim) : menuAnim);
   const vol = $derived(uid ? stage.volumeOf(uid) : 100);
   const muted = $derived(uid ? stage.isMuted(uid) : false);
-  const fill = $derived(muted ? p.muted : p.accent);
+  const fill = $derived(muted ? p.muted : vol > 100 ? 0xf5b942 : p.accent);
   const name = $derived(app.streams.find((s) => s.user_id === uid)?.display_name ?? '');
   const position = $derived(vol / 200);
   const levels = [0, 50, 100, 150, 200];
@@ -76,8 +76,8 @@
       </div>
 
       <div style="display:flex;align-items:flex-end;justify-content:space-between">
-        <div style="font-size:{ts(10)}px;font-weight:700;color:{rgb(p.muted)}">VOLUME</div>
-        <div style="font-size:{ts(20)}px;font-weight:700;color:{rgb(fill)}">{vol}%</div>
+        <div style="font-size:{ts(10)}px;font-weight:600;color:{rgb(p.muted)}">Volume</div>
+        <div style="font-size:{ts(20)}px;font-weight:600;color:{rgb(fill)}">{vol}%</div>
       </div>
 
       <div
@@ -95,14 +95,10 @@
         <div style="position:absolute;top:11px;left:0;right:0;height:6px;border-radius:9999px;background:{rgba(p.glass_border)}"></div>
         <div style="position:absolute;top:4px;left:50%;width:2px;height:20px;border-radius:9999px;background:{withAlpha(p.muted, 0.4)}"></div>
         <div
-          style="position:absolute;top:11px;left:0;height:6px;width:{position * 100}%;border-radius:9999px;background:{vol > 100 && !muted
-            ? `linear-gradient(90deg, ${rgb(p.accent)} 50%, ${rgb(0xf5b942)} 100%)`
-            : rgb(fill)};{stage.volume_dragging == null ? 'transition:width 0.16s var(--ease);' : ''}"
+          style="position:absolute;top:11px;left:0;height:6px;width:{position * 100}%;border-radius:9999px;background:{rgb(fill)};{stage.volume_dragging == null ? 'transition:width 0.16s var(--ease);' : ''}"
         ></div>
         <div
-          style="position:absolute;top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(fill)};box-shadow:{stage.volume_dragging != null
-            ? glowCss(fill, 0.7, 12)
-            : elevationCss(0.5)};{stage.volume_dragging == null ? 'transition:left 0.16s var(--ease),box-shadow 0.16s var(--ease);' : ''}"
+          style="position:absolute;top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(fill)};box-shadow:{stage.volume_dragging != null ? ringCss(fill) : elevationCss(0.5)};{stage.volume_dragging == null ? 'transition:left 0.16s var(--ease),box-shadow 0.16s var(--ease);' : ''}"
         ></div>
       </div>
 

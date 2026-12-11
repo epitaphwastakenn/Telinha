@@ -11,7 +11,7 @@
 <div style="flex-shrink:0;margin-bottom:8px;padding:8px;display:flex;align-items:center;gap:10px;border-radius:{rad(10)}px">
   {@render picture()}
   <div class="grow" style="min-width:0">
-    <div class="truncate" style="font-size:{ts(FONT + 1)}px;font-weight:700">{title}</div>
+    <div class="truncate" style="font-size:{ts(FONT + 1)}px;font-weight:600">{title}</div>
     <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">{subtitle}</div>
   </div>
 </div>

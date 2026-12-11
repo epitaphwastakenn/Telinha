@@ -8,6 +8,12 @@ import { mobileShell } from './mobileShell.svelte';
 import { settingsUi } from './settings.svelte';
 import { profile } from './profile.svelte';
 import { groupAdmin } from './groupAdmin.svelte';
+import { stage } from './stage.svelte';
+import { extras } from './chatExtras.svelte';
+import { chatSearch } from './chatSearch.svelte';
+import { inbox } from './inbox.svelte';
+import { quickSwitcher } from './quickSwitcher.svelte';
+import { roomMenus } from './roomMenu.svelte';
 
 /** What is open, to tell whether an Escape closed something. */
 function opened(): string {
@@ -15,6 +21,9 @@ function opened(): string {
     app.settings_open, app.profile_open, app.group_settings_open, app.invite_menu_open, app.member_menu,
     app.create_group_open, app.share_open, app.friend_menu, !!profile.card, profile.fullOpen(),
     !!app.chat.picker, !!app.chat.replying, app.chat.menu_anim > 0.01, !!groupAdmin.channel_editor,
+    !!roomMenus.menu, inbox.open, quickSwitcher.open, chatSearch.open, !!extras.viewer, app.fullscreen,
+    !!stage.moreMenu, stage.stream_menu, stage.filter_menu_stream, !!stage.gifPlacing, stage.reaction_bar_stream,
+    stage.draw_mode, stage.laser_mode,
   ]);
 }
 

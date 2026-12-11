@@ -3,7 +3,7 @@
      the overlay layer (Rust priority 1100). -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { extras, MENU_W } from '../chatExtras.svelte';
   import { memory } from '../chatMemory.svelte';
   import { inbox } from '../inbox.svelte';
@@ -17,7 +17,7 @@
 
   const p = $derived(app.palette);
   const menu = $derived(extras.menu);
-  const anim = $derived(easeOutBack(app.chat.menu_anim));
+  const anim = $derived(easeOutCubic(app.chat.menu_anim));
 
   const close = () => extras.closeMessageMenu();
   const minutes = (n: number) => () => Date.now() + n * 60_000;

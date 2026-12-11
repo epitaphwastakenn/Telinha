@@ -3,7 +3,7 @@
      from the window's root (priority 1800); `settingsUi.picker` says what it edits. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { settingsUi } from '../settings.svelte';
   import { SIZE, center, ringInner, ringOuter, vertices, wheelPixels } from '../colorWheel';
   import * as icons from '../icons';
@@ -15,7 +15,7 @@
   const p = $derived(app.palette);
   const picker = $derived(settingsUi.picker);
   const color = $derived(picker ? hsvToRgb(picker.h, picker.s, picker.v) : 0);
-  const shown = $derived(picker ? easeOutBack(picker.anim) : 0);
+  const shown = $derived(picker ? easeOutCubic(picker.anim) : 0);
 
   let canvas = $state<HTMLCanvasElement>();
   let drawn = -1000;
@@ -93,13 +93,13 @@
           <Icon glyph={icons.PALETTE} size={15} />
         </div>
         <div style="flex:1 1 0%">
-          <div style="font-size:{ts(16)}px;font-weight:700">{texts[0]}</div>
+          <div style="font-size:{ts(16)}px;font-weight:600">{texts[0]}</div>
           <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">{texts[1]}</div>
         </div>
       </div>
       <div style="display:flex;gap:20px;align-items:flex-start">
         <div
-          class="wheel"
+          class="wheel no-swipe"
           role="presentation"
           use:wheelEl
           onpointerdown={(e) => settingsUi.pickerPick(e.clientX, e.clientY, true)}
@@ -131,7 +131,7 @@
               Nova
             </div>
           </div>
-          <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">{saved ? 'SUAS CORES' : 'SUGESTÕES'}</div>
+          <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">{saved ? 'Suas cores' : 'Sugestões'}</div>
           <div style="display:flex;flex-wrap:wrap;gap:6px">
             {#each quick as swatch, i (i)}
               <div
@@ -170,6 +170,7 @@
     gap: 16px;
   }
   .wheel {
+    touch-action: none;
     position: relative;
     width: 232px;
     height: 232px;

@@ -10,7 +10,7 @@ fn agent() -> ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT
         .get_or_init(|| {
-            ureq::AgentBuilder::new()
+            crate::net::builder()
                 .max_idle_connections_per_host(4)
                 .timeout_connect(Duration::from_secs(6))
                 .timeout_read(Duration::from_secs(20))

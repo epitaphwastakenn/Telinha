@@ -1,5 +1,6 @@
 import { invoke } from './api';
 import { openRoom } from './alerts.svelte';
+import { chatSearch } from './chatSearch.svelte';
 import { memory } from './chatMemory.svelte';
 import { fold } from './chatText';
 import { friends } from './friends.svelte';
@@ -144,6 +145,7 @@ class QuickSwitcher {
     const room = app.openChatKey();
     if (room) {
       const muted = app.isMuted(room);
+      list.push(action('chat-search', 'Buscar nesta conversa', 'Procurar nas mensagens daqui', line.SEARCH, () => chatSearch.show(room), 'procurar', 'pesquisar', 'mensagens'));
       list.push(action('mute', muted ? 'Reativar esta conversa' : 'Silenciar esta conversa', muted ? 'Os avisos daqui voltam' : 'Até você reativar', muted ? line.bell : line.bellOff, () => (muted ? app.unmuteRoom(room) : app.muteRoom(room, null))));
     }
     if (app.selected && !app.mobile) list.push(action('share', app.sharing ? 'Parar de compartilhar a tela' : 'Compartilhar a tela', 'Nesta conversa', line.SHARE, () => stage.toggleShare(), 'transmitir'));
@@ -179,7 +181,7 @@ class QuickSwitcher {
       ranked.push({ item, points: base + (place >= 0 ? 12 - place : 0) + (item.unread > 0 ? 4 : 0) });
     }
     ranked.sort((a, b) => b.points - a.points || a.item.title.localeCompare(b.item.title));
-    return ranked.slice(0, resultMax).map(({ item }, i) => ({ item, section: i === 0 ? 'RESULTADOS' : null }));
+    return ranked.slice(0, resultMax).map(({ item }, i) => ({ item, section: i === 0 ? 'Resultados' : null }));
   });
 
   private starting(all: SwitchItem[]): SwitchRow[] {
@@ -187,13 +189,13 @@ class QuickSwitcher {
     const add = (section: string, items: SwitchItem[]) => items.forEach((item, i) => rows.push({ item, section: i === 0 ? section : null }));
     const rooms = all.filter((item) => item.kind === 'dm' || item.kind === 'channel');
     const unread = rooms.filter((item) => item.unread > 0 && (!item.muted || item.mentions > 0)).sort((a, b) => b.mentions - a.mentions || b.unread - a.unread);
-    add('NÃO LIDAS', unread);
-    add('AO VIVO', all.filter((item) => item.kind === 'live'));
+    add('Não lidas', unread);
+    add('Ao vivo', all.filter((item) => item.kind === 'live'));
     const taken = new Set(unread.map((item) => item.key));
     const open = app.openChatKey();
     const recent = memory.recent.filter((key) => key !== open && !taken.has(key)).map((key) => rooms.find((item) => item.key === key)).filter((item): item is SwitchItem => !!item);
-    add('RECENTES', recent.slice(0, recentShown));
-    add('AÇÕES', all.filter((item) => item.kind === 'action' && !item.key.startsWith('page:')));
+    add('Recentes', recent.slice(0, recentShown));
+    add('Ações', all.filter((item) => item.kind === 'action' && !item.key.startsWith('page:')));
     return rows;
   }
 

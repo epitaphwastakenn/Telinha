@@ -120,7 +120,7 @@
     <Guide topic="storage" />
   {:else if setup.stage === 'token'}
     <Guide topic="token" />
-    <TextField id="auth-token" label="TOKEN DA CLOUDFLARE" placeholder="Cole o token aqui" glyph={icons.KEY} secret={true} bind:value={setup.token} onenter={onsubmit} />
+    <TextField id="auth-token" label="Token da Cloudflare" placeholder="Cole o token aqui" glyph={icons.KEY} secret={true} bind:value={setup.token} onenter={onsubmit} />
     <div class="text" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
       O token fica guardado só neste aparelho e no servidor da sua comunidade, que o usa para medir o consumo. Quem tem o token controla a comunidade: não mande para ninguém.
     </div>
@@ -132,7 +132,7 @@
       {#if account.deployed}<br />Essa conta já tem uma comunidade do Telinha: ela será atualizada, sem perder nada.{/if}
     </div>
     {#if !account.subdomain}
-      <TextField id="auth-subdomain" label="NOME DO ENDEREÇO" placeholder="minha-turma" glyph={icons.LINK} secret={false} bind:value={setup.subdomain} onenter={onsubmit} />
+      <TextField id="auth-subdomain" label="Nome do endereço" placeholder="minha-turma" glyph={icons.LINK} secret={false} bind:value={setup.subdomain} onenter={onsubmit} />
       <div class="text" style="margin-top:-8px;font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
         A comunidade ficará em telinha.{setup.subdomain.trim().toLowerCase() || 'minha-turma'}.workers.dev. Esse nome vale para a conta inteira da Cloudflare e é difícil de trocar depois.
       </div>
@@ -156,7 +156,7 @@
         <Btn tone="secondary" glyph={icons.REFRESH} text="Verificar de novo" onclick={() => void inspectToken()} style="height:34px;flex:1 1 0%" />
       </div>
     {/if}
-    <TextField id="auth-klipy" label="CHAVE DO KLIPY (OPCIONAL)" placeholder="Para ter GIFs no chat" glyph={icons.KEY} secret={true} bind:value={setup.klipy} onenter={onsubmit} />
+    <TextField id="auth-klipy" label="Chave do Klipy (opcional)" placeholder="Para ter GIFs no chat" glyph={icons.KEY} secret={true} bind:value={setup.klipy} onenter={onsubmit} />
     <Btn tone="ghost" glyph={icons.INFO} text={klipyHelp ? 'Esconder o passo a passo do Klipy' : 'Como conseguir a chave do Klipy'} onclick={() => (klipyHelp = !klipyHelp)} style="height:30px;margin-top:-8px;align-self:flex-start" />
     {#if klipyHelp}
       <div class="text" style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">
@@ -231,7 +231,7 @@
   .tag {
     flex-shrink: 0;
     padding: 2px 8px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .row {
     display: flex;

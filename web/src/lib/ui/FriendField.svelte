@@ -5,7 +5,7 @@
   import { app } from '../state.svelte';
   import { friends, type FriendField } from '../friends.svelte';
   import { FONT, FONT_XS, hover, hoverBorder, INPUT_H, rad, rgb, rgba, ts } from '../theme';
-  import { glowCss } from '../style';
+  import { ringCss } from '../style';
   import * as icons from '../icons';
   import Icon from './Icon.svelte';
 
@@ -50,7 +50,7 @@
   <div
     class="box"
     class:active
-    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};--border:{rgba(p.glass_border)};--hover-border:{hoverBorder(p)};--accent:{rgb(p.accent)};--glow:{glowCss(p.accent, 0.22, 10)};font-size:{ts(FONT + 1)}px"
+    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};--border:{rgba(p.glass_border)};--hover-border:{hoverBorder(p)};--accent:{rgb(p.accent)};--glow:{ringCss(p.accent)};font-size:{ts(FONT + 1)}px"
   >
     {#if glyph}
       <div style="color:{rgb(active ? p.accent : p.muted)};display:flex"><Icon {glyph} size={13} /></div>

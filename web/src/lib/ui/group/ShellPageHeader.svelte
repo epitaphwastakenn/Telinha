@@ -13,7 +13,7 @@
 <div class="shell-header" style="flex-shrink:0;padding:28px 36px 16px;display:flex;align-items:flex-start;gap:12px">
   <ShellBackButton />
   <div class="grow" style="min-width:0">
-    <div style="font-size:{ts(22)}px;font-weight:700">{title}</div>
+    <div style="font-size:{ts(22)}px;font-weight:600">{title}</div>
     {#if description}
       <div style="margin-top:2px;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">{description}</div>
     {/if}

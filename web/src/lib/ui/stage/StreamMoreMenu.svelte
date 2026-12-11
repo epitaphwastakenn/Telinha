@@ -19,7 +19,6 @@
   const isMe = $derived(!!id && me === id);
   const frame = $derived(!!stage.frames[id]);
   const watching = $derived(app.watching.has(id));
-  const pinned = $derived(stage.focused === id);
   const dm = $derived(!!app.selected && isDm(app.selected));
   const filterLabel = $derived(id ? filterBadgeLabel(stage.filterOf(id)) : null);
   const drawCount = $derived(id ? stage.drawingCount(id) : 0);
@@ -50,7 +49,7 @@
   >
     <LineIcon name={icon} size={15} color={rgb(danger ? p.danger : on ? p.accent : p.muted)} />
     <span class="truncate" style="flex:1 1 0%;text-align:left">{label}</span>
-    {#if keys}
+    {#if keys && !app.mobile}
       <span class="key" style="border-radius:{rad(5)}px;font-size:{ts(10)}px;color:{rgb(p.muted)};border:1px solid {rgba(p.glass_border)}">{keys}</span>
     {/if}
     {#if on != null}<Switch {on} />{/if}
@@ -90,12 +89,6 @@
       })}
       {@render row(line.stats, 'Estatísticas', 'I', app.settings.stream_stats, false, () => stage.toggleStats())}
     {/if}
-    {#if app.streams.length > 1 || pinned}
-      {@render row(pinned ? 'pin-off' : 'pin', pinned ? 'Desafixar do palco' : 'Fixar no palco', null, null, false, () => {
-        stage.togglePin(id);
-        stage.closeMoreMenu();
-      })}
-    {/if}
     {#if dm && !app.fullscreen}
       {@render row(app.chat.dm_hidden ? line.MESSAGE : line.MESSAGE_OFF, app.chat.dm_hidden ? 'Mostrar o chat' : 'Esconder o chat', null, null, false, () => {
         stage.toggleDmChat();
@@ -114,7 +107,7 @@
       <div class="section">
         <div style="display:flex;align-items:center;gap:7px">
           <LineIcon name={line.PENCIL} size={13} color={rgb(p.muted)} />
-          <div style="font-size:{ts(10.5)}px;font-weight:700;letter-spacing:0.04em;color:{rgb(p.muted)}">QUEM PODE DESENHAR E MANDAR GIFS</div>
+          <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Quem pode desenhar e mandar GIFs</div>
         </div>
         <Segmented items={drawAccessLabels} selected={access} onpick={(i) => stage.setDrawAccess(i)} />
         {#if access === 1}
@@ -189,7 +182,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-weight: 700;
+    font-weight: 600;
   }
   .sep {
     height: 1px;

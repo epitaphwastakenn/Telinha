@@ -31,9 +31,9 @@ export const PAGE_INFO: Record<Page, [string, string, string]> = {
 
 /** The pages by category, in the order of the column on the left. */
 export const NAV: [string, Page[]][] = [
-  ['CONTA', ['Account']],
-  ['PERSONALIZAÇÃO', ['Appearance', 'Background', 'Interface']],
-  ['APP', ['Streaming', 'Notifications', 'Sounds', 'Shortcuts']],
+  ['Conta', ['Account']],
+  ['Personalização', ['Appearance', 'Background', 'Interface']],
+  ['App', ['Streaming', 'Notifications', 'Sounds', 'Shortcuts']],
 ];
 
 export const PAGE_NUMBER: Record<Page, number> = {

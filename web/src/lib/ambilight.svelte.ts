@@ -15,6 +15,13 @@ const SAMPLE_H = 4;
 const sampleMs = 350;
 const sampleMsMobile = 500;
 
+export interface LightBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface AmbilightZones {
   top: number;
   bottom: number;
@@ -39,6 +46,24 @@ function vivid(r: number, g: number, b: number, fallback: number): [number, numb
   return [hsvToRgb(h, boostedS, boostedV), energy];
 }
 
+const idleZones: AmbilightZones = { top: 0, bottom: 0, left: 0, right: 0, primary: 0, secondary: 0, energy: 0, active: false };
+
+const boxOf = (el: Element): LightBox => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+};
+
+const sameBox = (a: LightBox | null, b: LightBox | null) => a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+
+function nearColor(a: number, b: number) {
+  for (const shift of [16, 8, 0]) if (Math.abs(((a >> shift) & 0xff) - ((b >> shift) & 0xff)) > 2) return false;
+  return true;
+}
+
+const zoneKeys = ['top', 'bottom', 'left', 'right'] as const;
+
+const nearZones = (a: AmbilightZones, b: AmbilightZones) => a.active === b.active && Math.abs(a.energy - b.energy) < 0.012 && zoneKeys.every((k) => nearColor(a[k], b[k]));
+
 function avgZone(data: Uint8ClampedArray, coords: [number, number][], fallback: number): [number, number] {
   let r = 0;
   let g = 0;
@@ -54,16 +79,14 @@ function avgZone(data: Uint8ClampedArray, coords: [number, number][], fallback: 
 }
 
 class AmbilightState {
-  zones = $state<AmbilightZones>({
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    primary: 0,
-    secondary: 0,
-    energy: 0,
-    active: false,
-  });
+  zones = $state<AmbilightZones>(idleZones);
+  layers = $state.raw<[AmbilightZones, AmbilightZones]>([idleZones, idleZones]);
+  front = $state(0);
+  source = $state.raw<LightBox | null>(null);
+
+  private sourceEl: Element | null = null;
+  private sheets = new Map<Element, (box: LightBox) => void>();
+  private observer: ResizeObserver | null = null;
 
   private canvas: OffscreenCanvas | null = null;
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
@@ -95,6 +118,49 @@ class AmbilightState {
       this.timer = null;
       this.deactivate();
     };
+  }
+
+  emit(el: HTMLElement): () => void {
+    this.sourceEl = el;
+    this.watch(el);
+    this.measure();
+    return () => {
+      this.observer?.unobserve(el);
+      if (this.sourceEl !== el) return;
+      this.sourceEl = null;
+      this.source = null;
+    };
+  }
+
+  sheet = (el: HTMLElement, place: (box: LightBox) => void) => {
+    this.sheets.set(el, place);
+    this.watch(el);
+    place(boxOf(el));
+    return {
+      destroy: () => {
+        this.observer?.unobserve(el);
+        this.sheets.delete(el);
+      },
+    };
+  };
+
+  private watch(el: Element) {
+    this.observer ??= new ResizeObserver(() => this.measure());
+    this.observer.observe(el);
+  }
+
+  private measure() {
+    const source = this.sourceEl ? boxOf(this.sourceEl) : null;
+    if (!sameBox(source, this.source)) this.source = source;
+    for (const [el, place] of this.sheets) place(boxOf(el));
+  }
+
+  private show(zones: AmbilightZones) {
+    this.zones = zones;
+    if (nearZones(zones, this.layers[this.front])) return;
+    const back = 1 - this.front;
+    this.layers = back === 0 ? [zones, this.layers[1]] : [this.layers[0], zones];
+    this.front = back;
   }
 
   private deactivate() {
@@ -150,7 +216,7 @@ class AmbilightState {
       const bottom = mix(warm, cool, 0.5);
       const z = this.zones;
       if (z.active && z.top === accent && z.bottom === bottom && z.left === warm && z.right === cool && z.energy === 0.85) return;
-      this.zones = { top: accent, bottom, left: warm, right: cool, primary: accent, secondary: warm, energy: 0.85, active: true };
+      this.show({ top: accent, bottom, left: warm, right: cool, primary: accent, secondary: warm, energy: 0.85, active: true });
       return;
     }
 
@@ -210,16 +276,7 @@ class AmbilightState {
         accent,
       );
       const energy = Math.min(1, (eTop + eBot + eLeft + eRight) * 0.25);
-      this.zones = {
-        top,
-        bottom,
-        left,
-        right,
-        primary: mix(left, top, 0.5),
-        secondary: mix(right, bottom, 0.5),
-        energy,
-        active: true,
-      };
+      this.show({ top, bottom, left, right, primary: mix(left, top, 0.5), secondary: mix(right, bottom, 0.5), energy, active: true });
     } catch {
       // Closed ImageBitmap race: ignore until next tick.
     }

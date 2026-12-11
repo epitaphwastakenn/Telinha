@@ -19,7 +19,6 @@
   import FriendsPage from './FriendsPage.svelte';
   import Lazy from './Lazy.svelte';
   import ConnectionPill from './ConnectionPill.svelte';
-  import SideGlow from './stage/SideGlow.svelte';
 
   const p = $derived(app.palette);
   const cinema = $derived(stage.cinemaActive());
@@ -35,8 +34,8 @@
       <RoomContent />
       {#if !cinema && !full && app.layout.right !== 'Hidden' && !(app.chat.stage_view && !isDm(app.selected) && app.stageChatOn())}
         {@const partner = app.dmPartner()}
-        {#if partner}<div class="panel"><DmProfile friend={partner} /><SideGlow side="right" /></div>
-        {:else if !isDm(app.selected)}<div class="panel"><Members /><SideGlow side="right" /></div>{/if}
+        {#if partner}<div class="panel"><DmProfile friend={partner} /></div>
+        {:else if !isDm(app.selected)}<div class="panel"><Members /></div>{/if}
       {/if}
     {:else if app.home}
       <div class="grow" style="position:relative;height:100%;display:flex;background:{contentBg(p)}"><FriendsPage /></div>

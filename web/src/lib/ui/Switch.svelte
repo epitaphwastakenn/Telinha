@@ -1,7 +1,7 @@
 <!-- iOS-style switch (`widgets::switch`) with smooth spring thumb & track glide. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { glowCss, elevationCss } from '../style';
+  import { elevationCss } from '../style';
   import { readableName, rgb, rgba } from '../theme';
 
   let { on }: { on: boolean } = $props();
@@ -11,7 +11,7 @@
 <div
   class="track"
   class:on
-  style="background:{on ? rgb(p.accent) : rgba(p.glass_border)};box-shadow:{on ? glowCss(p.accent, 0.35, 10) : 'none'}"
+  style="background:{on ? rgb(p.accent) : rgba(p.glass_border)}"
 >
   <div
     class="thumb"
@@ -38,7 +38,7 @@
     border-radius: var(--ctl-sm);
     will-change: transform;
     transition:
-      transform 0.24s cubic-bezier(0.34, 1.38, 0.64, 1),
+      transform 0.16s var(--ease),
       background-color 0.18s var(--ease);
   }
 </style>

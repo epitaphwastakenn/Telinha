@@ -30,6 +30,7 @@
 
 <div
   class="ob"
+  class:touch={app.mobile}
   role="button"
   tabindex="-1"
   use:tipAction={tip}
@@ -44,6 +45,10 @@
 </div>
 
 <style>
+  .ob.touch {
+    width: 36px;
+    height: 36px;
+  }
   .ob {
     position: relative;
     width: 32px;

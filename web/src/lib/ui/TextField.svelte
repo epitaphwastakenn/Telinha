@@ -6,7 +6,7 @@
   import type { Snippet } from 'svelte';
   import { app } from '../state.svelte';
   import { FONT, FONT_XS, hoverBorder, INPUT_H, rad, rgb, rgba, ts, active as activeColor } from '../theme';
-  import { glowCss } from '../style';
+  import { ringCss } from '../style';
   import Icon from './Icon.svelte';
 
   let {
@@ -59,7 +59,7 @@
   <div
     class="box"
     class:focused
-    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};--border:{rgba(p.glass_border)};--accent:{rgb(p.accent)};--hover-border:{hoverBorder(p)};--glow:{glowCss(p.accent, 0.22, 10)};--select:{activeColor(p)};font-size:{ts(FONT + 1)}px"
+    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};--border:{rgba(p.glass_border)};--accent:{rgb(p.accent)};--hover-border:{hoverBorder(p)};--glow:{ringCss(p.accent)};--select:{activeColor(p)};font-size:{ts(FONT + 1)}px"
   >
     {#if glyph}
       <div style="color:{rgb(focused ? p.accent : p.muted)};display:flex"><Icon {glyph} size={13} /></div>

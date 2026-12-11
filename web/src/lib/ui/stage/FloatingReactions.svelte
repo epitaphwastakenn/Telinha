@@ -43,7 +43,7 @@
           style="border-radius:{rad(999)}px;background:{withAlpha(0x0b0d14, 0.9)};border:1px solid {withAlpha(p.accent, 0.65)};box-shadow:0 6px 20px {withAlpha(p.accent, 0.28)}"
         >
           <span style="font-size:{ts(17)}px;line-height:1">{combo.emoji}</span>
-          <span style="font-size:{ts(12.5)}px;font-weight:800;color:{rgb(combo.count >= 10 ? 0xfacc15 : 0xffffff)};font-variant-numeric:tabular-nums">
+          <span style="font-size:{ts(12.5)}px;font-weight:600;color:{rgb(combo.count >= 10 ? 0xfacc15 : 0xffffff)};font-variant-numeric:tabular-nums">
             ×{combo.count}
           </span>
         </div>

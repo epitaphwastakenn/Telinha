@@ -77,7 +77,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 fn agent(read_timeout: Duration) -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    crate::net::builder()
         .timeout_connect(Duration::from_secs(4))
         .timeout_read(read_timeout)
         .build()

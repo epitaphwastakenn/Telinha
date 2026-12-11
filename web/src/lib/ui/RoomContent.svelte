@@ -3,7 +3,7 @@
 <script lang="ts">
   import MobilePanelButton from './MobilePanelButton.svelte';
   import { app, isDm } from '../state.svelte';
-  import { active, contentBg, FONT_SM, hoverBorder, rgb, rgba, ts, withAlpha } from '../theme';
+  import { active, contentBg, hoverBorder, rgb, rgba, ts } from '../theme';
   import { line } from '../icons';
   import { tip } from '../tooltip.svelte';
   import Btn from './Btn.svelte';
@@ -14,6 +14,7 @@
   import { groupAdmin, restrictedTip } from '../groupAdmin.svelte';
   import { stage } from '../stage.svelte';
   import { easeOutCubic } from '../anim.svelte';
+  import Ambilight from './Ambilight.svelte';
   import ChatTools from './ChatTools.svelte';
   import LiveBanner from './LiveBanner.svelte';
   import ShareButton from './ShareButton.svelte';
@@ -22,10 +23,8 @@
 
   const p = $derived(app.palette);
   const group = $derived(app.selected!);
-  const tight = $derived(app.layout.content < 700);
   const compact = $derived(app.layout.content < 540);
   const canInvite = $derived((group.members.find((m) => m.id === app.me())?.role ?? 'member') !== 'member');
-  const online = $derived(Math.max(app.room_online[group.id]?.length ?? 0, 1));
   const channel = $derived(app.chat.stage_view ? app.currentStreamChannel() : app.currentTextChannel());
   const title = $derived(channel?.name ?? (app.chat.stage_view ? 'palco' : 'chat'));
   const fullscreen = $derived(app.fullscreen);
@@ -41,6 +40,7 @@
 </script>
 
 <div class="content rel" style="background:{cinema || (fullscreen && !app.mobile) ? '#000000' : contentBg(p)}">
+  <Ambilight behind main />
   {#if fullscreen}
     <!-- Full screen: the stage alone. -->
   {:else if app.dmPartner()}
@@ -53,18 +53,11 @@
     <div class="header header-wrap" class:cinema-hide={cinema} style="border-bottom:1px solid {rgba(p.glass_border)}">
       <MobilePanelButton side="left" />
       <LineIcon name={app.chat.stage_view ? line.STAGE : line.HASH} size={18} color={rgb(p.muted)} />
-      <div class="truncate" style="flex-shrink:1;min-width:40px;font-size:{ts(15)}px;font-weight:700;color:{rgb(p.text)}">{title}</div>
+      <div class="truncate" style="flex-shrink:1;min-width:40px;font-size:{ts(15)}px;font-weight:600;color:{rgb(p.text)}">{title}</div>
       {#if channel?.restricted}
         <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={14} color={rgb(p.muted)} /></div>
       {/if}
-      <div class="chips">
-        {#if !tight}
-          <div class="noshrink" style="width:1px;height:16px;background:{rgba(p.glass_border)}"></div>
-          <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{withAlpha(p.text, 0.62)}">
-            {group.members.length === 1 ? '1 integrante' : `${group.members.length} integrantes`} · {online} online{#if app.streams.length}&nbsp;· <span style="color:{rgb(p.danger)}">{app.streams.length} ao vivo</span>{/if}
-          </div>
-        {/if}
-      </div>
+      <div class="grow"></div>
       <ChatTools />
       {#if canInvite}
         <Btn
@@ -81,7 +74,7 @@
       <MobilePanelButton side="right" />
     </div>
   {/if}
-  {#if !isDm(group) && !app.chat.stage_view && !fullscreen}<LiveBanner />{/if}
+  {#if app.mobile && !isDm(group) && !app.chat.stage_view && !fullscreen}<LiveBanner />{/if}
   <div class="under rel" class:split={sideChat}>
     <div class="rel col grow" style="min-width:0">
       {#if stageShown}
@@ -118,6 +111,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    isolation: isolate;
     transition: background-color 0.32s var(--ease);
   }
   .header-wrap {
@@ -142,14 +136,6 @@
     align-items: center;
     gap: 10px;
     overflow: hidden;
-  }
-  .chips {
-    flex: 1 1 0%;
-    min-width: 0;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
   .under {
     flex: 1 1 0%;

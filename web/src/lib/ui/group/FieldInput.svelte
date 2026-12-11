@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { app } from '../../state.svelte';
   import { FONT, FONT_XS, hoverBorder, INPUT_H, rad, rgb, rgba, ts } from '../../theme';
-  import { glowCss } from '../../style';
+  import { ringCss } from '../../style';
 
   let {
     value = $bindable(''),
@@ -54,7 +54,7 @@
   <div
     class="box"
     class:active
-    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${glowCss(p.accent, 0.22, 10)};` : ''}font-size:{ts(FONT + 1)}px;color:{rgb(value ? p.text : p.muted)};--muted:{rgb(p.muted)}"
+    style="height:{INPUT_H}px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${ringCss(p.accent)};` : ''}font-size:{ts(FONT + 1)}px;color:{rgb(value ? p.text : p.muted)};--muted:{rgb(p.muted)}"
   >
     <input
       bind:this={input}

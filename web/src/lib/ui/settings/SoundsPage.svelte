@@ -34,7 +34,7 @@
     <RowText title="Volume das mensagens" description="Só o som de mensagem recebida, em grupos e conversas privadas." />
     <SliderBar kind="MessageVolume" label="{settingsUi.messageVolume()}%" />
   </Card>
-  <Section label="EVENTOS" style="margin-top:8px" />
+  <Section label="Eventos" style="margin-top:8px" />
   <Card gap={0} opacity={s.sounds ? 1 : 0.5}>
     {#each SOUND_EVENTS as [file, title, description], bit (file)}
       {@const on = (s.sound_events & (1 << bit)) !== 0}

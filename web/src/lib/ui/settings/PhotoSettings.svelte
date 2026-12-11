@@ -248,7 +248,7 @@
     <!-- Card 2: Style presets, compact effect pills, and inline sliders only for active effects -->
     <Card gap={10}>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
-        <div style="margin-right:4px;font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">ESTILO</div>
+        <div style="margin-right:4px;font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Estilo</div>
         {#snippet origBody()}Original{/snippet}
         {@render pill(current.kind === 'original', 'A imagem como ela é, sem nenhum efeito', () => settingsUi.applyOriginalStyle(), origBody)}
 
@@ -315,7 +315,7 @@
       <div style="height:1px;background:{rgba(p.glass_border)}"></div>
 
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
-        <div style="margin-right:4px;font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">EFEITOS</div>
+        <div style="margin-right:4px;font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Efeitos</div>
         {#each EFFECT_SPECS as spec (spec.kind)}
           {@const open = settingsUi.effectIsOpen(spec)}
           {@const val = settingsUi.sliderValue(spec.kind)}

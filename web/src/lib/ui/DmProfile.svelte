@@ -46,8 +46,8 @@
   }
 </script>
 
-{#snippet label(text: string)}
-  <div style="font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">{text}</div>
+{#snippet label(text: string, count?: number)}
+  <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{text}{#if count !== undefined}<span style="margin-left:6px;opacity:0.7">{count}</span>{/if}</div>
 {/snippet}
 
 {#if app.layout.right === 'Rail'}
@@ -84,7 +84,7 @@
       </div>
       <div class="info" style="padding-top:{avatarSize / 2 + 16}px">
         <div>
-          <div style="{nameStyle(user.name_font, 20)}font-weight:700;color:{rgb(app.nameColorFor(user.id, channelSolid(p), p.text))}">
+          <div style="{nameStyle(user.name_font, 20)}font-weight:600;color:{rgb(app.nameColorFor(user.id, channelSolid(p), p.text))}">
             {user.display_name}
           </div>
           <div style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">@{user.username}</div>
@@ -99,19 +99,19 @@
         </div>
         <div class="card" style="gap:12px;border-radius:{rad(10)}px;background:{withAlpha(p.base, 0.45)}">
           <div style="display:flex;flex-direction:column;gap:4px">
-            {@render label('SOBRE MIM')}
+            {@render label('Sobre mim')}
             <div style="font-size:{ts(FONT)}px;color:{rgb(user.bio ? p.text : p.muted)}">
               {user.bio ? user.bio : 'Nenhuma descrição ainda.'}
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:4px">
-            {@render label('AMIGOS DESDE')}
+            {@render label('Amigos desde')}
             <div style="font-size:{ts(FONT)}px;color:{rgb(p.text)}">{formatDate(friend.since)}</div>
           </div>
         </div>
         {#if friend.mutual_groups.length > 0}
           <div class="card" style="gap:8px;border-radius:{rad(10)}px;background:{withAlpha(p.base, 0.45)}">
-            {@render label(`GRUPOS EM COMUM — ${friend.mutual_groups.length}`)}
+            {@render label('Grupos em comum', friend.mutual_groups.length)}
             <div style="display:flex;flex-direction:column;gap:2px">
               {#each friend.mutual_groups as group (group.id)}
                 <div

@@ -7,6 +7,7 @@
   import { shown } from '../shortcuts';
   import { tip } from '../tooltip.svelte';
   import LineIcon from './LineIcon.svelte';
+  import Ambilight from './Ambilight.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   let { glyph, label, children }: { glyph: string; label: string; children?: Snippet } = $props();
   const p = $derived(app.palette);
@@ -16,6 +17,7 @@
   class="rail rel noshrink"
   style="width:{RAIL_W}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
 >
+  <Ambilight behind />
   <ResizeHandle right={false} active={app.resizing_members} kind="members" />
   <div
     class="expand center"
@@ -31,6 +33,7 @@
 
 <style>
   .rail {
+    isolation: isolate;
     height: 100%;
     padding: 8px 0;
     gap: 8px;

@@ -4,7 +4,6 @@
   import { elevationCss } from '../style';
   import * as icons from '../icons';
   import Btn from './Btn.svelte';
-  import Icon from './Icon.svelte';
 
   const p = $derived(app.palette);
   const offer = $derived(app.update_offer!);
@@ -14,11 +13,8 @@
 
 <div class="overlay" style="background:{withAlpha(0, 0.7)}">
   <div class="panel" style="border-radius:{rad(18)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};color:{rgb(p.text)}">
-    <div class="center" style="width:48px;height:48px;border-radius:{rad(14)}px;background:{withAlpha(p.accent, 0.15)};color:{rgb(p.accent)}">
-      <Icon glyph={icons.DOWNLOAD} size={22} />
-    </div>
     <div>
-      <div style="font-size:{ts(20)}px;font-weight:700">Telinha {offer.version} disponível</div>
+      <div style="font-size:{ts(20)}px;font-weight:600">Telinha {offer.version} disponível</div>
       <div style="margin-top:4px;font-size:{ts(FONT)}px;line-height:1.45;color:{rgb(p.muted)}">
         {offer.notes || 'Há uma versão nova do Telinha.'}
       </div>

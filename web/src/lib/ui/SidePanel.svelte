@@ -4,6 +4,7 @@
   import type { Snippet } from 'svelte';
   import { app } from '../state.svelte';
   import { channelBg, rgba } from '../theme';
+  import Ambilight from './Ambilight.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
   const p = $derived(app.palette);
@@ -13,12 +14,14 @@
   class="panel rel noshrink"
   style="width:{app.layout.right_w}px;padding:{bare ? 0 : 14}px;gap:{bare ? 0 : 12}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
 >
+  <Ambilight behind />
   <ResizeHandle right={false} active={app.resizing_members} kind="members" />
   {@render children()}
 </div>
 
 <style>
   .panel {
+    isolation: isolate;
     height: 100%;
     display: flex;
     flex-direction: column;

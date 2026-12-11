@@ -3,7 +3,7 @@
      `profile.card` is set. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, easeOutBack, useClockWhen } from '../anim.svelte';
+  import { clock, easeOutCubic, useClockWhen } from '../anim.svelte';
   import { AVATAR, AVATAR_RING, BANNER_H, CARD_W, cardPalette, profile, profileInfo } from '../profile.svelte';
   import { readableName, rgb, withAlpha } from '../theme';
   import * as icons from '../icons';
@@ -48,7 +48,7 @@
     const y = Math.max(Math.min(card.y - 60, vh - h - edge), 50);
     return { x, y };
   });
-  const shown = $derived(easeOutBack(card?.anim ?? 0));
+  const shown = $derived(easeOutCubic(card?.anim ?? 0));
 
   /** A press on the backdrop closes the card, and the click it ends with goes nowhere (`occlude`). */
   function dismiss() {

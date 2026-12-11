@@ -13,15 +13,7 @@
   const p = $derived(app.palette);
   const s = $derived(app.settings);
 
-  const WEATHER_ITEMS: [number, string, string][] = [
-    [0, '✕', 'Desligado'],
-    [1, '🌧️', 'Chuva'],
-    [2, '❄️', 'Neve'],
-    [3, '🌸', 'Sakura'],
-    [4, '✨', 'Vagalumes'],
-    [5, '🌌', 'Estrelas'],
-    [6, '🔥', 'Brasas'],
-  ];
+  const weatherItems: [number, string][] = [[0, 'Desligado'], [1, 'Chuva'], [2, 'Neve'], [3, 'Sakura'], [4, 'Vagalumes'], [5, 'Estrelas'], [6, 'Brasas']];
 
   function pickWeather(mode: number) {
     app.settings.weather_mode = mode;
@@ -35,21 +27,20 @@
   <!-- Lightweight Atmospheric Weather behind the glass -->
   <Card gap={12}>
     <RowText
-      title="Clima e partículas atrás do vidro"
-      description="Efeito super leve (30 FPS, pausa sozinho em segundo plano) desenhado atrás do vidro fosco."
+      title="Efeito de fundo"
+      description="Partículas desenhadas atrás do vidro. Pausa sozinho quando o Telinha fica em segundo plano."
     />
     <div style="display:flex;flex-wrap:wrap;gap:6px">
-      {#each WEATHER_ITEMS as [id, emoji, label] (id)}
+      {#each weatherItems as [id, label] (id)}
         {@const on = (s.weather_mode ?? 0) === id}
         <button
           type="button"
           class="weather-pill"
           class:on
           onclick={() => pickWeather(id)}
-          style="border-radius:{rad(999)}px;font-size:{ts(FONT_SM)}px;font-weight:{on ? 700 : 500};background:{on ? withAlpha(p.accent, 0.2) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.72) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover:{hover(p)}"
+          style="font-size:{ts(FONT_SM)}px;font-weight:{on ? 600 : 500};background:{on ? withAlpha(p.accent, 0.2) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.72) : rgba(p.glass_border)};color:{rgb(on ? p.text : p.muted)};--hover:{hover(p)}"
         >
-          <span>{emoji}</span>
-          <span>{label}</span>
+          {label}
         </button>
       {/each}
     </div>
@@ -112,6 +103,7 @@
 
 <style>
   .weather-pill {
+    border-radius: var(--ctl);
     height: 30px;
     padding: 0 12px;
     display: inline-flex;

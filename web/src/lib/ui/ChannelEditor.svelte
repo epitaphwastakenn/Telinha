@@ -4,7 +4,7 @@
   import { snap } from '../snap';
   let snapShift = $state('0px 0px');
   import { app } from '../state.svelte';
-  import { easeOutBack, easeOutCubic } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { cleanName, CHANNEL_NAME_MAX, groupAdmin, rolesOf } from '../groupAdmin.svelte';
   import { FONT, FONT_SM, hover, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss } from '../style';
@@ -62,13 +62,13 @@
       use:snap={{ moves: anim, set: (t) => (snapShift = t) }}
       role="presentation"
       onmousedown={(e) => e.stopPropagation()}
-      style="translate:{snapShift};transform:translate3d(0, {(1 - easeOutBack(anim)) * 16}px, 0) scale({0.965 + 0.035 * easeOutBack(anim)});padding:24px;border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.99)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};opacity:{easeOutCubic(anim)};color:{rgb(p.text)};will-change:transform,opacity"
+      style="translate:{snapShift};transform:translate3d(0, {(1 - easeOutCubic(anim)) * 16}px, 0) scale({0.965 + 0.035 * easeOutCubic(anim)});padding:24px;border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.99)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};opacity:{easeOutCubic(anim)};color:{rgb(p.text)};will-change:transform,opacity"
     >
       <div style="display:flex;align-items:center;gap:12px">
         <div class="center noshrink" style="width:36px;height:36px;border-radius:{rad(10)}px;background:{hover(p)}">
           <LineIcon name={editor.stream ? line.STAGE : line.HASH} size={19} color={rgb(p.accent)} />
         </div>
-        <div class="grow" style="font-size:{ts(20)}px;font-weight:700">{title}</div>
+        <div class="grow" style="font-size:{ts(20)}px;font-weight:600">{title}</div>
         <div
           class="close center"
           role="presentation"
@@ -80,7 +80,7 @@
       </div>
       <FieldInput
         bind:value={groupAdmin.channel_name}
-        label="NOME DO CANAL"
+        label="Nome do canal"
         placeholder="ex.: filmes, avisos, sala 2"
         maxlength={CHANNEL_NAME_MAX}
         autofocus
@@ -88,8 +88,8 @@
       />
       <!-- Who talks here. -->
       <div style="display:flex;flex-direction:column;gap:8px">
-        <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">
-          {editor.stream ? 'QUEM PODE TRANSMITIR AQUI' : 'QUEM PODE MANDAR MENSAGENS AQUI'}
+        <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">
+          {editor.stream ? 'Quem pode transmitir aqui' : 'Quem pode mandar mensagens aqui'}
         </div>
         <Segmented
           items={['Todos', 'Só alguns cargos']}

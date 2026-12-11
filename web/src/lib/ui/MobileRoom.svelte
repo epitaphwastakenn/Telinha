@@ -11,6 +11,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { app, isDm, MOBILE_PEEK } from '../state.svelte';
+  import { stage } from '../stage.svelte';
   import { contentBg, rgb } from '../theme';
   import { animating, onFrame, spring } from '../anim.svelte';
   import ActiveNow from './ActiveNow.svelte';
@@ -55,6 +56,7 @@
 
   function begin(id: number, clientX: number, clientY: number, at: number, target: EventTarget | null) {
     // Typing and picking keep their own gestures.
+    if (app.fullscreen || stage.gestureOwned) return;
     if ((target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable], .no-swipe')) return;
     drag = { id, startX: clientX, startY: clientY, from: x, moving: false, last: clientX, at, vx: 0 };
   }
@@ -114,7 +116,15 @@
       }
       begin(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.target);
     };
+    const fresh = (e: PointerEvent) => {
+      if (e.isPrimary) stage.gestureOwned = false;
+    };
     const move = (e: PointerEvent) => {
+      if (stage.gestureOwned) {
+        if (drag?.moving) end();
+        else drag = null;
+        return;
+      }
       if (drag && e.pointerId === drag.id) moveTo(e.clientX, e.clientY, e.timeStamp);
     };
     const up = (e: PointerEvent) => {
@@ -126,12 +136,14 @@
         else drag = null;
       }
     };
+    addEventListener('pointerdown', fresh, { capture: true, passive: true });
     node.addEventListener('pointerdown', down, { passive: true });
     addEventListener('pointermove', move, { passive: true });
     addEventListener('pointerup', up, { passive: true });
     addEventListener('pointercancel', cancel, { passive: true });
     return {
       destroy() {
+        removeEventListener('pointerdown', fresh, { capture: true });
         node.removeEventListener('pointerdown', down);
         removeEventListener('pointermove', move);
         removeEventListener('pointerup', up);

@@ -9,7 +9,7 @@
 
   const NAV_W = 248;
   /** How bouncy the highlights are: under 1 they overshoot and settle back. */
-  const SLIDER_DAMPING = 0.58;
+  const SLIDER_DAMPING = 1;
   const LEADING = 1100;
   const TRAILING = 420;
 

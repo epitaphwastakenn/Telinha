@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 mod customization;
 pub mod embed;
 pub mod media;
+mod net;
 pub mod provision;
 pub mod server;
 pub mod update;
@@ -195,7 +196,7 @@ pub fn adopt_built_in() {
 fn agent() -> ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT
-        .get_or_init(|| ureq::AgentBuilder::new().max_idle_connections_per_host(4).build())
+        .get_or_init(|| net::builder().max_idle_connections_per_host(4).build())
         .clone()
 }
 
@@ -247,6 +248,19 @@ fn live_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+async fn connect_tcp(host: &str, port: u16) -> Result<tokio::net::TcpStream> {
+    let addrs = net::ordered(tokio::net::lookup_host((host, port)).await?);
+    let mut failure = anyhow!("endereço sem IP");
+    for addr in addrs {
+        match tokio::time::timeout(std::time::Duration::from_secs(6), tokio::net::TcpStream::connect(addr)).await {
+            Ok(Ok(stream)) => return Ok(stream),
+            Ok(Err(error)) => failure = anyhow!(error),
+            Err(_) => failure = anyhow!("tempo esgotado ao conectar"),
+        }
+    }
+    Err(failure)
+}
+
 async fn open_live_socket(url: &str, token: &str, resume: bool) -> Result<LiveSocket> {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = url.into_client_request()?;
@@ -258,7 +272,7 @@ async fn open_live_socket(url: &str, token: &str, resume: bool) -> Result<LiveSo
     let tls = uri.scheme_str() == Some("wss");
     let host = uri.host().context("endereço sem host")?.trim_matches(['[', ']']).to_string();
     let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-    let stream = tokio::net::TcpStream::connect((host.as_str(), port)).await?;
+    let stream = connect_tcp(&host, port).await?;
     stream.set_nodelay(true)?;
     let connector = if tls {
         tokio_tungstenite::Connector::Rustls(tokio::task::spawn_blocking(tls_config).await??)

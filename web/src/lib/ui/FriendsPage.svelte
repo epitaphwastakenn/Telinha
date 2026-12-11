@@ -8,9 +8,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import { app } from '../state.svelte';
   import { animating, clock, easeOutCubic, onFrame, progress, smoothstep, useClockWhen } from '../anim.svelte';
-  import {
-    active, contentSolid, dn, FONT, FONT_SM, hover, mix, motionSpeed, rad, rgb, rgba, ts, withAlpha,
-  } from '../theme';
+  import { active, contentSolid, dn, FONT, FONT_SM, hover, motionSpeed, rad, rgb, rgba, ts, withAlpha, onAccent } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
   import { line } from '../icons';
@@ -36,7 +34,6 @@
   const tab = $derived(app.friends_tab);
   const pending = $derived(app.friends.incoming.length + app.pending_invites.length);
   const adding = $derived(tab === 'Add');
-  const green = $derived(mix(p.green, 0x000000, 0.28));
   const tight = $derived(app.layout.content < 700);
   const compact = $derived(app.layout.content < 470);
 
@@ -175,8 +172,8 @@
   </div>
 {/snippet}
 
-{#snippet sectionLabel(text: string)}
-  <div style="padding-top:16px;padding-bottom:8px;font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">{text}</div>
+{#snippet sectionLabel(text: string, count?: number)}
+  <div style="padding-top:16px;padding-bottom:8px;font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{text}{#if count !== undefined}<span style="margin-left:6px;opacity:0.7">{count}</span>{/if}</div>
 {/snippet}
 
 {#snippet emptyState(glyph: string, title: string, text: string, action?: boolean)}
@@ -187,7 +184,7 @@
     >
       <LineIcon name={glyph} size={48} color={rgb(p.accent)} />
     </div>
-    <div style="margin-top:8px;font-size:{ts(17)}px;font-weight:700;color:{rgb(p.text)}">{title}</div>
+    <div style="margin-top:8px;font-size:{ts(17)}px;font-weight:600;color:{rgb(p.text)}">{title}</div>
     <div style="max-width:380px;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">{text}</div>
     {#if action}
       <Btn tone="primary" text="Adicionar amigo" style="margin-top:8px" onclick={() => friends.setTab('Add')} />
@@ -296,19 +293,19 @@
         {@render emptyState(line.INBOX, 'Nada pendente', 'Não há pedidos de amizade nem convites esperando por você.')}
       {:else}
         {#if incoming.length > 0}
-          {@render sectionLabel(`RECEBIDOS — ${incoming.length}`)}
+          {@render sectionLabel('Recebidos', incoming.length)}
           {#each incoming as request (request.user.id)}
             {@render requestRow(request.user, true)}
           {/each}
         {/if}
         {#if outgoing.length > 0}
-          {@render sectionLabel(`ENVIADOS — ${outgoing.length}`)}
+          {@render sectionLabel('Enviados', outgoing.length)}
           {#each outgoing as request (request.user.id)}
             {@render requestRow(request.user, false)}
           {/each}
         {/if}
         {#if app.pending_invites.length > 0}
-          {@render sectionLabel(`CONVITES PARA GRUPOS — ${app.pending_invites.length}`)}
+          {@render sectionLabel('Convites para grupos', app.pending_invites.length)}
           {#each app.pending_invites as invite (invite.id)}
             <div class="invite" style="height:{dn(62)}px;border-top:1px solid {rgba(p.glass_border)}">
               <GroupGlyph name={invite.name} size={32} />
@@ -325,7 +322,7 @@
       {@const [glyph, title, text] = emptyText()}
       {@render emptyState(glyph, title, text, app.friends.friends.length === 0 && !query)}
     {:else}
-      {@render sectionLabel(`${which === 'Online' ? 'ONLINE' : 'TODOS OS AMIGOS'} — ${rows.length}`)}
+      {@render sectionLabel(which === 'Online' ? 'Online' : 'Todos os amigos', rows.length)}
       {#each rows as row (row.friend.user.id)}
         {@render friendRow(row.friend, row.presence)}
       {/each}
@@ -336,7 +333,7 @@
 <!-- The add-friend tab. -->
 {#snippet addFriend()}
   <div class="add scroll-y">
-    <div style="font-size:{ts(16)}px;font-weight:700;color:{rgb(p.text)}">ADICIONAR AMIGO</div>
+    <div style="font-size:{ts(16)}px;font-weight:600;color:{rgb(p.text)}">Adicionar amigo</div>
     <div style="min-width:0;font-size:{ts(FONT + 0.5)}px;color:{rgb(p.muted)}">
       Você pode adicionar amigos pelo nome de usuário deles no Telinha.
     </div>
@@ -368,7 +365,7 @@
       </div>
     {/if}
     <div style="margin:12px 0;height:1px;background:{rgba(p.glass_border)}"></div>
-    <div style="font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">SEU NOME DE USUÁRIO</div>
+    <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Seu nome de usuário</div>
     <div style="display:flex;align-items:center;gap:12px">
       <div
         style="height:40px;padding:0 12px;border-radius:{rad(10)}px;display:flex;align-items:center;gap:8px;background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)}"
@@ -425,12 +422,12 @@
     style="border-bottom:1px solid {rgba(p.glass_border)}"
   >
     {#if friends.tabs.css}
-      <div style="{friends.tabs.css}border-radius:{rad(6)}px;background:{adding ? withAlpha(p.green, 0.14) : active(p)}"></div>
+      <div style="{friends.tabs.css}border-radius:{rad(6)}px;background:{active(p)}"></div>
     {/if}
     <MobilePanelButton side="left" />
     <LineIcon name={line.USERS} size={20} color={rgb(p.muted)} />
     {#if !tight}
-      <div class="noshrink" style="font-size:{ts(15)}px;font-weight:700;color:{rgb(p.text)}">Amigos</div>
+      <div class="noshrink" style="font-size:{ts(15)}px;font-weight:600;color:{rgb(p.text)}">Amigos</div>
       <div class="noshrink" style="width:1px;height:24px;background:{rgba(p.glass_border)}"></div>
     {/if}
     {@render tabItem('Online', 'Online')}
@@ -443,9 +440,9 @@
       data-selected={adding ? '' : undefined}
       use:tip={compact ? 'Adicionar amigo' : null}
       onclick={() => friends.setTab('Add')}
-      style="border-radius:{rad(6)}px;font-size:{ts(FONT + 1)}px;{adding ? `color:${rgb(p.green)};` : `background:${rgb(green)};color:#ffffff;`}"
+      style="border-radius:{rad(6)}px;font-size:{ts(FONT + 1)}px;{adding ? `color:${rgb(p.text)};` : `background:${rgb(p.accent)};color:${rgb(onAccent(p))};`}"
     >
-      <LineIcon name={line.USER_PLUS} size={15} color={adding ? rgb(p.green) : '#ffffff'} />
+      <LineIcon name={line.USER_PLUS} size={15} color={rgb(adding ? p.text : onAccent(p))} />
       {#if !compact}{tight ? 'Adicionar' : 'Adicionar amigo'}{/if}
     </div>
   </div>

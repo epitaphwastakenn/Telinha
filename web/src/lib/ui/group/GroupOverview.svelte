@@ -3,7 +3,7 @@
 <script lang="ts">
   import { app } from '../../state.svelte';
   import { groupAdmin, cleanName } from '../../groupAdmin.svelte';
-  import { FONT_SM, rad, rgb, ts, withAlpha } from '../../theme';
+  import { FONT_SM, rad, rgb, ts, rgba } from '../../theme';
   import * as icons from '../../icons';
   import Btn from '../Btn.svelte';
   import FieldInput from './FieldInput.svelte';
@@ -50,7 +50,7 @@
   {#if isOwner}
     <ShellRule />
     <div
-      style="flex-shrink:0;padding:16px;border-radius:{rad(12)}px;border:1px solid {withAlpha(p.danger, 0.4)};background:{withAlpha(p.danger, 0.06)};display:flex;align-items:center;gap:12px"
+      style="flex-shrink:0;padding:16px;border-radius:{rad(12)}px;border:1px solid {rgba(p.glass_border)};display:flex;align-items:center;gap:12px"
     >
       <div class="grow" style="min-width:0">
         <div style="font-weight:600;color:{rgb(p.danger)}">Excluir grupo</div>

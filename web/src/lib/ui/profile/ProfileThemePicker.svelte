@@ -80,7 +80,7 @@
             />
           </div>
           <div class="abs" style="left:12px;right:10px;bottom:10px">
-            <div class="truncate" style="{nameStyle(draft.font, 14)}font-weight:700;color:{rgb(nameColor)}">{draft.display_name}</div>
+            <div class="truncate" style="{nameStyle(draft.font, 14)}font-weight:600;color:{rgb(nameColor)}">{draft.display_name}</div>
             <div class="truncate" style="font-size:{ts(10.5)}px;color:{rgb(tp.muted)}">@{draft.username}</div>
           </div>
         </div>

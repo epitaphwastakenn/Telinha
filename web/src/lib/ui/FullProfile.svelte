@@ -4,12 +4,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { app } from '../state.svelte';
-  import { clock, easeOutBack, easeOutCubic, smoothstep, useClockWhen } from '../anim.svelte';
+  import { clock, easeOutCubic, smoothstep, useClockWhen } from '../anim.svelte';
   import { cardPalette, formatDate, profile, profileInfo, roleLabel, themeAt } from '../profile.svelte';
   import {
     FONT, FONT_SM, contentSolid, hover, rad, readableName, rgb, rgba, ts, withAlpha, type Palette,
   } from '../theme';
-  import { elevationCss, glowCss, gradient } from '../style';
+  import { elevationCss, gradient } from '../style';
   import { nameStyle } from '../fonts';
   import { findTheme } from '../art/profileThemes';
   import * as icons from '../icons';
@@ -45,8 +45,8 @@
   const info = $derived(full ? profileInfo(full.user_id) : null);
 </script>
 
-{#snippet label(text: string, cp: Palette)}
-  <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(cp.muted)}">{text}</div>
+{#snippet label(text: string, cp: Palette, count?: number)}
+  <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(cp.muted)}">{text}{#if count !== undefined}<span style="margin-left:6px;opacity:0.7">{count}</span>{/if}</div>
 {/snippet}
 
 {#snippet pill(cp: Palette, style: string, body: Snippet)}
@@ -74,7 +74,7 @@
   {@const cutout = theme ? themeAt(theme, bannerH / h) : surface}
   {@const nameColor = info.name_color != null ? readableName(info.name_color, surface) : cp.text}
   <!-- The avatar pops in, centered on the banner's lower edge. -->
-  {@const size = AVATAR * (0.8 + 0.2 * easeOutBack(anim))}
+  {@const size = AVATAR * (0.8 + 0.2 * easeOutCubic(anim))}
   {@const ring = size + RING * 2}
   {@const center = EDGE + RING + AVATAR / 2}
   {@const userId = full.user_id}
@@ -99,7 +99,7 @@
       role="presentation"
       onpointerdown={(e) => e.stopPropagation()}
       style="width:{w}px;height:{h}px;opacity:{eased};transform:translate3d(0, {(1 - eased) * 20}px, 0) scale({0.97 + 0.03 * eased});border-radius:{radius}px;overflow:hidden;border:1px solid {theme ? withAlpha(theme.accent, 0.45) : rgba(p.glass_border)};color:{rgb(cp.text)};will-change:transform,opacity;{theme
-        ? `background:${gradient(180, rgb(theme.top), 0, rgb(theme.bottom), 1)};box-shadow:${elevationCss(1.4)}, ${glowCss(theme.accent, 0.26, 48)}`
+        ? `background:${gradient(180, rgb(theme.top), 0, rgb(theme.bottom), 1)};box-shadow:${elevationCss(1.4)}`
         : `background:${withAlpha(surface, 0.82)};box-shadow:${elevationCss(1.4)}`}"
     >
       {#if theme}
@@ -176,7 +176,7 @@
       <div class="rel noshrink" style="opacity:{content}">
         <div class="col" style="padding:8px {EDGE}px 16px;gap:12px">
           <div style="width:100%;min-width:0">
-            <div style="{nameStyle(info.font, 26)}font-weight:700;color:{rgb(nameColor)}">{info.display_name}</div>
+            <div style="{nameStyle(info.font, 26)}font-weight:600;color:{rgb(nameColor)}">{info.display_name}</div>
             <div style="font-size:{ts(FONT + 1)}px;color:{rgb(cp.muted)}">@{info.username}</div>
           </div>
           {#if info.status || role}
@@ -208,20 +208,20 @@
             <div class="col" style="gap:12px">
               <div class="col" style="padding:16px;border-radius:{rad(12)}px;background:{withAlpha(cp.base, 0.45)};gap:16px">
                 <div class="col" style="gap:4px">
-                  {@render label('SOBRE MIM', cp)}
+                  {@render label('Sobre mim', cp)}
                   <div style="font-size:{ts(FONT + 0.5)}px;color:{rgb(info.bio === '' ? cp.muted : cp.text)}">
                     {info.bio === '' ? 'Nenhuma descrição ainda.' : info.bio}
                   </div>
                 </div>
                 {#if friend && friend.since > 0}
                   <div class="col" style="gap:4px">
-                    {@render label('AMIGOS DESDE', cp)}
+                    {@render label('Amigos desde', cp)}
                     <div style="font-size:{ts(FONT + 0.5)}px;color:{rgb(cp.text)}">{formatDate(friend.since)}</div>
                   </div>
                 {/if}
                 {#if info.roles.length > 0}
                   <div class="col" style="gap:6px">
-                    {@render label('CARGOS', cp)}
+                    {@render label('Cargos', cp)}
                     <div style="display:flex;flex-wrap:wrap;gap:6px">
                       {#each info.roles as [name, color]}
                         {#snippet roleName()}
@@ -236,7 +236,7 @@
               </div>
               {#if friend && friend.mutual_groups.length > 0}
                 <div class="col" style="padding:16px;border-radius:{rad(12)}px;background:{withAlpha(cp.base, 0.45)};gap:8px">
-                  {@render label(`GRUPOS EM COMUM — ${friend.mutual_groups.length}`, cp)}
+                  {@render label('Grupos em comum', cp, friend.mutual_groups.length)}
                   <div class="col" style="gap:2px">
                     {#each friend.mutual_groups as group (group.id)}
                       <div

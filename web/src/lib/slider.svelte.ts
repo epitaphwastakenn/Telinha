@@ -8,7 +8,7 @@
 import { spring } from './anim.svelte';
 
 /** How bouncy the highlights are: under 1 they overshoot and settle back. */
-export const SLIDER_DAMPING = 0.58;
+export const SLIDER_DAMPING = 1;
 
 interface Edge {
   at: number;

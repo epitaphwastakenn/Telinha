@@ -165,14 +165,14 @@
       {@const mentions = app.groupMentions(group.id)}
       {@const scale = popScale(group.id)}
       {@const color = groupColor(group.name)}
-        <div use:tip={`${group.name} · ${online} online${live > 0 ? ` · ${live} ao vivo` : ''}`} class="slot" class:dragged={dragged === group.id} bind:this={slots[group.id]} onpointerdown={(e) => slotDown(e, group.id)} onclick={() => openGroup(group.id)} oncontextmenu={(e) => { e.preventDefault(); roomMenus.openRoom(group.id, group.name.toUpperCase(), e.clientX, e.clientY, true); }} role="presentation">
+        <div use:tip={`${group.name} · ${online} online${live > 0 ? ` · ${live} ao vivo` : ''}`} class="slot" class:dragged={dragged === group.id} bind:this={slots[group.id]} onpointerdown={(e) => slotDown(e, group.id)} onclick={() => openGroup(group.id)} oncontextmenu={(e) => { e.preventDefault(); roomMenus.openRoom(group.id, group.name, e.clientX, e.clientY, true); }} role="presentation">
           {@render pill(on, app.groupUnread(group.id) > 0)}
           <div class="rel">
             <div class="tile center" class:dim={!on && live === 0} style="--dim:{app.isMuted(group.id) && !on ? 0.45 : on || live > 0 ? 1 : 0.75};width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;transform:scale({scale})">
               {#if group.icon_version > 0}
                 <img src={iconUrl(group.id, group.icon_version)} alt="" style="width:{TILE}px;height:{TILE}px;object-fit:cover" />
               {:else}
-                <div class="center" style="width:100%;height:100%;background:{rgb(color)};color:#ffffff;font-size:13px;font-weight:700">{railInitials(group.name)}</div>
+                <div class="center" style="width:100%;height:100%;background:{rgb(color)};color:#ffffff;font-size:13px;font-weight:600">{railInitials(group.name)}</div>
               {/if}
             </div>
             {#if live > 0}{@render liveDot()}{/if}
