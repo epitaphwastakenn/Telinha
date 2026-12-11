@@ -11,6 +11,21 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.7 · 11/12/2026
+> Temas de perfil repintados, três temas novos e mais jeitos de deixar o perfil com a sua cara: estilo do nome, matiz ajustável e efeito de abertura.
+### Novidades
+- **Temas repintados** — Todos os temas de perfil foram redesenhados na placa do nome, na borda do avatar e no fundo do cartão, agora com luz, degradês e pintura suave. O cartão também ganhou uma moldura do tema.
+- **Três temas novos** — Prisma, Outono e Rosas.
+- **Estilo do nome** — Além da fonte, o nome pode ter um degradê ou um brilho: Aurora, Ouro, Fogo, Neon, Oceano, Sakura, Arco-íris e outros. Fica no editor de perfil, em Estilo do nome.
+- **Matiz ajustável** — Um controle gira a cor do tema, da placa do nome e da borda do avatar. O mesmo tema pode ficar roxo, verde ou vermelho.
+- **Efeito de abertura** — Cada tema toca um efeito curto quando o cartão ou o perfil completo abre.
+- **Tema no palco** — O quadro de quem transmite usa o tema da pessoa: o fundo antes de o vídeo aparecer, a moldura em volta do vídeo e o efeito de abertura ao entrar.
+### Melhorias
+- **Arte mais leve** — Os temas são desenhados uma vez e reaproveitados, então pesam menos na lista de membros e no chat.
+- **Sem atualização do servidor** — Estilo do nome e matiz usam o que o servidor da comunidade já aceita. Quem estiver em uma versão anterior vê esses perfis sem o tema ou com a fonte padrão até atualizar.
+### Correções
+- **Notas pessoais** — Abrir o cartão de alguém não causa mais um erro interno ao carregar a nota que você escreveu sobre a pessoa.
+
 ## 1.0.6 · 11/12/2026
 > A transmissão não cai mais para 1 quadro por segundo enquanto alguém assiste.
 ### Melhorias
