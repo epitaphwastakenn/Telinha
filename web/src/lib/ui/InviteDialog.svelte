@@ -7,10 +7,10 @@
   let snapShift = $state('0px 0px');
   import { app } from '../state.svelte';
   import { serverHost } from '../server';
-  import { clock, easeOutBack, easeOutCubic, progress } from '../anim.svelte';
+  import { clock, easeOutCubic, progress } from '../anim.svelte';
   import { COPIED_SECONDS, GROUP_MAX, groupAdmin, SWAP_SECONDS, usesLabel, validity } from '../groupAdmin.svelte';
-  import { FONT, FONT_SM, hover, hoverBorder, mix, motionSpeed, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
-  import { elevationCss, glowCss, gradient } from '../style';
+  import { FONT, FONT_SM, hover, hoverBorder, motionSpeed, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
+  import { elevationCss } from '../style';
   import * as icons from '../icons';
   import { line } from '../icons';
   import { tip } from '../tooltip.svelte';
@@ -38,7 +38,7 @@
   function copiedLevel(copied: number | null, motion: number | null): number {
     if (copied == null) return 0;
     const held = COPIED_SECONDS * 1000;
-    if (performance.now() - copied < held) return easeOutBack(progress(copied, SWAP_SECONDS, motion));
+    if (performance.now() - copied < held) return easeOutCubic(progress(copied, SWAP_SECONDS, motion));
     return 1 - easeOutCubic(progress(copied + held, SWAP_SECONDS, motion));
   }
 
@@ -68,7 +68,7 @@
     // The limit changed since the code was made: only a new code takes it.
     const stale = code != null && madeUses !== uses;
 
-    const shown = open ? easeOutBack(anim) : anim;
+    const shown = open ? easeOutCubic(anim) : anim;
     const level = copiedLevel(groupAdmin.invite_copied, motion);
     const lit = clamp01(level);
     const [reveal, sweep] =
@@ -141,25 +141,20 @@
         use:snap={{ moves: v.anim, set: (t) => (snapShift = t) }}
         style="translate:{snapShift};border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.74)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.3)};opacity:{easeOutCubic(v.anim)};color:{rgb(p.text)}"
       >
-        <!-- The accent glowing faintly behind the header. -->
-        <div
-          class="abs"
-          style="top:0;left:0;right:0;height:130px;border-top-left-radius:{rad(18)}px;border-top-right-radius:{rad(18)}px;background:{gradient(180, withAlpha(p.accent, 0.16), 0, withAlpha(p.accent, 0), 1)}"
-        ></div>
         <!-- Header. -->
         <div style="{enter(0)}flex-shrink:0;padding:20px 20px 16px;display:flex;align-items:center;gap:14px">
           <div class="rel noshrink">
             <GroupAvatar name={v.name} id={v.groupId} version={v.iconVersion} size={48} />
             <div
               class="abs center"
-              style="right:-6px;bottom:-6px;width:24px;height:24px;border-radius:9999px;background:{rgb(p.accent)};border:2px solid {rgb(p.panel)};box-shadow:{glowCss(p.accent, 0.35, 10)}"
+              style="right:-6px;bottom:-6px;width:24px;height:24px;border-radius:9999px;background:{rgb(p.accent)};border:2px solid {rgb(p.panel)}"
             >
               <LineIcon name={line.USER_PLUS} size={12} color={rgb(onAccent)} />
             </div>
           </div>
           <div class="grow" style="min-width:0">
             <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">Convidar amigos para</div>
-            <div class="truncate" style="font-size:{ts(19)}px;font-weight:700">{v.name}</div>
+            <div class="truncate" style="font-size:{ts(19)}px;font-weight:600">{v.name}</div>
           </div>
           <div
             class="close center"
@@ -173,9 +168,9 @@
         </div>
         <!-- Body. -->
         <div style="padding:0 20px 20px;display:flex;flex-direction:column;gap:10px">
-          <div style="{enter(1)}display:flex;align-items:center;padding:0 4px;font-size:{ts(10.5)}px;font-weight:700;color:{rgb(p.muted)}">
-            <div class="grow">LINK DE CONVITE</div>
-            {v.members}/{GROUP_MAX} INTEGRANTES
+          <div style="{enter(1)}display:flex;align-items:center;padding:0 4px;font-size:{ts(10.5)}px;font-weight:600;color:{rgb(p.muted)}">
+            <div class="grow">Link de convite</div>
+            {v.members}/{GROUP_MAX} integrantes
           </div>
           <div style={enter(1)}>
             <!-- The code's field: the code (or what is going on) and the main action. -->
@@ -187,16 +182,6 @@
               onclick={() => v.code != null && groupAdmin.copyInvite()}
               style="border-radius:{rad(13)}px;background:{withAlpha(p.base, 0.5)};border:1px solid {rgba(p.glass_border)};--hover:{hoverBorder(p)}"
             >
-              <!-- A sheen crosses the field as a new code lands in it. -->
-              {#if v.sweep < 1}
-                <div
-                  class="abs"
-                  style="top:0;bottom:0;left:{(-0.25 + easeOutCubic(v.sweep) * 1.45) * 100}%;width:96px;display:flex;opacity:{clamp01(Math.min(1 - v.sweep, v.sweep * 4))}"
-                >
-                  <div style="width:48px;height:100%;background:{gradient(90, withAlpha(p.accent, 0), 0, withAlpha(p.accent, 0.24), 1)}"></div>
-                  <div style="width:48px;height:100%;background:{gradient(90, withAlpha(p.accent, 0.24), 0, withAlpha(p.accent, 0), 1)}"></div>
-                </div>
-              {/if}
               <!-- Ringed in green while the button says "Copiado!". -->
               {#if v.lit > 0.001}
                 <div
@@ -231,17 +216,17 @@
                 {:else if v.code != null}
                   <Btn
                     tone="primary"
-                    style="width:118px;{v.lit > 0.001 ? `--shadow:${glowCss(mix(p.accent, p.green, v.lit), 0.32, 14)};` : ''}"
+                    style="width:118px"
                     onclick={(e) => {
                       e.stopPropagation();
                       groupAdmin.copyInvite();
                     }}
                   >
                     <div
-                      style="position:absolute;inset:0;opacity:{v.lit};background:{gradient(180, rgb(mix(p.green, 0xffffff, 0.12)), 0, rgb(p.green), 1)}"
+                      style="position:absolute;inset:0;opacity:{v.lit};background:{rgb(p.green)}"
                     ></div>
                     {@render label('Copiar', line.COPY, onAccent, -18 * v.level, 1 - v.lit)}
-                    {@render label('Copiado!', line.CHECK, onGreen, 18 * (1 - v.level), v.lit)}
+                    {@render label('Copiado', line.CHECK, onGreen, 18 * (1 - v.level), v.lit)}
                   </Btn>
                 {:else}
                   <Btn
@@ -289,7 +274,7 @@
               >
                 {@render step(!(v.uses > 1), '\u{E738}', -1)}
                 <div style="width:32px;height:28px;overflow:hidden;display:flex;align-items:center;justify-content:center">
-                  <div style="position:relative;top:{(1 - v.rolled) * 12 * v.way}px;opacity:{0.3 + 0.7 * v.rolled};font-size:{ts(16)}px;font-weight:700">
+                  <div style="position:relative;top:{(1 - v.rolled) * 12 * v.way}px;opacity:{0.3 + 0.7 * v.rolled};font-size:{ts(16)}px;font-weight:600">
                     {v.uses}
                   </div>
                 </div>

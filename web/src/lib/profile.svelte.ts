@@ -329,8 +329,8 @@ class ProfileState {
     const pair = (lo: number, hi: number) => {
       const forward = to[lo] + to[hi] > at[lo] + at[hi];
       const [lowK, highK] = forward ? [420, 1100] : [1100, 420];
-      [next[lo], this.nav_v[lo]] = spring(at[lo], this.nav_v[lo], to[lo], lowK, 0.58, dt, m);
-      [next[hi], this.nav_v[hi]] = spring(at[hi], this.nav_v[hi], to[hi], highK, 0.58, dt, m);
+      [next[lo], this.nav_v[lo]] = spring(at[lo], this.nav_v[lo], to[lo], lowK, 1, dt, m);
+      [next[hi], this.nav_v[hi]] = spring(at[hi], this.nav_v[hi], to[hi], highK, 1, dt, m);
     };
     pair(0, 1);
     pair(2, 3);
@@ -395,7 +395,7 @@ class ProfileState {
     app.friendsTouched();
     app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
     invoke('api_accept_friend', { user: userId }).then(
-      () => toast('success', `Agora você e ${name} são amigos!`),
+      () => toast('success', `Você e ${name} agora são amigos`),
       (e) => toast('error', friendly(String(e))),
     ).finally(() => void app.loadFriends());
   }
@@ -809,6 +809,7 @@ export const profile = new ProfileState();
 onFrame((dt) => profile.step(dt));
 addEventListener('pointermove', (e) => profile.dragMove(e), { passive: true });
 addEventListener('pointerup', () => profile.dragEnd(), { passive: true });
+addEventListener('pointercancel', () => profile.dragEnd(), { passive: true });
 addEventListener('keydown', (e) => {
   if (profile.key(e)) {
     e.preventDefault();

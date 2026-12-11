@@ -187,7 +187,7 @@ enum Probe {
 
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(6)).timeout_read(Duration::from_secs(6)).max_idle_connections_per_host(4).build())
+    AGENT.get_or_init(|| crate::net::builder().timeout_connect(Duration::from_secs(6)).timeout_read(Duration::from_secs(6)).max_idle_connections_per_host(4).build())
 }
 
 fn probe(url: &str) -> Probe {

@@ -239,7 +239,7 @@ export function defaultSettings(): Settings {
   return {
     theme: 'Dark', accent: 0, members_width: 280, design: preset(0), custom_themes: [],
     glass_opacity: 75, sidebar_width: 260, text_scale: 100, corners: 1, density: 1, motion: 2,
-    accent_override: null, ambient: true, status_bar: true, still_art: false, sounds: true,
+    accent_override: null, ambient: true, status_bar: false, still_art: false, sounds: true,
     sound_volume: 35, message_volume: null, sound_events: 0xff, share_resolution: 2, share_fps: 1,
     share_audio: 1, saved_accents: [], last_seen_version: null, last_room: null, recent_emojis: [],
     favorite_gifs: [], backdrop: null, desktop_alerts: true, taskbar_flash: true, taskbar_badge: true,

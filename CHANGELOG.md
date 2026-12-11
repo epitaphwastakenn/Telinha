@@ -11,6 +11,27 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.5 · 11/12/2026
+> Celular com zoom por pinça, desenho que funciona e abertura rápida; no PC, uma interface mais limpa e efeitos de fundo refeitos.
+### Novidades
+- **Zoom por pinça no celular** — Use dois dedos para aproximar e mover a transmissão. Com zoom, um dedo arrasta a imagem e o vídeo passa a usar toda a área do palco.
+- **Efeitos de fundo refeitos** — Chuva, neve, sakura, vagalumes, estrelas e brasas foram redesenhados: cada um tem a sua forma, e as partículas entram e saem pela borda em vez de sumir no meio da tela.
+- **Fixar ao lado da tela cheia** — O botão de fixar uma transmissão saiu do menu e fica junto dos outros controles da tela.
+### Melhorias
+- **Interface mais limpa** — Menos enfeites, brilhos e rótulos em maiúsculas. Informação repetida saiu de cena: os contadores no cabeçalho do canal, a placa AO VIVO, as marcas nos cantos do palco e os botões duplicados de buscar e assistir.
+- **Animações mais calmas** — Painéis, menus e controles deslizam sem o quique de antes.
+- **Áudio por aplicativo** — Ao compartilhar a tela, os aplicativos aparecem em uma lista com caixas de marcar, com os que estão tocando no topo.
+- **Toques no celular** — Tocar na transmissão mostra os controles, segurar aponta o laser e soltar manda um ping. Tocar em uma mensagem mostra as ações, e segurar abre o menu.
+- **Imagens do chat no celular** — Dá para aproximar com dois dedos, arrastar e deslizar para a próxima imagem.
+- **Barra de desenho no celular** — Cores e ferramentas ficaram do tamanho de um dedo, e dá para dar zoom sem sair do modo desenho.
+- **Menos barulho na tela** — A barra de status agora vem desligada, e o contador de mensagens só aparece perto do limite.
+### Correções
+- **Abertura lenta no celular** — Em redes com IPv6 que não funciona, o app levava mais de 20 segundos para abrir ou entrar. Agora conecta em poucos segundos.
+- **Desenho cortado no celular** — O traço parava sozinho ao mover o dedo na vertical.
+- **Botão voltar do Android** — Voltar com um menu aberto fechava o menu e, no mesmo toque, saía do app.
+- **Luz da transmissão sem emendas** — A luz ambiente agora é uma só atrás de todos os painéis, sem diferença nos cantos.
+- **Controles que travavam no celular** — Barras deslizantes, a roda de cores e o recorte da foto de perfil não ficam mais presos no meio do arrasto.
+
 ## 1.0.4 · 09/12/2026
 > Visual novo: painéis retos, cantos discretos e um chat mais compacto.
 ### Novidades

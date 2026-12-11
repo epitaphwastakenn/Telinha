@@ -4,7 +4,7 @@
      `groupAdmin.openMemberMenu(event, userId)`. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { groupAdmin, rolesOf } from '../groupAdmin.svelte';
   import { FONT, FONT_SM, hover, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss } from '../style';
@@ -19,7 +19,7 @@
   const userId = $derived(app.member_menu);
   const group = $derived(app.selected);
   const member = $derived(group && userId ? group.members.find((m) => m.id === userId) ?? null : null);
-  const anim = $derived(easeOutBack(app.member_menu_anim));
+  const anim = $derived(easeOutCubic(app.member_menu_anim));
   const myRole = $derived(app.myRole() ?? 'member');
   const isMe = $derived(!!member && app.me() === member.id);
   // Owners manage everyone but themselves; admins can only remove members.
@@ -68,7 +68,7 @@
       </div>
       <div style="display:flex;flex-direction:column">
         {#if givesRoles}
-          <div style="padding:4px 8px 2px;font-size:{ts(10)}px;font-weight:700;color:{rgb(p.muted)}">CARGOS</div>
+          <div style="padding:4px 8px 2px;font-size:{ts(10)}px;font-weight:600;color:{rgb(p.muted)}">Cargos</div>
           {#each roles as role (role.id)}
             {@const on = member.roles.includes(role.id)}
             <div

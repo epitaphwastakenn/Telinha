@@ -43,7 +43,7 @@
         <div style="display:flex;align-items:center;gap:8px">
           <div style="font-weight:600">Admin</div>
           <div style="padding:0 6px;border-radius:{rad(4)}px;background:{withAlpha(p.accent, 0.14)};font-size:{ts(10)}px;font-weight:600;color:{rgb(p.accent)}">
-            CARGO BASE
+            Cargo base
           </div>
         </div>
         <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
@@ -89,7 +89,7 @@
   <div
     style="padding:16px;border-radius:{rad(12)}px;background:{withAlpha(p.base, 0.35)};border:1px solid {rgba(p.glass_border)};display:flex;flex-direction:column;gap:12px"
   >
-    <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">{editing ? 'EDITAR CARGO' : 'NOVO CARGO'}</div>
+    <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">{editing ? 'Editar cargo' : 'Novo cargo'}</div>
     <FieldInput
       bind:value={groupAdmin.role_name}
       placeholder="Nome do cargo, ex.: Moderação"
@@ -123,7 +123,7 @@
     </div>
   </div>
   <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
-    Para dar um cargo a alguém, clique com o botão direito na pessoa em Pessoas. Para escolher quem fala em um canal, use a engrenagem ao lado do nome dele.
+    Para dar um cargo a alguém, {app.mobile ? 'segure o dedo' : 'clique com o botão direito'} na pessoa em Pessoas. Para escolher quem fala em um canal, use a engrenagem ao lado do nome dele.
   </div>
 </div>
 

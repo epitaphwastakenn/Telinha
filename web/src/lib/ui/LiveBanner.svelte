@@ -33,7 +33,7 @@
 </script>
 
 {#if first}
-  <div class="bar pop" style="border-bottom:1px solid {rgba(p.glass_border)};background:{withAlpha(p.danger, 0.07)};animation-duration:{motionMs(app.settings, 200)}ms">
+  <div class="bar pop" style="border-bottom:1px solid {rgba(p.glass_border)};background:{withAlpha(p.text, 0.03)};animation-duration:{motionMs(app.settings, 200)}ms">
     <LiveBadge label="AO VIVO" />
     <div class="faces">
       {#each streams.slice(0, 3) as stream, i (stream.user_id)}
@@ -41,7 +41,7 @@
       {/each}
     </div>
     <div class="truncate grow" style="font-size:{ts(FONT)}px;font-weight:500;color:{rgb(p.text)}">{text}</div>
-    <Btn tone="primary" text="Assistir" style="height:26px" onclick={watch} />
+    <Btn tone="primary" text="Assistir" style="height:{app.mobile ? 32 : 26}px" onclick={watch} />
     <div class="x center" role="presentation" use:tip={'Dispensar'} onclick={() => (dismissed = [...dismissed, ...streams.map((s) => s.session_id)])} style="border-radius:{rad(7)}px;--hover:{hover(p)}">
       <LineIcon name={line.X} size={14} color={rgb(p.muted)} />
     </div>
@@ -60,6 +60,13 @@
   .faces {
     display: flex;
     flex-shrink: 0;
+  }
+  :global(.mobile) .bar {
+    height: 46px;
+  }
+  :global(.mobile) .x {
+    width: 32px;
+    height: 32px;
   }
   .x {
     width: 24px;

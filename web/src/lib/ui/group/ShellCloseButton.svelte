@@ -18,7 +18,7 @@
   <div class="circle">
     <Icon glyph={icons.CLOSE} size={11} />
   </div>
-  <div class="esc-hint" style="font-size:{ts(10)}px;font-weight:700;color:{rgb(p.muted)}">ESC</div>
+  <div class="esc-hint" style="font-size:{ts(10)}px;font-weight:600;color:{rgb(p.muted)}">ESC</div>
 </div>
 
 <style>

@@ -181,7 +181,12 @@
             {#if !previewOn}<img src={placing.preview} alt="" draggable="false" />{/if}
             <canvas class:on={previewOn} use:preview={{ url: placing.url, style }}></canvas>
           </div>
-          <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">Clique onde o GIF vai cair · Esc cancela{uncut ? ' · o fundo não é sólido, vai inteiro' : ''}</div>
+          <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">
+            {app.mobile ? 'Toque onde o GIF vai cair' : 'Clique onde o GIF vai cair · Esc cancela'}{uncut ? ' · o fundo não é sólido, vai inteiro' : ''}
+            {#if app.mobile}
+              <button type="button" class="cancel" onclick={(e) => { e.stopPropagation(); stage.cancelGifPlacing(); }}>Cancelar</button>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -219,7 +224,7 @@
     padding: 0 8px;
     display: flex;
     align-items: center;
-    font-weight: 700;
+    font-weight: 600;
     color: #ffffff;
     background: rgb(12 14 20 / 0.82);
     border: 1px solid rgb(255 255 255 / 0.18);
@@ -252,6 +257,18 @@
   }
   .ghost canvas.on {
     opacity: 1;
+  }
+  .cancel {
+    height: 28px;
+    margin: 0 -8px 0 10px;
+    padding: 0 10px;
+    border: none;
+    border-left: 1px solid rgb(255 255 255 / 0.2);
+    background: transparent;
+    color: #ffffff;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
   }
   .hint {
     position: absolute;

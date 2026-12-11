@@ -10,7 +10,7 @@
 
 <div style="flex-shrink:0;display:flex;flex-direction:column;gap:12px">
   <div>
-    <div style="font-size:{ts(FONT + 2)}px;font-weight:700">{title}</div>
+    <div style="font-size:{ts(FONT + 2)}px;font-weight:600">{title}</div>
     {#if description}
       <div style="margin-top:2px;font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">{description}</div>
     {/if}

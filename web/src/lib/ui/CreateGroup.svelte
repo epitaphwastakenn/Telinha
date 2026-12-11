@@ -5,7 +5,7 @@
   let snapShift = $state('0px 0px');
   import { untrack } from 'svelte';
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { FONT, hover, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss } from '../style';
   import * as icons from '../icons';
@@ -19,7 +19,7 @@
   const p = $derived(app.palette);
   const open = $derived(app.create_group_open);
   const anim = $derived(app.create_group_anim);
-  const shown = $derived(open ? easeOutBack(anim) : anim);
+  const shown = $derived(open ? easeOutCubic(anim) : anim);
   const canCreate = $derived(friends.group_name.trim() !== '' && !app.loading);
   const canJoin = $derived(friends.join_code.trim() !== '');
   const preview = $derived(friends.group_name.trim() === '' ? 'Novo grupo' : friends.group_name.trim());
@@ -55,7 +55,7 @@
         <LineIcon name={line.X} size={16} color={rgb(p.muted)} />
       </div>
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center">
-        <div style="font-size:{ts(22)}px;font-weight:700">Crie seu grupo</div>
+        <div style="font-size:{ts(22)}px;font-weight:600">Crie seu grupo</div>
         <div style="max-width:340px;font-size:{ts(FONT + 0.5)}px;color:{rgb(p.muted)}">
           Um grupo é onde você e seus amigos assistem juntos. Dê um nome agora e convide as pessoas depois.
         </div>
@@ -64,7 +64,7 @@
       <FriendField
         field="group_name"
         bind:value={friends.group_name}
-        label="NOME DO GRUPO"
+        label="Nome do grupo"
         placeholder="Nome do grupo"
         maxlength={50}
         onenter={() => friends.createGroup()}
@@ -78,7 +78,7 @@
       />
       <div style="margin:4px 0;display:flex;align-items:center;gap:12px">
         <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
-        <div style="font-size:{ts(11)}px;font-weight:700;color:{rgb(p.muted)}">OU ENTRE COM UM CONVITE</div>
+        <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Ou entre com um convite</div>
         <div class="grow" style="height:1px;background:{rgba(p.glass_border)}"></div>
       </div>
       <div style="display:flex;align-items:flex-end;gap:8px">

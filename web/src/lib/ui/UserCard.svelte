@@ -5,7 +5,7 @@
   import { app, isDm } from '../state.svelte';
   import { clock, pulseValue, useClockWhen } from '../anim.svelte';
   import { active, FONT, FONT_SM, hover, mix, rad, rgb, rgba, ts, withAlpha } from '../theme';
-  import { elevationCss, gradient } from '../style';
+  import { elevationCss } from '../style';
   import { nameStyle } from '../fonts';
   import { findTheme } from '../art/profileThemes';
   import * as icons from '../icons';
@@ -71,7 +71,7 @@
   bind:clientHeight={height}
   onpointerenter={() => (hovered = true)}
   onpointerleave={() => (hovered = false)}
-  style="margin:8px;padding:8px;border-radius:{rad(12)}px;background:{gradient(90, rgb(p.panel), 0.35, rgb(mix(p.panel, tint, 0.28)), 1, width, height)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(0.5)}"
+  style="margin:8px;padding:8px;border-radius:{rad(12)}px;background:{rgb(mix(p.panel, tint, 0.08))};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(0.5)}"
 >
   <Nameplate id={user.nameplate} radius={12} t={artT} />
   {#if livePlace}
@@ -80,7 +80,7 @@
         <div style="opacity:{0.6 + pulseValue(t, 0.8) * 0.4}"><LineIcon name={line.SHARE} size={18} color={rgb(p.green)} /></div>
       </div>
       <div class="grow pointer" use:tip={'Ir para a transmissão'} role="presentation" onclick={() => app.selectGroup(livePlace.room)}>
-        <div style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:700;color:{rgb(p.green)}">Tela compartilhada</div>
+        <div style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:600;color:{rgb(p.green)}">Tela compartilhada</div>
         <div class="truncate" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{livePlace.place}</div>
       </div>
       <div class="quick" role="presentation" onclick={() => stage.toggleShare()} use:tip={{ text: 'Parar transmissão', keys: keysShown('compartilhar') }} style="--hover:{hover(p)}">
@@ -95,9 +95,10 @@
         <LineIcon name={line.EYE} size={17} color={rgb(p.accent)} />
       </div>
       <div class="grow pointer" use:tip={'Ir para a transmissão'} role="presentation" onclick={() => stage.bringStreamBack(row.user)}>
-        <div class="truncate" style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:700;color:{rgb(p.accent)}">Assistindo {row.name}</div>
+        <div class="truncate" style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:600;color:{rgb(p.accent)}">Assistindo {row.name}</div>
         <div class="truncate" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{row.place} · {inPip ? 'em janela destacada' : 'só o som'}</div>
       </div>
+      {#if !app.mobile}
       <div
         class="quick"
         role="presentation"
@@ -107,6 +108,7 @@
       >
         <LineIcon name={line.PIP} size={17} color={rgb(inPip ? p.accent : p.muted)} />
       </div>
+      {/if}
       <div class="quick" role="presentation" use:tip={'Parar de assistir'} onclick={() => stage.stopWatching(row.user)} style="--hover:{hover(p)}">
         <LineIcon name={line.X} size={17} color={rgb(p.danger)} />
       </div>
@@ -130,7 +132,7 @@
         panel={p.panel}
       />
       <div class="grow">
-        <div class="truncate" style="{nameStyle(user.name_font, FONT + 0.5)}font-weight:700;color:{rgb(app.nameColorFor(user.id, p.panel, p.text))}">
+        <div class="truncate" style="{nameStyle(user.name_font, FONT + 0.5)}font-weight:600;color:{rgb(app.nameColorFor(user.id, p.panel, p.text))}">
           {user.display_name}
         </div>
         <div class="truncate" style="font-size:{ts(11)}px;color:{rgb(app.sharing ? p.danger : p.muted)}">

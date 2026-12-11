@@ -5,7 +5,7 @@
   import { app } from '../../state.svelte';
   import { hooks, profile, type ProfileField } from '../../profile.svelte';
   import { FONT, FONT_XS, hover, hoverBorder, INPUT_H, rad, rgb, rgba, ts, withAlpha } from '../../theme';
-  import { glowCss } from '../../style';
+  import { ringCss } from '../../style';
   import { line } from '../../icons';
   import { tip } from '../../tooltip.svelte';
   import Icon from '../Icon.svelte';
@@ -116,7 +116,7 @@
     <div
       class="box rel"
       class:active
-      style="min-height:84px;padding:12px 40px 12px 12px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${glowCss(p.accent, 0.22, 10)};` : ''}font-size:{ts(FONT + 1)}px;--hb:{hoverBorder(p)}"
+      style="min-height:84px;padding:12px 40px 12px 12px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${ringCss(p.accent)};` : ''}font-size:{ts(FONT + 1)}px;--hb:{hoverBorder(p)}"
     >
       <textarea
         bind:this={el}
@@ -142,7 +142,7 @@
     <div
       class="box rel"
       class:active
-      style="height:{INPUT_H}px;padding:0 12px;display:flex;align-items:center;gap:8px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${glowCss(p.accent, 0.22, 10)};` : ''}font-size:{ts(FONT + 1)}px;overflow:hidden;--hb:{hoverBorder(p)}"
+      style="height:{INPUT_H}px;padding:0 12px;display:flex;align-items:center;gap:8px;border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};border:1px solid {active ? rgb(p.accent) : rgba(p.glass_border)};{active ? `box-shadow:${ringCss(p.accent)};` : ''}font-size:{ts(FONT + 1)}px;overflow:hidden;--hb:{hoverBorder(p)}"
     >
       {#if glyph}
         <div style="color:{rgb(active ? p.accent : p.muted)}"><Icon glyph={glyph} size={13} /></div>

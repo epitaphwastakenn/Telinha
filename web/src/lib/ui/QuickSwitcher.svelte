@@ -4,8 +4,8 @@
   import { fadeTransition, popTransition } from '../anim.svelte';
   import { iconUrl } from '../api';
   import { quickSwitcher, type SwitchItem } from '../quickSwitcher.svelte';
-  import { active, channelSolid, FONT, FONT_SM, hover, mix, rad, rgb, rgba, ts, withAlpha } from '../theme';
-  import { elevationCss, gradient, groupColor, railInitials } from '../style';
+  import { active, channelSolid, FONT, FONT_SM, rad, rgb, rgba, ts, withAlpha } from '../theme';
+  import { elevationCss, groupColor, railInitials } from '../style';
   import { line } from '../icons';
   import Badge from './Badge.svelte';
   import Kbd from './Kbd.svelte';
@@ -54,7 +54,7 @@
     {#if item.group.icon_version > 0}
       <img src={iconUrl(item.group.id, item.group.icon_version)} alt="" class="tile" />
     {:else}
-      <div class="tile center" style="background:{gradient(150, rgb(mix(color, 0xffffff, 0.18)), 0, rgb(mix(color, 0x000000, 0.12)), 1, 30, 30)};font-size:11px;font-weight:700;color:#ffffff">{railInitials(item.group.name)}</div>
+      <div class="tile center" style="background:{rgb(color)};font-size:11px;font-weight:600;color:#ffffff">{railInitials(item.group.name)}</div>
     {/if}
   {:else}
     {@const icon = item.icon ?? (item.kind === 'stage' ? line.STAGE : line.HASH)}
@@ -177,7 +177,7 @@
   .section {
     flex-shrink: 0;
     padding: 10px 10px 4px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .row {
     height: 44px;

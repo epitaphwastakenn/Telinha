@@ -4,15 +4,12 @@
 <script lang="ts">
   import { app } from '../state.svelte';
   import { clock, lerp } from '../anim.svelte';
-  import { withAlpha } from '../theme';
-  import { glowCss } from '../style';
   import { stage } from '../stage.svelte';
   import type { StreamInfo } from '../types';
   import StageEmpty from './stage/StageEmpty.svelte';
   import StreamTile from './stage/StreamTile.svelte';
 
   let { fullscreen = false }: { fullscreen?: boolean } = $props();
-  const p = $derived(app.palette);
   const cinema = $derived(stage.cinemaActive());
 
   /** Where the stage is laid out, for the growth of a pin (`stage_area`). */
@@ -77,7 +74,7 @@
       gcols,
       known,
       stream: streams[index],
-      style: `position:absolute;left:0;top:0;transform:translate3d(${lerp(x, GAP, grow)}px,${lerp(y, GAP, grow)}px,0);width:${lerp(tileW, width, grow)}px;height:${lerp(tileH, height, grow)}px;box-shadow:${glowCss(p.accent, 0.6 * light, 56)};will-change:transform,width,height;`,
+      style: `position:absolute;left:0;top:0;transform:translate3d(${lerp(x, GAP, grow)}px,${lerp(y, GAP, grow)}px,0);width:${lerp(tileW, width, grow)}px;height:${lerp(tileH, height, grow)}px;will-change:transform,width,height;`,
     };
   });
 </script>
@@ -92,11 +89,6 @@
       ? 'padding:8px;gap:8px;'
       : ''}
 >
-  {#if !cinema && !fullscreen && streams.length > 0}
-    {#each ['top:0;left:0;border-width:2px 0 0 2px', 'top:0;right:0;border-width:2px 2px 0 0', 'bottom:0;left:0;border-width:0 0 2px 2px', 'bottom:0;right:0;border-width:0 2px 2px 0'] as mark (mark)}
-      <div class="abs" style="{mark};width:14px;height:14px;border-style:solid;border-color:{withAlpha(p.text, 0.38)};pointer-events:none"></div>
-    {/each}
-  {/if}
   {#if streams.length === 0}
     <div class="centered"><StageEmpty /></div>
   {:else if moving}

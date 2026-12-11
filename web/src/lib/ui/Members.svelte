@@ -3,7 +3,7 @@
 <script lang="ts">
   import { app } from '../state.svelte';
   import { clock, useClockWhen } from '../anim.svelte';
-  import { channelBg, dn, FONT, hover, rad, RAIL_W, readableName, rgb, rgba, ts, withAlpha } from '../theme';
+  import { channelBg, dn, FONT, hover, rad, RAIL_W, readableName, rgb, rgba, ts } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
   import { line } from '../icons';
@@ -11,12 +11,12 @@
   import Icon from './Icon.svelte';
   import LineIcon from './LineIcon.svelte';
   import Nameplate from './Nameplate.svelte';
+  import Ambilight from './Ambilight.svelte';
   import ResizeHandle from './ResizeHandle.svelte';
   import StatusAvatar from './StatusAvatar.svelte';
   import type { Member } from '../types';
   import { groupAdmin } from '../groupAdmin.svelte';
   import { profile } from '../profile.svelte';
-  import { stage } from '../stage.svelte';
 
   const p = $derived(app.palette);
   const t = $derived(clock.t);
@@ -28,6 +28,7 @@
     streaming: boolean;
     color: number;
     status: string;
+    detail: string | null;
     rank: number;
   }
 
@@ -48,17 +49,17 @@
       if (streaming) {
         const audience = Object.values(viewers).filter((v) => v === member.id).length;
         const status = audience === 0 ? 'Ao vivo' : audience === 1 ? 'Ao vivo · 1 assistindo' : `Ao vivo · ${audience} assistindo`;
-        return { member, streaming, color: p.danger, status, rank: 0 };
+        return { member, streaming, color: p.danger, status, detail: audience === 0 ? null : audience === 1 ? '1 assistindo' : `${audience} assistindo`, rank: 0 };
       }
       if (watching) {
         const name =
           group.members.find((m) => m.id === watching)?.display_name ??
           app.streams.find((s) => s.user_id === watching)?.display_name ??
           'transmissão';
-        return { member, streaming, color: p.blue, status: `Assistindo ${name}`, rank: 1 };
+        return { member, streaming, color: p.blue, status: `Assistindo ${name}`, detail: `Assistindo ${name}`, rank: 1 };
       }
-      if (isOnline) return { member, streaming, color: p.green, status: 'Online', rank: 1 };
-      return { member, streaming, color: p.muted, status: 'Offline', rank: 2 };
+      if (isOnline) return { member, streaming, color: p.green, status: 'Online', detail: null, rank: 1 };
+      return { member, streaming, color: p.muted, status: 'Offline', detail: null, rank: 2 };
     });
     // A stable sort, like Rust's `sort_by_key`.
     return list.map((r, i) => [r, i] as const).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(([r]) => r);
@@ -96,6 +97,7 @@
     class="rail rel noshrink"
     style="width:{RAIL_W}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
   >
+    <Ambilight behind />
     <ResizeHandle right={false} active={app.resizing_members} kind="members" />
     <div
       class="icon-btn"
@@ -129,10 +131,10 @@
     class="panel rel noshrink"
     style="width:{app.layout.right_w}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
   >
+    <Ambilight behind />
     <ResizeHandle right={false} active={app.resizing_members} kind="members" />
     <div style="height:32px;opacity:{fade};display:flex;align-items:center;gap:8px;padding-left:4px">
-      <div style="font-size:{ts(FONT)}px;font-weight:700;color:{rgb(p.text)}">Pessoas</div>
-      <div style="font-size:{ts(11)}px;color:{withAlpha(p.text, 0.62)}">{online} online</div>
+      <div style="font-size:{ts(FONT)}px;font-weight:600;color:{rgb(p.text)}">Pessoas</div>
       <div class="grow"></div>
       <div
         class="icon-btn"
@@ -147,13 +149,12 @@
     <div class="list scroll-y" style="opacity:{fade}">
       {#each rows as row, i (row.member.id)}
         {#if i === 0 || rows[i - 1].rank !== row.rank}
-          <div style="padding:10px 4px 4px;display:flex;gap:4px;font-size:{ts(10.5)}px;font-weight:700;letter-spacing:0.04em;color:{rgb(row.rank === 0 ? p.danger : p.muted)}">
-            {row.rank === 0 ? 'AO VIVO' : row.rank === 1 ? 'ONLINE' : 'OFFLINE'}
-            <div style="opacity:0.7">— {rankCounts[row.rank]}</div>
+          <div style="padding:12px 4px 4px;display:flex;gap:6px;font-size:{ts(12)}px;font-weight:600;color:{rgb(row.rank === 0 ? p.danger : p.muted)}">
+            {row.rank === 0 ? 'Ao vivo' : row.rank === 1 ? 'Online' : 'Offline'}
+            <div style="font-weight:400;color:{rgb(p.muted)}">{rankCounts[row.rank]}</div>
           </div>
         {/if}
         {@const isMe = app.me() === row.member.id}
-        {@const canWatch = row.streaming && !isMe && !app.watching.has(row.member.id)}
         {@const [role, roleColor] = roleTag(row.member)}
         {@const key = `member-${row.member.id}`}
         <div
@@ -178,32 +179,17 @@
                 <LineIcon name={line.CROWN} size={13} color="#f5b942" />
               {/if}
               {#if isMe}
-                <div class="noshrink" style="font-size:{ts(10)}px;color:{rgb(p.muted)}">(você)</div>
+                <div class="noshrink" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">(você)</div>
               {/if}
             </div>
-            <div class="truncate" style="font-size:{ts(10.5)}px;color:{rgb(row.color)}">{row.status}</div>
+            {#if row.detail}<div class="truncate" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{row.detail}</div>{/if}
           </div>
-          {#if role}
+          {#if role && row.member.role !== 'owner'}
             <div
               class="truncate noshrink rel"
-              style="padding:0 5px;border-radius:{rad(4)}px;max-width:90px;font-size:{ts(9.5)}px;font-weight:600;background:{row.member.role === 'owner' ? withAlpha(0xf5b942, 0.16) : roleColor != null ? withAlpha(roleColor, 0.16) : rgba(p.glass_elevated)};color:{row.member.role === 'owner' ? '#f5b942' : roleColor != null ? rgb(readableName(roleColor, p.panel)) : rgb(p.muted)}"
+              style="max-width:90px;font-size:{ts(11)}px;color:{roleColor != null ? rgb(readableName(roleColor, p.panel)) : rgb(p.muted)}"
             >
               {role}
-            </div>
-          {/if}
-          {#if canWatch}
-            <div
-              class="watch center noshrink rel"
-              role="presentation"
-              use:tip={'Assistir'}
-              onclick={(e) => {
-                // Not the row's: the profile card stays closed.
-                e.stopPropagation();
-                stage.watchStream(row.member.id);
-              }}
-              style="width:26px;height:26px;border-radius:{rad(7)}px;color:{rgb(p.danger)};background:{withAlpha(p.danger, 0.12)};--hover:{withAlpha(p.danger, 0.25)}"
-            >
-              <Icon glyph={icons.EYE} size={12} />
             </div>
           {/if}
         </div>
@@ -214,6 +200,7 @@
 
 <style>
   .rail {
+    isolation: isolate;
     height: 100%;
     padding: 8px 0;
     gap: 8px;
@@ -231,6 +218,7 @@
     align-items: center;
   }
   .panel {
+    isolation: isolate;
     height: 100%;
     padding: 6px 8px 8px;
     gap: 8px;
@@ -268,11 +256,5 @@
   }
   .icon-btn:active {
     opacity: 0.72;
-  }
-  .watch {
-    cursor: pointer;
-  }
-  .watch:hover {
-    background: var(--hover) !important;
   }
 </style>

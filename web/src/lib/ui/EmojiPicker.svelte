@@ -175,7 +175,7 @@
     padding: 0 8px 6px;
     display: flex;
     align-items: flex-end;
-    font-weight: 700;
+    font-weight: 600;
   }
   .emojis {
     display: flex;

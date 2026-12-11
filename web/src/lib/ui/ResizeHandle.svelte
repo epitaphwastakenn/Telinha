@@ -3,7 +3,6 @@
 <script lang="ts">
   import { app } from '../state.svelte';
   import { rgb, withAlpha } from '../theme';
-  import { glowCss } from '../style';
   import { SIDEBAR_MAX, SIDEBAR_MIN, MEMBERS_MAX, MEMBERS_MIN } from '../theme';
   let { right, active, kind }: { right: boolean; active: boolean; kind: 'sidebar' | 'members' } = $props();
   const p = $derived(app.palette);
@@ -57,7 +56,7 @@
   ondblclick={reset}
   style="{right ? 'right:-4px' : 'left:-4px'};--hover:{withAlpha(p.accent, 0.7)}"
 >
-  <div class="line" style={active ? `background:${rgb(p.accent)};box-shadow:${glowCss(p.accent, 0.6, 8)}` : ''}></div>
+  <div class="line" style={active ? `background:${rgb(p.accent)}` : ''}></div>
 </div>
 {/if}
 

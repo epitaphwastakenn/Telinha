@@ -3,7 +3,6 @@
   import { app } from '../../state.svelte';
   import { hooks, profile } from '../../profile.svelte';
   import { FONT_SM, hover, rgb, rgba, ts, withAlpha } from '../../theme';
-  import { glowCss } from '../../style';
   import * as icons from '../../icons';
   import Btn from '../Btn.svelte';
   import Icon from '../Icon.svelte';
@@ -29,7 +28,7 @@
 
 <div style="display:flex;gap:16px;align-items:center">
   <div
-    class="noshrink"
+    class="noshrink no-swipe"
     role="presentation"
     onpointerdown={(e) => {
       if (canFrame && e.button === 0) {
@@ -37,7 +36,7 @@
         profile.startDrag(e);
       }
     }}
-    style="padding:3px;border-radius:9999px;border:2px solid {withAlpha(p.accent, 0.8)};box-shadow:{glowCss(p.accent, 0.3, 20)};{canFrame ? 'cursor:grab' : ''}"
+    style="padding:3px;border-radius:9999px;border:2px solid {withAlpha(p.accent, 0.8)};{canFrame ? 'cursor:grab;touch-action:none' : ''}"
   >
     <ProfileAvatar src={profile.avatarPreview} size={112} t={0} />
   </div>

@@ -7,7 +7,7 @@
   import { app } from '../state.svelte';
   import { easeOutQuint } from '../anim.svelte';
   import { active, FONT_MD, FONT_SM, hover, hoverBorder, rad, readableName, rgb, rgba, ts, withAlpha } from '../theme';
-  import { elevationCss, glowCss } from '../style';
+  import { elevationCss, ringCss } from '../style';
   import { frostCss, GLASS_BLUR } from '../shell';
   import * as icons from '../icons';
   import {
@@ -38,7 +38,9 @@
         ? 'Som dos aplicativos'
         : audioCount === 0
           ? 'Nenhum app com áudio selecionado'
-          : `Áudio de ${audioCount} app(s)`,
+          : audioCount === 1
+            ? 'Áudio de 1 app'
+            : `Áudio de ${audioCount} apps`,
   );
   const partner = $derived(app.dmPartner());
   const liveEditing = $derived(app.sharing);
@@ -51,11 +53,12 @@
   );
   const selectedPreview = $derived(selected ? stage.share_previews[selected[1].handle] : undefined);
   const modes: [number, string, string][] = [
-    [AUDIO_NONE, 'Sem áudio', 'Compartilha apenas a imagem da tela.'],
-    [AUDIO_DESKTOP, 'Todos os apps', 'Inclui novos apps com som. Discord e Telinha ficam de fora.'],
-    [AUDIO_SELECTED, 'Escolher apps', 'Você marca exatamente quais apps terão áudio.'],
-    [AUDIO_ALL_APPS, 'Tocando agora', 'Usa a lista de apps tocando no momento da atualização.'],
+    [AUDIO_NONE, 'Sem áudio', 'Só a imagem da tela.'],
+    [AUDIO_DESKTOP, 'Todos os apps', 'Tudo que tocar no PC, menos Discord e Telinha.'],
+    [AUDIO_SELECTED, 'Escolher apps', 'Só os apps que você marcar abaixo.'],
+    [AUDIO_ALL_APPS, 'Tocando agora', 'Os apps que estavam tocando na última atualização.'],
   ];
+  const modeTitles = modes.map(([, title]) => title);
   const resolutionHints = [
     'Uso mínimo de internet; menos detalhes.',
     'Mais leve para conexões limitadas.',
@@ -84,11 +87,11 @@
     return () => removeEventListener('keydown', key, true);
   });
   const isSelected = $derived(mode === AUDIO_SELECTED);
-  const apps = $derived(stage.share_audio_apps.filter((a) => isSelected || a.playing));
+  const apps = $derived(stage.share_audio_apps.filter((a) => isSelected || a.playing).sort((a, b) => Number(b.playing) - Number(a.playing) || a.name.localeCompare(b.name)));
 </script>
 
 {#snippet section(label: string, style: string = '')}
-  <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)};{style}">{label}</div>
+  <div style="font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)};{style}">{label}</div>
 {/snippet}
 
 {#snippet banner(text: string)}
@@ -97,22 +100,6 @@
   >
     <div style="color:{rgb(p.accent)}"><Icon glyph={icons.INFO} size={14} /></div>
     <div style="flex:1 1 0%;font-size:{ts(FONT_MD - 1)}px;color:{rgb(p.text)}">{text}</div>
-  </div>
-{/snippet}
-
-{#snippet choice(title: string, on: boolean, pick: () => void)}
-  <div
-    class="choice pointer"
-    role="button"
-    tabindex="-1"
-    onkeydown={() => {}}
-    onclick={pick}
-    style="border-radius:{rad(9)}px;border:1px solid {on ? rgb(p.accent) : rgba(p.glass_border)};background:{on ? active(p) : rgba(p.glass_elevated)};--hover-border:{hoverBorder(p)}"
-  >
-    <div style="width:16px;height:16px;flex-shrink:0;border-radius:9999px;border:1px solid {rgb(on ? p.accent : p.muted)};display:flex;align-items:center;justify-content:center">
-      {#if on}<div style="width:8px;height:8px;border-radius:9999px;background:{rgb(p.text)}"></div>{/if}
-    </div>
-    <div style="flex:1 1 0%;min-width:0;font-size:{ts(13)}px;font-weight:600">{title}</div>
   </div>
 {/snippet}
 
@@ -129,13 +116,8 @@
       style="translate:{snapShift};transform:translate3d(0, {(1 - eased) * 20}px, 0) scale({0.97 + 0.03 * eased});border-radius:{rad(18)}px;background:{withAlpha(p.panel, 0.64)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};color:{rgb(p.text)};opacity:{eased};backdrop-filter:{frostCss(GLASS_BLUR)};-webkit-backdrop-filter:{frostCss(GLASS_BLUR)};will-change:transform,opacity"
     >
       <div class="head" style="border-bottom:1px solid {rgba(p.glass_border)}">
-        <div
-          style="width:42px;height:42px;border-radius:{rad(12)}px;background:{hover(p)};border:1px solid {withAlpha(p.accent, 0.3)};color:{rgb(p.accent)};display:flex;align-items:center;justify-content:center"
-        >
-          <Icon glyph={icons.SCREEN} size={19} />
-        </div>
         <div style="flex:1 1 0%;min-width:0">
-          <div style="font-size:{ts(20)}px;font-weight:700">{liveEditing ? 'Ajustar transmissão ao vivo' : 'Compartilhar tela'}</div>
+          <div style="font-size:{ts(20)}px;font-weight:600">{liveEditing ? 'Ajustar transmissão ao vivo' : 'Compartilhar tela'}</div>
           <div class="truncate" style="margin-top:4px;font-size:{ts(13)}px;color:{rgb(p.muted)}">{subtitle}</div>
         </div>
         <Btn
@@ -149,7 +131,7 @@
 
       <div class="middle">
         <div class="screens scroll-y">
-          {@render section('1 · ESCOLHA UMA TELA')}
+          {@render section('1 · Escolha uma tela')}
           <div style="font-size:{ts(13)}px;color:{rgb(p.muted)}">Tudo que aparecer nesta tela será compartilhado.</div>
           {#if stage.share_sources_loading}
             <div style="padding:16px 0;display:flex;align-items:center;gap:12px;font-size:{ts(13)}px;color:{rgb(p.muted)}">
@@ -173,17 +155,17 @@
                     onkeydown={() => {}}
                     onclick={() => (stage.share_monitor = monitor.handle)}
                     style="border-radius:{rad(14)}px;border:1px solid {on ? rgb(p.accent) : rgba(p.glass_border)};background:{on ? active(p) : rgba(p.glass_elevated)};{on
-                      ? `box-shadow:${glowCss(p.accent, 0.25, 16)};`
+                      ? `box-shadow:${ringCss(p.accent)};`
                       : ''}--hover-border:{hoverBorder(p)}"
                   >
                     <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:8px">
                       <div style="font-size:{ts(13)}px;font-weight:600">Tela {index + 1}</div>
                       <div
                         style="width:20px;height:20px;border-radius:9999px;display:flex;align-items:center;justify-content:center;border:1px solid {on ? rgb(p.accent) : rgba(p.glass_border)};{on
-                          ? `background:${rgb(p.accent)};color:${rgb(readableName(0xffffff, p.accent))};`
+                          ? `background:${rgb(p.accent)};color:${rgb(readableName(p.panel, p.accent))};`
                           : ''}"
                       >
-                        {#if on}<Icon glyph={icons.CHECK} size={9} />{/if}
+                        {#if on}<Icon glyph={icons.CHECK} size={11} />{/if}
                       </div>
                     </div>
                     <div class="preview" style="border-radius:{rad(9)}px">
@@ -213,20 +195,15 @@
         </div>
 
         <div class="config scroll-y" style="border-left:1px solid {rgba(p.glass_border)}">
-          {@render section('2 · CONFIGURE A TRANSMISSÃO')}
-          {@render section('ÁUDIO', 'margin-top:16px;margin-bottom:8px;')}
+          {@render section('2 · Configure a transmissão')}
+          {@render section('Áudio', 'margin-top:16px;margin-bottom:8px;')}
           <div style="display:flex;flex-direction:column;gap:8px">
-            <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px">
-              {#each modes as [m, title] (m)}
-                {@render choice(title, mode === m, () => (stage.share_audio_mode = m))}
-              {/each}
-            </div>
+            <Dropdown items={modeTitles} selected={modes.findIndex(([m]) => m === mode)} width={300} onpick={(i) => (stage.share_audio_mode = modes[i][0])} />
             <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{description}</div>
             {#if isSelected || mode === AUDIO_ALL_APPS}
-              {@render section(isSelected ? 'MARQUE OS APLICATIVOS' : 'APLICATIVOS INCLUÍDOS', 'margin-top:8px;')}
-              <div class="apps scroll-y">
+              <div class="apps scroll-y" style="border-radius:{rad(9)}px;border:1px solid {rgba(p.glass_border)}">
                 {#each apps as appInfo (appInfo.name)}
-                  {@const on = !isSelected || stage.share_audio_selected.includes(appInfo.name)}
+                  {@const on = stage.share_audio_selected.includes(appInfo.name)}
                   <div
                     class="app"
                     class:pick={isSelected}
@@ -234,31 +211,31 @@
                     tabindex="-1"
                     onkeydown={() => {}}
                     onclick={isSelected ? () => stage.toggleAudioApp(appInfo.name) : undefined}
-                    style="border-radius:{rad(9)}px;background:{on ? active(p) : rgba(p.glass_elevated)};--hover-bg:{hover(p)}"
+                    style="border-radius:{rad(6)}px;--hover-bg:{hover(p)}"
                   >
-                    <div
-                      style="width:18px;height:18px;flex-shrink:0;border-radius:{rad(3)}px;border:1px solid {rgb(p.muted)};display:flex;align-items:center;justify-content:center"
-                    >
-                      {on ? '✓' : ''}
-                    </div>
+                    {#if isSelected}
+                      <div style="width:16px;height:16px;flex-shrink:0;border-radius:{rad(4)}px;border:1px solid {rgb(on ? p.accent : p.muted)};background:{on ? rgb(p.accent) : 'transparent'};color:{rgb(readableName(p.panel, p.accent))};display:flex;align-items:center;justify-content:center">
+                        {#if on}<Icon glyph={icons.CHECK} size={11} />{/if}
+                      </div>
+                    {/if}
                     <div class="truncate" style="flex:1 1 0%;min-width:0;font-size:{ts(13)}px">{appInfo.name}</div>
-                    <div style="font-size:{ts(11)}px;color:{rgb(p.muted)}">{appInfo.playing ? 'Tocando' : 'Aberto'}</div>
+                    {#if isSelected && appInfo.playing}<div class="noshrink" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">Tocando</div>{/if}
                   </div>
                 {/each}
+                {#if apps.length === 0}
+                  <div style="padding:8px;font-size:{ts(12)}px;color:{rgb(p.muted)}">{isSelected ? 'Nenhum app aberto. Abra um e use Atualizar.' : 'Nenhum app tocando agora. Dê play e use Atualizar.'}</div>
+                {/if}
               </div>
-              {#if apps.length === 0}
-                <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">Nenhum app encontrado. Abra um app e use Atualizar.</div>
-              {/if}
-              {#if isSelected && stage.share_audio_selected.length === 0}
-                <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">Selecione pelo menos um app ou escolha Sem áudio.</div>
+              {#if isSelected && apps.length > 0 && audioCount === 0}
+                <div style="font-size:{ts(12)}px;color:#f5b942">Marque pelo menos um app.</div>
               {/if}
             {/if}
           </div>
           <div style="margin-top:20px;display:flex;flex-direction:column;gap:8px">
-            {@render section('NITIDEZ')}
+            {@render section('Nitidez')}
             <Dropdown items={RES} selected={stage.resolution} width={300} onpick={(i) => (stage.resolution = i)} />
             <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{resolutionHints[stage.resolution]}</div>
-            {@render section('MOVIMENTO', 'margin-top:8px;')}
+            {@render section('Movimento', 'margin-top:8px;')}
             <Dropdown items={RATES} selected={stage.fps} width={300} onpick={(i) => (stage.fps = i)} />
             <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{rateHints[stage.fps]}</div>
           </div>
@@ -353,8 +330,7 @@
     min-width: 0;
     padding: 10px;
   }
-  .monitor:hover,
-  .choice:hover {
+  .monitor:hover {
     border-color: var(--hover-border) !important;
   }
   .preview {
@@ -366,25 +342,20 @@
     align-items: center;
     justify-content: center;
   }
-  .choice {
-    height: 38px;
-    padding: 8px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
   .apps {
-    max-height: 144px;
+    max-height: 178px;
+    padding: 4px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 1px;
   }
   .app {
     flex-shrink: 0;
-    padding: 8px;
+    height: 32px;
+    padding: 0 8px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
   .app.pick {
     cursor: pointer;

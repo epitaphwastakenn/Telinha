@@ -6,6 +6,7 @@
   import { railBg, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import * as icons from '../icons';
   import { line } from '../icons';
+  import Ambilight from './Ambilight.svelte';
   import Icon from './Icon.svelte';
   import LiveBadge from './LiveBadge.svelte';
   import Badge from './Badge.svelte';
@@ -29,6 +30,7 @@
 </script>
 
 <div class="bar rel noshrink" class:cinema style="background:{cinema ? '#000000' : railBg(p)};border-bottom:1px solid {cinema ? 'transparent' : rgba(p.glass_border)}">
+  <Ambilight behind />
   <div class="side drag" data-tauri-drag-region>
     <img src="/brand.png" alt="" width="20" height="20" style="object-fit:contain;flex-shrink:0;pointer-events:none" />
     {#if subtitle}
@@ -81,6 +83,7 @@
 
 <style>
   .bar {
+    isolation: isolate;
     height: 38px;
     width: 100%;
     display: flex;

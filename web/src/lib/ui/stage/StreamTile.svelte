@@ -91,6 +91,7 @@
     return stream.width > 0 && stream.height > 0 ? stream.width / stream.height : 16 / 9;
   });
 
+  const narrow = $derived(tileW > 0 && tileW < 470);
   const zoom = $derived(stage.stream_zooms[id] ?? null);
   const zoomScale = $derived(zoom?.scale ?? 1);
   const isZoomed = $derived(zoomScale > 1.01);
@@ -174,10 +175,10 @@
   <!-- Audience count (and a marker on your own local preview). -->
   <div class="badges">
     {#if inPip}
-      <div class="pill" style="border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.85)};font-size:{ts(9.5)}px;font-weight:700">EM JANELA DESTACADA</div>
+      <div class="pill" style="border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.85)};font-size:{ts(9.5)}px;font-weight:600">Em janela destacada</div>
     {/if}
     {#if isMe && frame}
-      <div class="pill" style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(9.5)}px;font-weight:700">PRÉVIA LOCAL</div>
+      <div class="pill" style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(9.5)}px;font-weight:600">Prévia local</div>
     {/if}
     {#if stats}
       <div class="pill stats" style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.62)};font-size:{ts(10)}px;font-weight:600">
@@ -201,7 +202,7 @@
           e.stopPropagation();
           stage.resetZoom(id);
         }}
-        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.88)};font-size:{ts(10)}px;font-weight:700"
+        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.88)};font-size:{ts(10)}px;font-weight:600"
       >
         {zoomScale.toFixed(1)}×
       </div>
@@ -217,7 +218,7 @@
           e.stopPropagation();
           stage.toggleFilterMenu(id, e.clientX, e.clientY);
         }}
-        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.84)};font-size:{ts(9.5)}px;font-weight:700"
+        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.84)};font-size:{ts(9.5)}px;font-weight:600"
       >
         <LineIcon name={line.SUN_DIM} size={10.5} color="#ffffff" />
         {filterLabel}
@@ -234,7 +235,7 @@
           e.stopPropagation();
           stage.clearAllDrawings(id, true);
         }}
-        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.danger, 0.9)};font-size:{ts(10)}px;font-weight:700"
+        style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.danger, 0.9)};font-size:{ts(10)}px;font-weight:600"
       >
         <LineIcon name={line.ERASER} size={10.5} color="#ffffff" />
         Limpar ({drawCount})
@@ -247,10 +248,11 @@
     <div class="draw-bar-wrap">
       <div
         class="draw-bar"
+        class:narrow
         transition:popTransition={{ y: 8, scale: 0.94, duration: 165 }}
         role="toolbar"
         tabindex="-1"
-        style="border-radius:{rad(999)}px;border:1px solid {rgba(p.glass_border)}"
+        style="border-radius:{rad(narrow ? 16 : 999)}px;border:1px solid {rgba(p.glass_border)}"
         onkeydown={(e) => e.stopPropagation()}
         onpointerdown={(e) => e.stopPropagation()}
         onmousedown={(e) => e.stopPropagation()}
@@ -269,7 +271,7 @@
         {/each}
       </div>
 
-      <div class="draw-sep"></div>
+      {#if !narrow}<div class="draw-sep"></div>{/if}
 
       <div class="draw-widths">
         {#each [0, 1, 2] as w (w)}
@@ -422,7 +424,7 @@
           stage.toggleStreamMenu(id, e.clientX, e.clientY);
         }}
       />
-      {#if watching}
+      {#if watching && !app.mobile}
         <OverlayBtn
           path={line.PIP}
           on={inPip}
@@ -444,11 +446,11 @@
           }}
         />
       {/if}
-      {#if pinned}
+      {#if app.streams.length > 1 || pinned}
         <OverlayBtn
-          glyph={icons.UNPIN}
-          on
-          tip="Desafixar"
+          glyph={pinned ? icons.UNPIN : icons.PIN}
+          on={pinned}
+          tip={pinned ? 'Desafixar' : 'Fixar no palco'}
           onclick={(e) => {
             e.stopPropagation();
             stage.togglePin(id);
@@ -548,6 +550,10 @@
     cursor: pointer;
     pointer-events: auto;
   }
+  :global(.mobile) .zoom-pill {
+    height: 28px;
+    padding: 0 10px;
+  }
   .zoom-pill:hover {
     filter: brightness(1.12);
   }
@@ -593,6 +599,29 @@
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
     pointer-events: auto;
     will-change: transform, opacity;
+  }
+  .draw-bar.narrow {
+    height: auto;
+    padding: 8px 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 6px;
+  }
+  .draw-bar.narrow .draw-swatches {
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 10px;
+  }
+  .draw-bar.narrow .draw-swatch {
+    width: 28px;
+    height: 28px;
+  }
+  .draw-bar.narrow .draw-tool-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .draw-bar.narrow .draw-sep {
+    margin: 0 4px;
   }
   .draw-swatches,
   .draw-widths {
@@ -654,7 +683,7 @@
     font-size: 17px;
     line-height: 1;
     cursor: pointer;
-    transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.12s var(--ease);
+    transition: transform 0.14s var(--ease), background-color 0.12s var(--ease);
   }
   .react-btn:hover {
     background: rgb(255 255 255 / 0.14);
@@ -669,7 +698,7 @@
     border: 1px solid rgb(255 255 255 / 0.28);
     background: transparent;
     color: #ffffff;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: 0.04em;
     cursor: pointer;
     transition: background-color 0.14s var(--ease), transform 0.12s var(--ease);

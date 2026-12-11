@@ -48,7 +48,7 @@
       <Icon glyph={icons.KEY} size={22} />
     </div>
     <div>
-      <div style="font-size:{ts(20)}px;font-weight:700">Guarde seu código de recuperação</div>
+      <div style="font-size:{ts(20)}px;font-weight:600">Guarde seu código de recuperação</div>
       <div style="margin-top:4px;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">
         Ele permite recuperar a conta @{username} sem a senha e só aparece agora. Não compartilhe.
       </div>

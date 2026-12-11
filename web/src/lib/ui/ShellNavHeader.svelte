@@ -23,7 +23,7 @@
 >
   {@render picture()}
   <div class="text">
-    <div class="truncate" style="font-size:{ts(FONT + 1)}px;font-weight:700">{title}</div>
+    <div class="truncate" style="font-size:{ts(FONT + 1)}px;font-weight:600">{title}</div>
     <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">{subtitle}</div>
   </div>
 </div>

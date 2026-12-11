@@ -19,7 +19,7 @@
   type Row = { edit: string } | { keys: string[]; action: string };
   const groups: [string, Row[]][] = [
     [
-      'NAVEGAÇÃO',
+      'Navegação',
       [
         { edit: 'buscar' },
         { edit: 'sala-anterior' },
@@ -32,7 +32,7 @@
       ],
     ],
     [
-      'CHAT',
+      'Chat',
       [
         { edit: 'buscar-chat' },
         { edit: 'caixa' },
@@ -47,7 +47,7 @@
       ],
     ],
     [
-      'FORMATAÇÃO',
+      'Formatação',
       [
         { keys: ['Ctrl', 'B'], action: 'Negrito: **texto**' },
         { keys: ['Ctrl', 'I'], action: 'Itálico: *texto*' },
@@ -61,7 +61,7 @@
       ],
     ],
     [
-      'TRANSMISSÕES',
+      'Transmissões',
       [
         { edit: 'compartilhar' },
         { edit: 'tela-cheia' },
@@ -77,7 +77,7 @@
       ],
     ],
     [
-      'APP',
+      'App',
       [
         { edit: 'configuracoes' },
         { edit: 'perfil' },

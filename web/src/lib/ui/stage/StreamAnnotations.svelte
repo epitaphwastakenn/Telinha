@@ -153,11 +153,11 @@
   /** Returns normalized position `[0..1]` inside the unzoomed fitted video box. */
   function toFittedNorm(clientX: number, clientY: number, clamp = false): [number, number] | null {
     if (!boxEl || fit.w <= 0 || fit.h <= 0) return null;
-    const rect = boxEl.getBoundingClientRect();
-    const lx = clientX - rect.left - fit.x;
-    const ly = clientY - rect.top - fit.y;
-    if (!clamp && (lx < 0 || ly < 0 || lx > fit.w || ly > fit.h)) return null;
-    return [Math.min(1, Math.max(0, lx / fit.w)), Math.min(1, Math.max(0, ly / fit.h))];
+    const [fx, fy] = fittedRaw(clientX, clientY);
+    const vx = zoomPanX + fx / zoomScale;
+    const vy = zoomPanY + fy / zoomScale;
+    if (!clamp && (vx < 0 || vy < 0 || vx > 1 || vy > 1)) return null;
+    return [fx, fy];
   }
 
   /** Returns normalized video coordinates `[0..1]` accounting for current zoom & pan. */
@@ -225,8 +225,56 @@
     stage.zoomAt(streamId, dy, f[0], f[1]);
   }
 
+  const pointers = new Map<number, [number, number]>();
+  let pinch: { dist: number; mx: number; my: number } | null = null;
+  let strokeStartedAt = 0;
+
+  function fittedRaw(clientX: number, clientY: number): [number, number] {
+    const rect = boxEl!.getBoundingClientRect();
+    return [(clientX - rect.left - fit.x) / fit.w, (clientY - rect.top - fit.y) / fit.h];
+  }
+
+  function pinchShape() {
+    const [a, b] = [...pointers.values()];
+    return { dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), mx: (a[0] + b[0]) * 0.5, my: (a[1] + b[1]) * 0.5 };
+  }
+
+  function dropGesture() {
+    clearHoldTimer();
+    clearClickTimer();
+    if (drawStrokeActive) {
+      drawStrokeActive = false;
+      stage.endOwnStroke(streamId);
+      if (performance.now() - strokeStartedAt < 320) stage.undoOwnDrawing(streamId);
+    }
+    if (holdLaserActive || laserModeOn) {
+      holdLaserActive = false;
+      stage.updateOwnLaser(streamId, null);
+    }
+    panActive = false;
+    downPos = null;
+    lastPanPos = null;
+    downNorm = null;
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (!interactive) return;
+    const touch = e.pointerType === 'touch';
+    if (touch) {
+      if (e.isPrimary) pointers.clear();
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      try {
+        (e.currentTarget as HTMLElement)?.setPointerCapture(e.pointerId);
+      } catch {}
+      if (pointers.size > 2) return;
+      if (pointers.size === 2) {
+        if (fit.w <= 0 || fit.h <= 0) return;
+        dropGesture();
+        pinch = pinchShape();
+        stage.gestureOwned = true;
+        return;
+      }
+    }
     // Middle click resets zoom on quick click or pans on drag
     if (e.button === 1) {
       e.preventDefault();
@@ -251,10 +299,12 @@
     holdLaserActive = false;
     panActive = false;
     clearHoldTimer();
+    if (touch && (drawModeOn || laserModeOn || isZoomed)) stage.gestureOwned = true;
 
     if (drawModeOn) {
       e.stopPropagation();
       drawStrokeActive = true;
+      strokeStartedAt = performance.now();
       stage.startOwnStroke(streamId, norm[0], norm[1]);
       try {
         (e.currentTarget as HTMLElement)?.setPointerCapture(e.pointerId);
@@ -262,13 +312,19 @@
       return;
     }
 
+    if (touch && laserModeOn) {
+      holdLaserActive = true;
+      stage.updateOwnLaser(streamId, norm);
+    }
+
     if (!laserModeOn && !isZoomed) {
       holdTimer = setTimeout(() => {
         if (downNorm) {
           holdLaserActive = true;
+          if (touch) stage.gestureOwned = true;
           stage.updateOwnLaser(streamId, downNorm);
         }
-      }, 165);
+      }, touch ? 260 : 165);
     }
     try {
       (e.currentTarget as HTMLElement)?.setPointerCapture(e.pointerId);
@@ -277,6 +333,18 @@
 
   function onPointerMove(e: PointerEvent) {
     if (!interactive) return;
+    const touch = e.pointerType === 'touch';
+    if (touch && pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pinch) {
+      if (pointers.size >= 2 && fit.w > 0 && fit.h > 0) {
+        const next = pinchShape();
+        const [fx, fy] = fittedRaw(next.mx, next.my);
+        const [pfx, pfy] = fittedRaw(pinch.mx, pinch.my);
+        stage.pinchZoom(streamId, next.dist / pinch.dist, fx, fy, pfx, pfy);
+        pinch = next;
+      }
+      return;
+    }
     if (drawStrokeActive) {
       const clampedNorm = toNormalized(e.clientX, e.clientY, true);
       if (clampedNorm) stage.appendOwnStroke(streamId, clampedNorm[0], clampedNorm[1]);
@@ -284,7 +352,7 @@
     }
     const norm = toNormalized(e.clientX, e.clientY);
     if (laserModeOn && !downPos) {
-      stage.updateOwnLaser(streamId, norm);
+      if (!touch) stage.updateOwnLaser(streamId, norm);
       return;
     }
     if (!downPos) return;
@@ -307,7 +375,8 @@
 
     if (!downNorm) return;
     if (norm) downNorm = norm;
-    if (!holdLaserActive && (laserModeOn || dist >= 5)) {
+    if (touch && !holdLaserActive && !laserModeOn && dist >= 8) clearHoldTimer();
+    if (!holdLaserActive && (laserModeOn || (dist >= 5 && !touch))) {
       clearHoldTimer();
       holdLaserActive = true;
     }
@@ -318,10 +387,33 @@
 
   function onPointerUp(e: PointerEvent) {
     if (!interactive) return;
+    const touch = e.pointerType === 'touch';
     clearHoldTimer();
     try {
       (e.currentTarget as HTMLElement)?.releasePointerCapture(e.pointerId);
     } catch {}
+
+    if (touch) {
+      pointers.delete(e.pointerId);
+      if (pinch) {
+        pinch = null;
+        stage.settleZoom(streamId);
+        const rest = [...pointers.values()][0];
+        if (rest) {
+          downAt = 0;
+          downButton = 0;
+          downPos = rest;
+          lastPanPos = rest;
+          downNorm = null;
+          panActive = true;
+        } else {
+          stage.gestureOwned = false;
+        }
+        return;
+      }
+      if (pointers.size > 0) return;
+      stage.gestureOwned = false;
+    }
 
     if (drawStrokeActive && e.button === 0) {
       const clampedNorm = toNormalized(e.clientX, e.clientY, true);
@@ -354,8 +446,9 @@
       panActive = false;
     } else if (holdLaserActive) {
       holdLaserActive = false;
-      if (!laserModeOn) stage.updateOwnLaser(streamId, null);
-    } else if (!drawModeOn && norm && elapsed < 250 && dist < 6) {
+      if (!laserModeOn || touch) stage.updateOwnLaser(streamId, null);
+      if (touch && !laserModeOn && norm && dist < 10) stage.triggerPing(streamId, norm[0], norm[1]);
+    } else if (!drawModeOn && !touch && norm && elapsed < 250 && dist < 6) {
       // Delay single-click ping slightly so a double-click (fullscreen toggle) cancels it cleanly
       if (clickTimer) {
         clearClickTimer();
@@ -372,8 +465,14 @@
     downNorm = null;
   }
 
-  function onPointerCancel() {
+  function onPointerCancel(e: PointerEvent) {
     if (!interactive) return;
+    pointers.delete(e.pointerId);
+    if (pinch) {
+      pinch = null;
+      stage.settleZoom(streamId);
+    }
+    if (pointers.size === 0) stage.gestureOwned = false;
     clearHoldTimer();
     panActive = false;
     downPos = null;
@@ -389,8 +488,8 @@
     }
   }
 
-  function onPointerLeave() {
-    if (!interactive) return;
+  function onPointerLeave(e: PointerEvent) {
+    if (!interactive || e.pointerType === 'touch') return;
     if (drawStrokeActive) return;
     clearHoldTimer();
     panActive = false;
@@ -426,6 +525,7 @@
   {#if fit.w > 0 && fit.h > 0}
     <div
       class="video-fit"
+      class:spill={isZoomed}
       style="left:{fit.x}px;top:{fit.y}px;width:{fit.w}px;height:{fit.h}px"
     >
       <!-- Persistent freehand drawings -->
@@ -478,7 +578,7 @@
                   style="border-radius:{rad(999)}px;border:1px solid {withAlpha(stroke.color, 0.72)};transform:translate({flipLeft ? 'calc(-100% - 12px)' : '12px'}, 10px)"
                 >
                   <Avatar user={stroke.user_id} version={stroke.avatar_version} size={15} />
-                  <span style="font-size:{ts(10.5)}px;font-weight:700;color:{rgb(stroke.color)}">
+                  <span style="font-size:{ts(10.5)}px;font-weight:600;color:{rgb(stroke.color)}">
                     {stroke.display_name}
                   </span>
                 </div>
@@ -631,7 +731,7 @@
                 style="border-radius:{rad(999)}px;border:1px solid {withAlpha(ping.color, 0.78)};box-shadow:0 4px 14px rgb(0 0 0 / 0.55), 0 0 12px {withAlpha(ping.color, 0.28)};transform:translate({shiftX}, {flipBelow ? pillOffsetPx + 'px' : 'calc(-100% - ' + pillOffsetPx + 'px)'})"
               >
                 <Avatar user={ping.user_id} version={ping.avatar_version} size={18} />
-                <span style="font-size:{ts(FONT_SM - 0.5)}px;font-weight:700;color:{rgb(ping.color)}">
+                <span style="font-size:{ts(FONT_SM - 0.5)}px;font-weight:600;color:{rgb(ping.color)}">
                   {ping.display_name}
                 </span>
               </div>
@@ -669,7 +769,7 @@
                 style="border-radius:{rad(999)}px;border:1px solid {withAlpha(laser.color, 0.72)};transform:translate({flipLeft ? 'calc(-100% - 12px)' : '12px'}, 10px)"
               >
                 <Avatar user={laser.user_id} version={laser.avatar_version} size={15} />
-                <span style="font-size:{ts(10.5)}px;font-weight:700;color:{rgb(laser.color)}">
+                <span style="font-size:{ts(10.5)}px;font-weight:600;color:{rgb(laser.color)}">
                   {laser.display_name}
                 </span>
               </div>
@@ -692,6 +792,7 @@
   .annotations-layer.interactive {
     pointer-events: auto;
     cursor: pointer;
+    touch-action: none;
   }
   .annotations-layer.zoom-pan {
     cursor: grab;
@@ -706,6 +807,9 @@
     position: absolute;
     pointer-events: none;
     overflow: hidden;
+  }
+  .video-fit.spill {
+    overflow: visible;
   }
   .laser-svg {
     position: absolute;

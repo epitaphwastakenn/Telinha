@@ -14,7 +14,7 @@
   <div style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">
     Seu usuário de login é @{app.user?.username}. Gere e guarde um código para recuperar sua conta. Gerar outro invalida o anterior.
   </div>
-  <ProfileField field="Password" bind:value={profile.password} label="SENHA ATUAL" placeholder="Sua senha" secret glyph={icons.LOCK} />
+  <ProfileField field="Password" bind:value={profile.password} label="Senha atual" placeholder="Sua senha" secret glyph={icons.LOCK} />
   <div style="display:flex">
     <Btn
       glyph={icons.KEY}

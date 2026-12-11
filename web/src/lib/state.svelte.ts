@@ -499,8 +499,8 @@ export class App {
     }
     const forward = to.top + to.bottom > p.top + p.bottom;
     const [lowK, highK] = forward ? [300, 900] : [900, 300];
-    const [top, vtop] = spring(p.top, p.vtop, to.top, lowK, 0.58, dt, m);
-    const [bottom, vbottom] = spring(p.bottom, p.vbottom, to.bottom, highK, 0.58, dt, m);
+    const [top, vtop] = spring(p.top, p.vtop, to.top, lowK, 1, dt, m);
+    const [bottom, vbottom] = spring(p.bottom, p.vbottom, to.bottom, highK, 1, dt, m);
     if (top !== p.top || bottom !== p.bottom || vtop !== p.vtop || vbottom !== p.vbottom) {
       this.rail_pill = { top, bottom, vtop, vbottom };
     }

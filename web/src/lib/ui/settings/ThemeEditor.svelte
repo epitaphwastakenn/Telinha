@@ -52,7 +52,7 @@
     <ModePicker />
   </Card>
   <Card>
-    <TextField label="NOME DO TEMA" placeholder="Nome do tema" bind:value={editor.name} bind:input />
+    <TextField label="Nome do tema" placeholder="Nome do tema" bind:value={editor.name} bind:input />
     <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:12px">
       {#each labels as label, i (i)}
         <div

@@ -3,7 +3,7 @@
   import { app } from '../../state.svelte';
   import { hex, parseColor, profile } from '../../profile.svelte';
   import { ACCENT_SWATCHES, rgb } from '../../theme';
-  import { glowCss } from '../../style';
+  import { ringCss } from '../../style';
   import * as icons from '../../icons';
   import Btn from '../Btn.svelte';
   import ColorWheelButton from './ColorWheelButton.svelte';
@@ -19,7 +19,7 @@
       class="swatch"
       role="presentation"
       onclick={() => (profile.color = hex(color))}
-      style="width:26px;height:26px;border-radius:9999px;background:{rgb(color)};border:2px solid {on ? rgb(p.text) : 'transparent'};{on ? `box-shadow:${glowCss(color, 0.6, 10)}` : ''}"
+      style="width:26px;height:26px;border-radius:9999px;background:{rgb(color)};border:2px solid {on ? rgb(p.text) : 'transparent'};{on ? `box-shadow:${ringCss(color, 0.45)}` : ''}"
     ></div>
   {/each}
   <ColorWheelButton

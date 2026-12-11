@@ -86,23 +86,6 @@ export function fadeTransition(_node: Element, { duration = 150 }: { duration?: 
   };
 }
 
-/** Overshoots by about `amount` (0.1 is a tenth) before settling at 1. */
-export function easeOutOvershoot(t: number, amount: number) {
-  if (calmMotion) return easeOutCubic(t);
-  const x = clamp01(t);
-  const c1 = (1.70158 * amount) / 0.1;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-}
-
-export function easeOutBack(t: number) {
-  if (calmMotion) return easeOutCubic(t);
-  const x = clamp01(t);
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-}
-
 export function smoothstep(from: number, to: number, x: number) {
   const t = clamp01((x - from) / (to - from));
   return t * t * (3 - 2 * t);

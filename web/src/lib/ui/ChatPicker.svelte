@@ -3,7 +3,7 @@
      Mount it in the overlay layer (Rust priority 1300, over the profile editor too). -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { extras } from '../chatExtras.svelte';
   import { rad, rgb, rgba } from '../theme';
   import { elevationCss } from '../style';
@@ -40,7 +40,7 @@
     const top = app.mobile ? 8 : 48;
     return [clamp(x, 8, Math.max(vw - width - 8, 8)), clamp(y, top, Math.max(vh - height - 8, top))];
   });
-  const shown = $derived(easeOutBack(app.chat.picker_anim));
+  const shown = $derived(easeOutCubic(app.chat.picker_anim));
 </script>
 
 {#if picker}

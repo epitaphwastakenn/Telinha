@@ -106,7 +106,7 @@
       <div class="cover-line" style="width:{at * 100}%;background:{gradient(90, withAlpha(p.accent, 0.55), 0, rgb(p.accent), 1)}"></div>
       <div class="cover-knob" style="left:{at * 100}%;border:2px solid {rgb(p.accent)};box-shadow:{elevationCss(0.5)}"></div>
     </div>
-    <div style="width:82px;flex-shrink:0;text-align:right;font-weight:700;color:{rgb(p.accent)}">{value}</div>
+    <div style="width:82px;flex-shrink:0;text-align:right;font-weight:600;color:{rgb(p.accent)}">{value}</div>
   </div>
 {/snippet}
 
@@ -135,8 +135,8 @@
       oninput={() => extras.gifQueryChanged()}
     />
     {#if searching}
-      <div class="header" style="gap:8px;font-size:{ts(11)}px;color:{rgb(p.muted)};font-weight:700">
-        {title.toUpperCase()}
+      <div class="header" style="gap:8px;font-size:{ts(11)}px;color:{rgb(p.muted)};font-weight:600">
+        {title}
         {#if extras.gif_loading && !showingFavorites}<LoadingDots color={p.muted} />{/if}
       </div>
     {:else}
@@ -321,6 +321,6 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 700;
+    font-weight: 600;
   }
 </style>

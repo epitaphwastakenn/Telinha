@@ -96,7 +96,7 @@ impl Cloudflare {
         if token.is_empty() || token.contains(char::is_whitespace) {
             bail!("Cole o token da Cloudflare inteiro, sem espaços.");
         }
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build();
+        let agent = crate::net::builder().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build();
         Ok(Self { token, agent })
     }
 

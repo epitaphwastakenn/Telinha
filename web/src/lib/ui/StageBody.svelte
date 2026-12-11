@@ -3,13 +3,13 @@
      chat stays under the stage; `cover` (0 to 1) is how far the stage has grown over it
      (`ease_out_cubic(chat.dm_hidden_anim)`). In full screen it is only the stage. -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { ambilight } from '../ambilight.svelte';
   import { app } from '../state.svelte';
   import { stage } from '../stage.svelte';
   import { rgba, withAlpha } from '../theme';
   import Stage from './Stage.svelte';
   import StatusBar from './StatusBar.svelte';
-  import StageAmbilight from './stage/StageAmbilight.svelte';
 
   let {
     fullscreen = false,
@@ -19,6 +19,12 @@
   }: { fullscreen?: boolean; chatShown?: boolean; cover?: number; banner?: Snippet } = $props();
   const p = $derived(app.palette);
   const cinema = $derived(stage.cinemaActive());
+  let stageEl = $state<HTMLElement>();
+
+  $effect(() => {
+    const el = stageEl;
+    if (el && !fullscreen && !cinema) return untrack(() => ambilight.emit(el));
+  });
 </script>
 
 <div
@@ -29,7 +35,6 @@
     : ''}{!fullscreen ? `gap:${cinema ? 0 : 12}px;padding:${cinema ? 0 : 16}px;` : ''}"
 >
   {#if !fullscreen && !cinema}
-    <StageAmbilight />
     {#if app.settings.ambient && !app.settings.ambilight}
       <div
         style="position:absolute;top:0;left:0;right:0;height:220px;background:linear-gradient(180deg, {withAlpha(p.accent, 0.11)} 0%, {withAlpha(p.accent, 0)} 100%);pointer-events:none"
@@ -37,7 +42,7 @@
     {/if}
   {/if}
   {#if !fullscreen}{@render banner?.()}{/if}
-  <div class="stage-layer"><Stage {fullscreen} /></div>
+  <div class="stage-layer" bind:this={stageEl}><Stage {fullscreen} /></div>
   {#if !fullscreen && !cinema && (app.settings.status_bar || app.sharing) && !app.mobile}
     <div class="status-layer"><StatusBar /></div>
   {/if}

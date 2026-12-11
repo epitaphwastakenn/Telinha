@@ -2,8 +2,8 @@
      shrinking bar. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, easeOutBack, useClock } from '../anim.svelte';
-  import { FONT, rad, rgb, ts, withAlpha } from '../theme';
+  import { clock, easeOutCubic, useClock } from '../anim.svelte';
+  import { FONT, rad, rgb, ts, withAlpha, rgba } from '../theme';
   import { elevationCss } from '../style';
   import * as icons from '../icons';
   import { dismissToast, lifetime, toasts } from '../toasts.svelte';
@@ -18,7 +18,7 @@
   {#each toasts.list as toast (toast.id)}
     {@const color = toast.kind === 'info' ? p.accent : toast.kind === 'success' ? p.green : p.danger}
     {@const glyph = toast.kind === 'info' ? icons.INFO : toast.kind === 'success' ? icons.SUCCESS : icons.ERROR}
-    {@const shown = toast.closing ? toast.anim : easeOutBack(toast.anim)}
+    {@const shown = toast.closing ? toast.anim : easeOutCubic(toast.anim)}
     {@const progress = 1 - Math.min((now - toast.born) / lifetime(toast.kind), 1)}
     <div
       class="toast pointer"
@@ -26,15 +26,15 @@
       tabindex="-1"
       onclick={() => dismissToast(toast.id)}
       onkeydown={() => {}}
-      style="transform:translate3d({(1 - shown) * 44}px, 0, 0) scale({0.96 + 0.04 * toast.anim});opacity:{toast.anim};border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.97)};border:1px solid {withAlpha(color, 0.45)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
+      style="transform:translate3d({(1 - shown) * 12}px, 0, 0) scale(1);opacity:{toast.anim};border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.97)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
     >
       <div class="body">
-        <div class="badge" style="background:{withAlpha(color, 0.16)};color:{rgb(color)}">
-          <Icon {glyph} size={12} />
+        <div class="badge" style="color:{rgb(color)}">
+          <Icon {glyph} size={14} />
         </div>
         <div class="text" style="font-size:{ts(FONT)}px;color:{rgb(p.text)}">{toast.text}</div>
       </div>
-      <div class="bar" style="width:100%;transform:scaleX({progress});transform-origin:left;background:{withAlpha(color, 0.6)}"></div>
+      <div class="bar" style="width:100%;transform:scaleX({progress});transform-origin:left;background:{withAlpha(p.text, 0.25)}"></div>
     </div>
   {/each}
 </div>

@@ -37,7 +37,7 @@
           <GroupAvatar name={group.name} id={group.id} version={group.icon_version} size={40} />
         {/snippet}
       </ShellNavHeader>
-      <ShellNavLabel label="GRUPO" />
+      <ShellNavLabel label="Grupo" />
       {#each tabs as [id, glyph, name] (id)}
         <ShellNavItem {glyph} label={name} on={tab === id} onclick={() => groupAdmin.setSettingsTab(id)} />
       {/each}

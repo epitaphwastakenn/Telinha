@@ -17,7 +17,7 @@ import { availableMonitors, getCurrentWindow, primaryMonitor } from '@tauri-apps
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { untrack } from 'svelte';
 import { invoke } from './api';
-import { animating, approach, easeOutOvershoot, onFrame, progress } from './anim.svelte';
+import { animating, approach, easeOutCubic, onFrame, progress } from './anim.svelte';
 import { hooks } from './friends.svelte';
 import { caps, globalActions, keysOf, shown as shortcutShown } from './shortcuts';
 import { app, hooks as appHooks, isDm, playPingSound, playSound, streamChannelOf } from './state.svelte';
@@ -374,6 +374,7 @@ class Stage {
   draw_color = $state<number | null>(null);
   /** Local smooth zoom & pan per stream user_id. */
   stream_zooms = $state<Record<string, StreamZoom>>({});
+  gestureOwned = false;
   private last_ping_sent = 0;
   private last_laser_sent: { target: string; x: number; y: number; at: number } | null = null;
   private pending_laser_pts: { target: string; pts: [number, number][] } | null = null;
@@ -1040,7 +1041,7 @@ class Stage {
     if (index < 0) return null;
     const t = progress(motion.start, FOCUS_SECONDS, motionSpeed(app.settings));
     if (t >= 1) return null;
-    const e = easeOutOvershoot(t, 0.07);
+    const e = easeOutCubic(t);
     return [index, motion.pin ? e : 1 - e, t];
   }
 
@@ -2066,6 +2067,22 @@ class Stage {
       z.targetPanY = nextPanY;
     }
     animating();
+  }
+
+  pinchZoom(target: string, factor: number, fx: number, fy: number, pfx: number, pfy: number) {
+    const cur = this.stream_zooms[target];
+    const scale = cur?.targetScale ?? 1;
+    const next = Math.min(STREAM_ZOOM_MAX, Math.max(STREAM_ZOOM_MIN, scale * factor));
+    const maxPan = Math.max(0, 1 - 1 / next);
+    const panX = Math.min(maxPan, Math.max(0, (cur?.targetPanX ?? 0) + pfx / scale - fx / next));
+    const panY = Math.min(maxPan, Math.max(0, (cur?.targetPanY ?? 0) + pfy / scale - fy / next));
+    this.stream_zooms[target] = { scale: next, targetScale: next, panX, panY, targetPanX: panX, targetPanY: panY };
+    animating();
+  }
+
+  settleZoom(target: string) {
+    const z = this.stream_zooms[target];
+    if (z && z.targetScale < 1.06) this.resetZoom(target);
   }
 
   /** Pans an already-zoomed stream by `(dfx, dfy)` in normalized fitted-box units. */

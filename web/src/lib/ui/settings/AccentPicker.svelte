@@ -4,7 +4,7 @@
   import { app } from '../../state.svelte';
   import { settingsUi } from '../../settings.svelte';
   import * as icons from '../../icons';
-  import { glowCss } from '../../style';
+  import { ringCss } from '../../style';
   import { tip } from '../../tooltip.svelte';
   import { ACCENT_SWATCHES, designColors, FONT_SM, readableName, rgb, rgba, ts } from '../../theme';
   import ColorWheel from '../ColorWheel.svelte';
@@ -21,15 +21,15 @@
     role="presentation"
     use:tip={label}
     {onclick}
-    onpointerdown={(e) => {
-      if (e.button === 2) onright?.();
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      onright?.();
     }}
-    oncontextmenu={(e) => e.preventDefault()}
     style="border:2px solid {on ? rgb(p.text) : 'transparent'}"
   >
     <div
       class="inner"
-      style="background:{rgb(color)};color:{rgb(readableName(0xffffff, color))};{on ? `box-shadow:${glowCss(color, 0.6, 10)};` : ''}"
+      style="background:{rgb(color)};color:{rgb(readableName(0xffffff, color))};{on ? `box-shadow:${ringCss(color, 0.45)};` : ''}"
     >
       {#if on}<Icon glyph={icons.CHECK} size={10} />{/if}
     </div>
@@ -45,12 +45,12 @@
     {/each}
   </div>
   <div class="wrap">
-    <div style="margin-right:4px;font-size:{ts(FONT_SM - 1)}px;font-weight:700;color:{rgb(p.muted)}">SUAS CORES</div>
+    <div style="margin-right:4px;font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">Suas cores</div>
     {#each app.settings.saved_accents as color (color)}
       {@render swatch(
         color,
         current === color,
-        'Clique direito para remover',
+        app.mobile ? 'Segure para remover' : 'Clique direito para remover',
         (e) => settingsUi.pickAccent(color, e.clientX, e.clientY),
         () => settingsUi.removeSavedAccent(color),
       )}

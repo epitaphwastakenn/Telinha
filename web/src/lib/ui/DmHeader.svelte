@@ -57,7 +57,7 @@
     onclick={(e) => hooks.openProfileCard(user.id, e.clientX, e.clientY)}
   >
     <StatusAvatar user={user.id} version={user.avatar_version} size={26} decoration={user.decoration} t={artT} status={status[1]} panel={contentSolid(p)} />
-    <div class="truncate" style="min-width:0;{nameStyle(user.name_font, 15)}font-weight:700;color:{rgb(app.nameColorFor(user.id, contentSolid(p), p.text))}">
+    <div class="truncate" style="min-width:0;{nameStyle(user.name_font, 15)}font-weight:600;color:{rgb(app.nameColorFor(user.id, contentSolid(p), p.text))}">
       {user.display_name}
     </div>
   </div>

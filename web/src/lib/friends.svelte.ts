@@ -7,7 +7,7 @@
 import { app, friendly, FRIENDS_ALERT, playSound, type Presence } from './state.svelte';
 import { readInvite, serverHost } from './server';
 import { invoke } from './api';
-import { animating, easeOutOvershoot, progress, smoothstep } from './anim.svelte';
+import { animating, easeOutCubic, progress, smoothstep } from './anim.svelte';
 import { Slider } from './slider.svelte';
 import type { Friend, FriendList, GroupSummary, User } from './types';
 import { toast } from './toasts.svelte';
@@ -54,7 +54,7 @@ class TabSlide {
     const m = this.moving;
     if (!m) return [0, 1];
     const t = progress(m.start, TAB_SECONDS, motion);
-    return [m.dir * (width || 400) * 0.12 * (1 - easeOutOvershoot(t, 0.05)), smoothstep(0, 0.4, t)];
+    return [m.dir * (width || 400) * 0.12 * (1 - easeOutCubic(t)), smoothstep(0, 0.4, t)];
   }
 
   /** Lets go once the new content is in (`finish`). */
@@ -178,7 +178,7 @@ class FriendsState {
   acceptFriend(userId: string, name: string) {
     app.friendsTouched();
     app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
-    void this.friendJob(`Agora você e ${name} são amigos!`, () => invoke('api_accept_friend', { user: userId }));
+    void this.friendJob(`Você e ${name} agora são amigos`, () => invoke('api_accept_friend', { user: userId }));
   }
 
   /** Declines, cancels or ends a friendship; ending one closes the private room. */

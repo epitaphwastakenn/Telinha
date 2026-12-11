@@ -6,7 +6,7 @@
   import Rail from './Rail.svelte';
   import Sidebar from './Sidebar.svelte';
   import UserCard from './UserCard.svelte';
-  import SideGlow from './stage/SideGlow.svelte';
+  import Ambilight from './Ambilight.svelte';
 
   const p = $derived(app.palette);
 </script>
@@ -14,7 +14,7 @@
 <div class="left">
   <div class="abs" style="top:0;bottom:0;left:0;width:{SERVER_RAIL_W}px;background:{railBg(p)}"></div>
   <div class="abs" style="top:0;bottom:0;left:{SERVER_RAIL_W}px;right:0;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"></div>
-  <SideGlow side="left" />
+  <Ambilight />
   <div class="top">
     <Rail />
     <Sidebar />

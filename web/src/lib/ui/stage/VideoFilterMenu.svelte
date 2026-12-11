@@ -34,7 +34,7 @@
   <div class="slider-row">
     <div style="display:flex;align-items:center;justify-content:space-between;font-size:{ts(11)}px">
       <span style="color:{rgb(p.muted)};font-weight:600">{label}</span>
-      <span style="color:{rgb(p.text)};font-weight:700;font-variant-numeric:tabular-nums">{value}{unit}</span>
+      <span style="color:{rgb(p.text)};font-weight:600;font-variant-numeric:tabular-nums">{value}{unit}</span>
     </div>
     <input
       type="range"
@@ -71,7 +71,7 @@
       <div style="display:flex;align-items:center;gap:9px">
         <Avatar user={uid} version={avatarVersion(uid)} size={28} />
         <div style="flex:1 1 0%;min-width:0">
-          <div class="truncate" style="font-size:{ts(FONT)}px;font-weight:700">Imagem · {name}</div>
+          <div class="truncate" style="font-size:{ts(FONT)}px;font-weight:600">Imagem · {name}</div>
           <div style="font-size:{ts(10.5)}px;color:{rgb(p.muted)}">Só para você · lembra por amigo</div>
         </div>
         {#if modified}
@@ -145,7 +145,7 @@
   .mini-btn {
     height: 24px;
     padding: 0 8px;
-    font-weight: 700;
+    font-weight: 600;
     cursor: pointer;
     transition: transform 0.12s var(--ease), filter 0.12s var(--ease);
   }

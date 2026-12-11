@@ -32,6 +32,7 @@ export function elevation(strength: number): Shadow[] {
   ];
 }
 
+export const ringCss = (color: number, alpha = 0.32) => `0 0 0 3px ${withAlpha(color, alpha)}`;
 export const glowCss = (color: number, alpha: number, blur: number) => boxShadow(glow(color, alpha, blur));
 export const elevationCss = (strength: number) => boxShadow(elevation(strength));
 

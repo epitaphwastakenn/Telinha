@@ -227,6 +227,7 @@ class SettingsUi {
     if (typeof window !== 'undefined') {
       addEventListener('pointermove', (e) => this.onPointerMove(e), { passive: true });
       addEventListener('pointerup', () => this.endDrags(), { passive: true });
+      addEventListener('pointercancel', () => this.endDrags(), { passive: true });
       addEventListener('blur', () => this.endDrags());
       addEventListener('keydown', (e) => this.onKeyDown(e), { capture: true });
       addEventListener('pointerdown', (e) => this.onPointerDownOutside(e), { capture: true });

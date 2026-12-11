@@ -64,7 +64,7 @@
 {/snippet}
 
 {#snippet section(label: string, add?: { tip: string; onclick: () => void })}
-  <div style="padding:14px 8px 5px;display:flex;align-items:center;font-size:{ts(11)}px;font-weight:700;letter-spacing:0.04em;color:{rgb(p.muted)}">
+  <div style="padding:16px 8px 4px;display:flex;align-items:center;font-size:{ts(12)}px;font-weight:600;color:{rgb(p.muted)}">
     <div class="grow">{label}</div>
     {#if add}
       <div class="pointer" use:tip={add.tip} onclick={add.onclick} role="presentation">
@@ -97,7 +97,7 @@
             app.showFriends();
             friends.setTab('Add');
           })}
-          {@render section('MENSAGENS DIRETAS', {
+          {@render section('Mensagens diretas', {
             tip: 'Adicionar amigo',
             onclick: () => {
               app.showFriends();
@@ -175,26 +175,26 @@
             onclick={() => manager && groupAdmin.openGroupSettings()}
             style="border-radius:{rad(8)}px;--hover:{hover(p)}"
           >
-            <div class="truncate grow" style="font-size:{ts(15)}px;font-weight:700;color:{rgb(p.text)}">{app.selected?.name ?? ''}</div>
+            <div class="truncate grow" style="font-size:{ts(15)}px;font-weight:600;color:{rgb(p.text)}">{app.selected?.name ?? ''}</div>
             {#if manager}<Icon glyph={icons.SETTINGS} size={13} color={rgb(p.muted)} />{/if}
           </div>
         </div>
         <div class="body scroll-y">
           {#if app.selected}
             {@const group = app.selected}
-            {@render section('CANAIS DE TEXTO', isManagerOfGroup ? { tip: 'Criar canal de texto', onclick: () => groupAdmin.openChannelEditor(false) } : undefined)}
+            {@render section('Canais de texto', isManagerOfGroup ? { tip: 'Criar canal de texto', onclick: () => groupAdmin.openChannelEditor(false) } : undefined)}
             {#each channelsOf(group, false) as channel (channel.id)}
               {@const on = openText === channel.id}
               {@const room = `${group.id}/${channel.id}`}
               {@const muted = app.isMuted(room)}
               {@const unread = muted ? (app.chat.mentions[room] ?? 0) : (app.chat.unread[room] ?? 0)}
-              {@render channelRow(channel, on, unread > 0 && !on, unread, 0, room, muted)}
+              {@render channelRow(channel, on, unread > 0 && !on, unread, room, muted)}
             {/each}
-            {@render section('TRANSMISSÕES', isManagerOfGroup ? { tip: 'Criar canal de transmissão', onclick: () => groupAdmin.openChannelEditor(true) } : undefined)}
+            {@render section('Transmissões', isManagerOfGroup ? { tip: 'Criar canal de transmissão', onclick: () => groupAdmin.openChannelEditor(true) } : undefined)}
             {#each channelsOf(group, true) as channel (channel.id)}
               {@const on = openStage === channel.id}
               {@const here = streamsOn(channel)}
-              {@render channelRow(channel, on, false, 0, here.length)}
+              {@render channelRow(channel, on, false, 0)}
               {#each here as stream (stream.user_id)}
                 {@const watching = app.watching.has(stream.user_id)}
                 {@const isMe = app.me() === stream.user_id}
@@ -223,7 +223,7 @@
   </div>
 </div>
 
-{#snippet channelRow(channel: Channel, on: boolean, bold: boolean, unread: number, live = 0, room = '', muted = false)}
+{#snippet channelRow(channel: Channel, on: boolean, bold: boolean, unread: number, room = '', muted = false)}
   {@const stream = channel.kind === 'stream'}
   {@const ink = rgb(on ? onAccent(p) : p.muted)}
   <div
@@ -234,7 +234,7 @@
     oncontextmenu={(e) => {
       if (!room) return;
       e.preventDefault();
-      roomMenus.openRoom(room, `#${channel.name}`.toUpperCase(), e.clientX, e.clientY);
+      roomMenus.openRoom(room, `#${channel.name}`, e.clientX, e.clientY);
     }}
     style="opacity:{muted && !on ? 0.55 : 1};height:{dn(app.mobile ? 40 : 30)}px;border-radius:{rad(8)}px;font-size:{ts(FONT + 1)}px;color:{on ? ink : rgb(bold ? p.text : p.muted)};font-weight:{bold || on ? 600 : 500};--hover:{hover(p)};--text:{rgb(p.text)};background:{on ? rgb(p.accent) : 'transparent'}"
   >
@@ -246,14 +246,11 @@
       <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={13} color={ink} /></div>
     {/if}
     {#if isManagerOfGroup}
-      <div class="gear center noshrink" role="presentation" onclick={(e) => { e.stopPropagation(); groupAdmin.openChannelEditor(stream, channel.id); }} use:tip={'Editar canal'} style="width:22px;height:22px;border-radius:{rad(5)}px;opacity:{on ? 1 : 0};--hover:{on ? 'rgb(0 0 0 / 0.16)' : hover(p)}">
+      <div class="gear center noshrink" role="presentation" onclick={(e) => { e.stopPropagation(); groupAdmin.openChannelEditor(stream, channel.id); }} use:tip={'Editar canal'} style="width:22px;height:22px;border-radius:{rad(5)}px;opacity:{on ? 1 : 0};{app.mobile && !on ? 'display:none;' : ''}--hover:{on ? 'rgb(0 0 0 / 0.16)' : hover(p)}">
         <LineIcon name={line.GEAR} size={14} color={ink} />
       </div>
     {/if}
     {#if bold && unread > 0}<Badge count={unread} />{/if}
-    {#if live > 0}
-      <div class="noshrink" style="padding:0 5px;height:16px;border-radius:{rad(4)}px;display:flex;align-items:center;background:{rgb(p.danger)};font-size:{ts(9.5)}px;font-weight:700;letter-spacing:0.04em;color:#ffffff">{live} AO VIVO</div>
-    {/if}
   </div>
 {/snippet}
 

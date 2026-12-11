@@ -195,15 +195,15 @@ export function emojiRows(query: string, recent: string[]): { rows: Row[]; start
   };
   if (query.trim()) {
     const found = search(query, 270).map((e) => e.glyph);
-    push(`RESULTADOS — ${found.length}`, found);
+    push(`Resultados — ${found.length}`, found);
     return { rows, starts: [] };
   }
   const recents = recent.map((g) => find(g)?.glyph).filter((g): g is string => g !== undefined);
   const hasRecent = recents.length > 0;
-  push('USADOS RECENTEMENTE', recents);
+  push('Usados recentemente', recents);
   if (!hasRecent) starts.push(0);
   CATEGORIES.forEach(([label], category) => {
-    push(label.toUpperCase(), index().byCategory[category] ?? []);
+    push(label, index().byCategory[category] ?? []);
   });
   return { rows, starts };
 }

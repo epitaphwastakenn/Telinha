@@ -4,8 +4,8 @@
   import { app } from '../state.svelte';
   import { settingsUi } from '../settings.svelte';
   import { sliderLabel, sliderRange, type SliderKind } from '../settingsModel';
-  import { elevationCss, glowCss, gradient } from '../style';
-  import { FONT, rgb, rgba, ts, withAlpha } from '../theme';
+  import { elevationCss, ringCss } from '../style';
+  import { FONT, rgb, rgba, ts } from '../theme';
 
   let { kind, label = undefined }: { kind: SliderKind; label?: string } = $props();
 
@@ -27,7 +27,7 @@
 
 <div style="display:flex;align-items:center;gap:12px">
   <div
-    class="track"
+    class="track no-swipe"
     role="presentation"
     use:track
     onpointerdown={(e) => {
@@ -38,11 +38,11 @@
     <div class="abs" style="top:11px;width:100%;height:6px;border-radius:9999px;background:{rgba(p.glass_border)}"></div>
     <div
       class="abs"
-      style="top:11px;width:{position * 100}%;height:6px;border-radius:9999px;background:{gradient(90, withAlpha(p.accent, 0.55), 0, rgb(p.accent), 1)}"
+      style="top:11px;width:{position * 100}%;height:6px;border-radius:9999px;background:{rgb(p.accent)}"
     ></div>
     <div
       class="abs"
-      style="top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(p.accent)};box-shadow:{active ? glowCss(p.accent, 0.7, 12) : elevationCss(0.5)}"
+      style="top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(p.accent)};box-shadow:{active ? ringCss(p.accent) : elevationCss(0.5)}"
     ></div>
   </div>
   <div
@@ -58,5 +58,6 @@
     flex: 1 1 0%;
     height: 28px;
     cursor: pointer;
+    touch-action: pan-y;
   }
 </style>

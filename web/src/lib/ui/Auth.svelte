@@ -7,18 +7,16 @@
   import { serverHost } from '../server';
   import { deployCommunity, goStage, inspectToken, nextStage, previousStage, setup, type Stage } from '../community.svelte';
   import CommunityGuide from './guide/CommunityGuide.svelte';
-  import { clock, easeOutCubic, pulseValue, useClock } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { FONT, FONT_SM, hover, rad, rgb, rgba, ts, withAlpha } from '../theme';
-  import { elevationCss, glowCss, gradient } from '../style';
+  import { elevationCss } from '../style';
   import * as icons from '../icons';
   import Btn from './Btn.svelte';
   import Icon from './Icon.svelte';
   import LoadingDots from './LoadingDots.svelte';
   import TextField from './TextField.svelte';
 
-  useClock();
   const p = $derived(app.palette);
-  const t = $derived(clock.t);
   const anim = $derived(easeOutCubic(auth.anim));
   const busy = $derived(app.loading || auth.recoveryPending);
   const mode = $derived(auth.mode);
@@ -38,11 +36,11 @@
   const heading = $derived.by(() => {
     switch (mode) {
       case 'Login':
-        return ['Bem-vindo de volta', 'Entre para ver o que seus amigos estão transmitindo.'];
+        return ['Entrar no Telinha', 'Veja o que seus amigos estão transmitindo'];
       case 'Recover':
         return ['Recuperar minha conta', 'Use seu usuário de login (não o nome de exibição) e o código que você guardou.'];
       case 'Register':
-        return ['Criar conta', 'Você precisa de um convite de um grupo.'];
+        return ['Criar conta', 'Você precisa de um convite de um grupo'];
       case 'Community':
         if (app.configured) {
           return account
@@ -93,7 +91,6 @@
     void mode;
     scroller?.scrollTo({ top: 0 });
   });
-  const drift = $derived(pulseValue(t, 0.05));
 
   onMount(() => {
     if (!app.configured || app.picking) auth.mode = 'Community';
@@ -136,14 +133,6 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="rel" style="width:100%;height:100%" bind:clientWidth={width} bind:clientHeight={height} onkeydown={key}>
-  <div
-    class="inset0"
-    style="background:{gradient(150 + drift * 30, withAlpha(p.accent, 0.18), 0, withAlpha(p.accent, 0), 0.55, width, height)}"
-  ></div>
-  <div
-    class="inset0"
-    style="background:{gradient(330 - drift * 30, withAlpha(p.purple, 0.1), 0, withAlpha(p.purple, 0), 0.5, width, height)}"
-  ></div>
   <div class="scroll scroll-y" bind:this={scroller}>
     <div class="mid">
       <div
@@ -152,13 +141,8 @@
         style="width:{mode === 'Create' ? 560 : 420}px;opacity:{anim};margin-top:{(1 - anim) * 24}px;border-radius:{rad(20)}px;background:{rgba(p.glass_panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)}"
       >
         <div class="head">
-          <div
-            class="center"
-            style="width:64px;height:64px;border-radius:{rad(20)}px;background:{withAlpha(p.accent, 0.12)};border:1px solid {withAlpha(p.accent, 0.3)};box-shadow:{glowCss(p.accent, 0.25 + 0.2 * pulseValue(t, 0.4), 28)}"
-          >
-            <div class="brand"><img src="/brand.png" alt="" width="40" height="40" style="object-fit:contain" /></div>
-          </div>
-          <div style="margin-top:4px;font-size:{ts(22)}px;font-weight:700;color:{rgb(p.text)}">{heading[0]}</div>
+          <div class="brand"><img src="/brand.png" alt="" width="44" height="44" style="object-fit:contain" /></div>
+          <div style="margin-top:4px;font-size:{ts(22)}px;font-weight:600;color:{rgb(p.text)}">{heading[0]}</div>
           <div style="text-align:center;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">{heading[1]}</div>
         </div>
 
@@ -171,7 +155,7 @@
         {#if mode === 'Community'}
           <TextField
             id="auth-target"
-            label={account ? 'ENDEREÇO DA COMUNIDADE' : 'LINK DO CONVITE'}
+            label={account ? 'Endereço da comunidade' : 'Link do convite'}
             placeholder={account ? 'suacomunidade.workers.dev' : 'https://…/i/…'}
             glyph={account ? icons.PEOPLE : icons.LINK}
             secret={false}
@@ -185,7 +169,7 @@
           {/if}
           {#if others.length > 0}
             <div class="servers">
-              <div style="font-size:{ts(10.5)}px;font-weight:700;color:{rgb(p.muted)}">SUAS COMUNIDADES</div>
+              <div style="font-size:{ts(10.5)}px;font-weight:600;color:{rgb(p.muted)}">Suas comunidades</div>
               {#each others as server (server)}
                 <div
                   class="server pointer"
@@ -204,19 +188,19 @@
         {:else if mode === 'Create'}
           <CommunityGuide onsubmit={submit} />
         {:else}
-        <TextField id="auth-username" label="USUÁRIO" placeholder="Seu nome de usuário" glyph={icons.PERSON} secret={false} bind:value={auth.username} onenter={submitAuth} />
+        <TextField id="auth-username" label="Usuário" placeholder="Nome de usuário" glyph={icons.PERSON} secret={false} bind:value={auth.username} onenter={submitAuth} />
         {#if registering}
-          <TextField id="auth-display" label="NOME DE EXIBIÇÃO" placeholder="Como você quer aparecer" glyph={icons.PERSON} secret={false} bind:value={auth.displayName} onenter={submitAuth} />
+          <TextField id="auth-display" label="Nome de exibição" placeholder="Como você quer aparecer" glyph={icons.PERSON} secret={false} bind:value={auth.displayName} onenter={submitAuth} />
         {/if}
         {#if mode === 'Recover'}
-          <TextField id="auth-recovery" label="CÓDIGO DE RECUPERAÇÃO" placeholder="Cole seu código de recuperação" glyph={icons.KEY} secret={true} bind:value={auth.recoveryInput} onenter={submitAuth} />
+          <TextField id="auth-recovery" label="Código de recuperação" placeholder="Cole seu código de recuperação" glyph={icons.KEY} secret={true} bind:value={auth.recoveryInput} onenter={submitAuth} />
         {/if}
-        <TextField id="auth-password" label={mode === 'Recover' ? 'NOVA SENHA · MÍNIMO 8 CARACTERES' : 'SENHA'} placeholder="Sua senha" glyph={icons.LOCK} secret={true} bind:value={auth.password} onenter={submitAuth} />
+        <TextField id="auth-password" label={mode === 'Recover' ? 'Nova senha · mínimo 8 caracteres' : 'Senha'} placeholder="Senha" glyph={icons.LOCK} secret={true} bind:value={auth.password} onenter={submitAuth} />
         {#if mode === 'Recover'}
-          <TextField id="auth-confirm" label="CONFIRMAR NOVA SENHA" placeholder="Repita a nova senha" glyph={icons.LOCK} secret={true} bind:value={auth.passwordConfirm} onenter={submitAuth} />
+          <TextField id="auth-confirm" label="Confirmar nova senha" placeholder="Repita a nova senha" glyph={icons.LOCK} secret={true} bind:value={auth.passwordConfirm} onenter={submitAuth} />
         {/if}
         {#if registering && !(mode === 'Bootstrap' && auth.owner)}
-          <TextField id="auth-invite" label={mode === 'Bootstrap' ? 'TOKEN DE BOOTSTRAP' : 'CONVITE'} placeholder={mode === 'Bootstrap' ? 'Cole seu código aqui' : 'Cole o link do convite'} glyph={icons.KEY} secret={true} bind:value={auth.invite} onenter={submitAuth} />
+          <TextField id="auth-invite" label={mode === 'Bootstrap' ? 'Token de bootstrap' : 'Convite'} placeholder={mode === 'Bootstrap' ? 'Cole seu código aqui' : 'Cole o link do convite'} glyph={icons.KEY} secret={true} bind:value={auth.invite} onenter={submitAuth} />
         {/if}
         {/if}
 
@@ -270,7 +254,7 @@
       </div>
     </div>
     <div class="foot" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)};opacity:{anim}">
-      Sua tela e seus amigos, no mesmo lugar.
+      Sua tela e seus amigos, no mesmo lugar
     </div>
   </div>
 </div>
@@ -305,8 +289,8 @@
     padding-bottom: 4px;
   }
   .brand {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     flex-shrink: 0;
     overflow: hidden;
   }

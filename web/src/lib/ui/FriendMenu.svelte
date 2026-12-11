@@ -3,7 +3,7 @@
      everything (priority 1100). -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { easeOutBack } from '../anim.svelte';
+  import { easeOutCubic } from '../anim.svelte';
   import { FONT, hover, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { elevationCss } from '../style';
   import { line } from '../icons';
@@ -13,7 +13,7 @@
 
   const p = $derived(app.palette);
   const friend = $derived(app.friend_menu ? app.friend(app.friend_menu) : undefined);
-  const anim = $derived(easeOutBack(app.friend_menu_anim));
+  const anim = $derived(easeOutCubic(app.friend_menu_anim));
   const confirm = $derived(friends.friend_remove_confirm);
 
   function remove() {
@@ -73,7 +73,7 @@
           if (muted) {
             app.unmuteRoom(room);
             app.friend_menu = null;
-          } else roomMenus.openRoom(room, friend.user.display_name.toUpperCase(), friends.friend_menu_x, friends.friend_menu_y);
+          } else roomMenus.openRoom(room, friend.user.display_name, friends.friend_menu_x, friends.friend_menu_y);
         })}
       {/if}
       <div style="margin:4px 0;height:1px;background:{rgba(p.glass_border)}"></div>
