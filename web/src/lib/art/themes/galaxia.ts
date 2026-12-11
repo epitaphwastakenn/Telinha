@@ -1,9 +1,8 @@
-import { Pen, circlePoints, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
-import { cloud, fadeLeft, meteor, reveal, starfield, twinkles } from '../kit';
+import { Pen, clamp, cycle, hash, linear, mix, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
+import { cardEdge, cloud, edgeSweep, fadeLeft, glowRing, meteor, reveal, starfield, twinkles } from '../kit';
 
 const open = 0.32;
 const tilt = -0.34;
-const ink = 0x1b0b40;
 
 function ringHalf(p: Pen, cx: number, cy: number, inner: number, outer: number, near: boolean, bg: Paint): void {
   const [from, to] = near ? [0, PI] : [PI, TAU];
@@ -14,38 +13,30 @@ function ringHalf(p: Pen, cx: number, cy: number, inner: number, outer: number, 
 
 function rings(p: Pen, cx: number, cy: number, r: number, near: boolean): void {
   const deg = 90 + (tilt * 180) / PI;
-  const edge = r * 0.1;
-  ringHalf(p, cx, cy, r * 1.26 - edge, r * 2.3 + edge, near, solid(ink, 1));
-  ringHalf(p, cx, cy, r * 1.74, r * 2.3, near, linear(deg, [[0, 0xfff4e6, 1], [0.45, 0xfbb6e4, 1], [1, 0xb48cf7, 1]]));
-  ringHalf(p, cx, cy, r * 1.3, r * 1.6, near, linear(deg, [[0, 0xa5f3fc, 1], [0.5, 0x7c9cf8, 1], [1, 0x6d4bd8, 1]]));
-  if (near) {
-    const shine = Pen.ellipsePoints(cx, cy, r * 2.14, r * 2.14 * open, tilt, 0.3, PI - 0.7, 18);
-    p.line(shine, r * 0.07, linear(deg, [[0, 0xffffff, 0], [0.3, 0xffffff, 0.95], [1, 0xffffff, 0]]));
-  } else {
-    ringHalf(p, cx, cy, r * 1.3, r * 2.3, near, solid(ink, 0.3));
+  const k = near ? 1 : 0.62;
+  const bands: [number, number, number, number][] = [[1.3, 1.43, 0x93c5fd, 0.65], [1.47, 1.63, 0xc4b5fd, 0.88], [1.67, 1.92, 0xfde2f3, 1], [1.96, 2.09, 0xe9d5ff, 0.75], [2.13, 2.27, 0xa5b4fc, 0.45]];
+  for (const [inner, outer, color, alpha] of bands) {
+    ringHalf(p, cx, cy, r * inner, r * outer, near, linear(deg, [[0, mix(color, 0xffffff, 0.45), alpha * k], [0.5, color, alpha * k], [1, mix(color, 0x4c1d95, 0.55), alpha * k * 0.75]]));
   }
 }
 
 function globe(p: Pen, cx: number, cy: number, r: number, detail: boolean): void {
-  p.circle(cx, cy, r * 1.1, solid(ink, 1));
-  p.ball(cx, cy, r, [[0, 0xfff3fd, 1], [0.34, 0xf6b9ff, 1], [0.7, 0xa866f5, 1], [1, 0x5b27b0, 1]], 0.3, 0.26);
+  p.add((q) => q.ring(cx, cy, r * 1.09, r * 0.14, 0xc4b5fd, 0.3));
+  p.ball(cx, cy, r, [[0, 0xfff2fd, 1], [0.28, 0xf5c2ff, 1], [0.6, 0xb57cf5, 1], [0.86, 0x6b36c7, 1], [1, 0x3a1a85, 1]], 0.3, 0.27);
   const disc = (s: Shape) => s.circle(cx, cy, r);
   p.clip(disc, (q) => {
     if (detail) {
-      const bands: [number, number, number, number][] = [[-0.52, 0.15, 0xffffff, 0.4], [-0.14, 0.2, 0xe04ff5, 0.42], [0.24, 0.13, 0x6d28d9, 0.45], [0.56, 0.22, 0x4c1d95, 0.42]];
+      const bands: [number, number, number, number][] = [[-0.5, 0.16, 0xffffff, 0.12], [-0.12, 0.2, 0xe879f9, 0.13], [0.26, 0.14, 0x6d28d9, 0.16], [0.58, 0.22, 0x4c1d95, 0.16]];
       for (const [lat, width, color, alpha] of bands) {
         const [bx, by] = [cx - Math.sin(tilt) * lat * r, cy + Math.cos(tilt) * lat * r - r * 0.16];
         const wide = r * Math.sqrt(1 - lat * lat) * 1.12;
-        q.outline((s) => s.ellipse(bx, by, wide, wide * open, tilt, 0, PI), r * width, solid(color, alpha));
+        for (const f of [1, 0.62, 0.3]) q.outline((s) => s.ellipse(bx, by, wide, wide * open, tilt, 0, PI), r * width * f, solid(color, alpha));
       }
-      q.fill((s) => s.ellipse(cx + r * 0.2, cy + r * 0.36, r * 0.22, r * 0.09, tilt), solid(0xfde3f3, 0.8));
     }
-    q.fill(disc, radial(0.2, 0.16, 1.6, [[0, 0x12063a, 0], [0.55, 0x12063a, 0.03], [0.84, 0x12063a, 0.42], [1, 0x12063a, 0.78]]));
-    q.outline((s) => s.ellipse(cx, cy, r * 0.93, r * 0.93, 0, 0.15, 1.25), r * 0.1, solid(0x67e8f9, 0.5));
+    q.fill(disc, radial(0.2, 0.16, 1.6, [[0, 0x12063a, 0], [0.56, 0x12063a, 0.02], [0.84, 0x12063a, 0.36], [1, 0x0b0428, 0.8]]));
+    q.add((k) => k.blob(cx - r * 0.34, cy - r * 0.38, r * 0.7, r * 0.5, 0xffffff, 0.4, -0.6));
   });
-  p.arc(cx, cy, r * 0.88, PI * 1.08, PI * 1.46, r * 0.1, solid(0xffffff, 0.8));
-  p.add((q) => q.glowBox(cx - r * 0.36, cy - r * 0.4, r * 0.44, r * 0.32, 0xffffff, 0.5));
-  p.circle(cx - r * 0.46, cy - r * 0.48, Math.max(r * 0.09, 0.35), solid(0xffffff, 0.95));
+  p.add((q) => q.arc(cx, cy, r * 0.965, PI * 0.98, PI * 1.56, r * 0.07, linear(45, [[0, 0xffffff, 0], [0.5, 0xfff0ff, 0.75], [1, 0xffffff, 0]])));
 }
 
 function planet(p: Pen, x: number, y: number, r: number, rot = 0): void {
@@ -60,8 +51,8 @@ function planet(p: Pen, x: number, y: number, r: number, rot = 0): void {
 }
 
 function moon(p: Pen, x: number, y: number, r: number): void {
-  p.circle(x, y, r * 1.22, solid(ink, 1));
-  p.ball(x, y, r, [[0, 0xffffff, 1], [0.5, 0xd9ceff, 1], [1, 0x6f5fb4, 1]]);
+  p.add((q) => q.glow(x, y, r * 2.4, 0xc4b5fd, 0.5));
+  p.ball(x, y, r, [[0, 0xffffff, 1], [0.5, 0xd9ceff, 1], [1, 0x57488f, 1]]);
 }
 
 function spiral(p: Pen, x: number, y: number, size: number, lean: number, turn: number, alpha: number): void {
@@ -93,14 +84,15 @@ function charm(p: Pen, x: number, y: number, r: number, rot: number, glow: numbe
     s.moveTo(tips[0]);
     for (let i = 0; i < 4; i++) {
       const [a, b] = [tips[i], tips[(i + 1) % 4]];
-      s.quadTo([x + (a[0] + b[0] - 2 * x) * 0.2, y + (a[1] + b[1] - 2 * y) * 0.2], b);
+      s.quadTo([x + (a[0] + b[0] - 2 * x) * 0.14, y + (a[1] + b[1] - 2 * y) * 0.14], b);
     }
     s.close();
   };
-  p.add((q) => q.glow(x, y, r * 2.1, 0xc084fc, glow));
-  p.outline(star, r * 0.34, solid(ink, 1));
-  p.fill(star, radial(0.42, 0.36, 1.05, [[0, 0xffffff, 1], [0.45, 0xfde3f6, 1], [1, 0xb69cff, 1]]));
-  p.circle(x - r * 0.1, y - r * 0.12, r * 0.1, solid(0xffffff, 0.95));
+  p.add((q) => {
+    q.glow(x, y, r * 2.4, 0xa78bfa, glow);
+    q.glow(x, y, r * 1.1, 0xf5d0fe, glow);
+  });
+  p.fill(star, radial(0.5, 0.5, 1, [[0, 0xffffff, 1], [0.4, 0xfdeaff, 1], [1, 0xd8b4fe, 0.9]]));
 }
 
 export function nameplate(p: Pen, r: number, t: number): void {
@@ -160,7 +152,7 @@ export function nameplate(p: Pen, r: number, t: number): void {
 
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
-  const w = Math.max(s * 0.085, 2);
+  const w = Math.max(s * 0.075, 1.8);
   const span = s * 1.9;
   const small = s < 40;
   const ringR = c + w * 0.5;
@@ -190,11 +182,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       }
     });
     p.stampAt(halo, c, c, 1, t * 0.1);
-    p.ring(c, c, c + w * 1.16, w * 1.34, ink, 1);
-    p.conicRing(c, c, ringR, w, (u) => [cycle([0x22d3ee, 0x6366f1, 0xa855f7, 0xf0abfc, 0x8b5cf6, 0x3b82f6], u + t * 0.06), 1]);
-    p.line(circlePoints(c, c, ringR, 56), w, linear(135, [[0, 0xffffff, 0.55], [0.42, 0xffffff, 0], [0.62, ink, 0], [1, ink, 0.55]]));
-    p.arc(c, c, ringR + w * 0.16, PI * 1.1, PI * 1.44, Math.max(w * 0.22, 0.6), solid(0xffffff, 0.9));
-    p.arc(c, c, ringR - w * 0.2, PI * 0.12, PI * 0.36, Math.max(w * 0.16, 0.5), solid(0xa5f3fc, 0.6));
+    glowRing(p, c, c, ringR, w, (u) => cycle([0x22d3ee, 0x6366f1, 0xa855f7, 0xf0abfc, 0x8b5cf6, 0x3b82f6], u + t * 0.06));
     return;
   }
   const head = -t * 0.8;
@@ -248,31 +236,20 @@ export function ambience(p: Pen, radius: number, t: number): void {
 
 export function frame(p: Pen, radius: number, t: number): void {
   const [w, h] = [p.w, p.h];
-  const u = clamp(Math.min(w, h) / 320, 0.5, 1.6);
-  const edge = (s: Shape) => s.rect(1, 1, w - 2, h - 2, Math.max(radius - 1, 0));
-  const border = p.sprite('galaxia-moldura', w, h, (q) => {
-    const tone = linear(150, [[0, 0x67e8f9, 0.95], [0.3, 0xa78bfa, 0.55], [0.62, 0xf0abfc, 0.7], [1, 0x7dd3fc, 0.95]]);
-    q.layer({ shadow: [0xa855f7, 1, 7] }, () => q.outline(edge, 1.6, tone));
-    q.outline(edge, 1.2, tone);
+  const tone = linear(150, [[0, 0x67e8f9, 0.95], [0.3, 0xa78bfa, 0.55], [0.62, 0xf0abfc, 0.7], [1, 0x7dd3fc, 0.95]]);
+  const u = cardEdge(p, 'galaxia-moldura', radius, tone, 0xa855f7, (q, k) => {
     const lines: [Pt, Pt][] = [
-      [[w - 24 * u, h - 24 * u], [w - 54 * u, h - 13 * u]], [[w - 54 * u, h - 13 * u], [w - 86 * u, h - 20 * u]], [[w - 24 * u, h - 24 * u], [w - 14 * u, h - 56 * u]],
-      [[w - 14 * u, h - 56 * u], [w - 22 * u, h - 84 * u]], [[20 * u, h - 20 * u], [44 * u, h - 12 * u]], [[20 * u, h - 20 * u], [12 * u, h - 44 * u]],
+      [[w - 24 * k, h - 24 * k], [w - 54 * k, h - 13 * k]], [[w - 54 * k, h - 13 * k], [w - 86 * k, h - 20 * k]], [[w - 24 * k, h - 24 * k], [w - 14 * k, h - 56 * k]],
+      [[w - 14 * k, h - 56 * k], [w - 22 * k, h - 84 * k]], [[20 * k, h - 20 * k], [44 * k, h - 12 * k]], [[20 * k, h - 20 * k], [12 * k, h - 44 * k]],
     ];
-    for (const [a, b] of lines) q.line([a, b], 1, solid(0xe9d5ff, 0.55));
-    for (const [x, y] of [[w - 86 * u, h - 20 * u], [w - 22 * u, h - 84 * u], [44 * u, h - 12 * u], [12 * u, h - 44 * u]] as Pt[]) {
-      q.add(() => q.glow(x, y, 4 * u, 0xc4b5fd, 0.8));
-      q.circle(x, y, 1.5 * u, solid(0xffffff, 1));
+    for (const [a, b] of lines) q.line([a, b], 1, solid(0xe9d5ff, 0.5));
+    for (const [x, y] of [[w - 86 * k, h - 20 * k], [w - 22 * k, h - 84 * k], [44 * k, h - 12 * k], [12 * k, h - 44 * k]] as Pt[]) {
+      q.add(() => q.glow(x, y, 4 * k, 0xc4b5fd, 0.8));
+      q.circle(x, y, 1.4 * k, solid(0xffffff, 1));
     }
   });
-  p.stamp(border, 0, 0);
-  const lap = (t * 0.07) % 1;
-  const sweep = lap * (w + h) * 2;
-  const [sx, sy] = sweep < w ? [sweep, 1] : sweep < w + h ? [w - 1, sweep - w] : sweep < w * 2 + h ? [w * 2 + h - sweep, h - 1] : [1, (w + h) * 2 - sweep];
-  p.add((q) => {
-    q.glow(sx, sy, 16 * u, 0xe9d5ff, 0.7);
-    q.glow(sx, sy, 5 * u, 0xffffff, 0.9);
-  });
-  const stars: [number, number, number, number][] = [[w - 24 * u, h - 24 * u, 11 * u, 0], [w - 54 * u, h - 13 * u, 6 * u, 1], [w - 14 * u, h - 56 * u, 5 * u, 2], [20 * u, h - 20 * u, 8 * u, 3]];
+  edgeSweep(p, t, 0.07, 0xe9d5ff, u);
+  const stars: [number, number, number, number][] = [[w - 24 * u, h - 24 * u, 10 * u, 0], [w - 54 * u, h - 13 * u, 5.5 * u, 1], [w - 14 * u, h - 56 * u, 4.5 * u, 2], [20 * u, h - 20 * u, 7 * u, 3]];
   for (const [x, y, size, i] of stars) {
     const k = wave(t * (1.1 + i * 0.23) + i * 1.9);
     charm(p, x, y, size * (0.88 + 0.16 * k), Math.sin(t * 0.6 + i) * 0.12, 0.35 + 0.5 * k);
