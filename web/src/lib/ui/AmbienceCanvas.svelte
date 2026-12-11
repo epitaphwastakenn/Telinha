@@ -8,7 +8,7 @@
   import { app } from '../state.svelte';
   import { observeSize, observeVisible, canvasScale, holdFrame } from './ArtCanvas.svelte';
 
-  let { id, radius = 0, t, style = '' }: { id: string; radius?: number; t: number; style?: string } = $props();
+  let { id, radius = 0, t, front = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; style?: string } = $props();
 
   let canvas = $state<HTMLCanvasElement>();
   let box = $state({ w: 0, h: 0 });
@@ -46,6 +46,10 @@
     const theme = findTheme(themeId);
     if (!theme || !(w >= 8 && h >= 8)) return;
     const pen = new Pen(ctx, w, h);
+    if (front) {
+      byTheme(themeId)?.frame?.(pen, r, at);
+      return;
+    }
     // Two slow lights give every theme some depth.
     const drift = Math.sin(at * 0.2);
     pen.glowBox(w * (0.85 + drift * 0.05), h * 0.35, w * 0.45, h * 0.3, theme.accent, 0.18);
@@ -54,6 +58,6 @@
   });
 </script>
 
-<div class="inset0" style="overflow:hidden;pointer-events:none;{style}">
+<div class="inset0" style="overflow:hidden;pointer-events:none;{front ? `inset:-1px;border-radius:${radius}px;` : ''}{style}">
   <canvas bind:this={canvas} style="position:absolute;inset:0;width:100%;height:100%"></canvas>
 </div>

@@ -8,6 +8,7 @@ export interface Art {
   nameplate: (p: Pen, r: number, t: number) => void;
   decoration: (p: Pen, front: boolean, s: number, t: number) => void;
   ambience: (p: Pen, r: number, t: number) => void;
+  frame?: (p: Pen, r: number, t: number) => void;
 }
 
 /** (theme and nameplate id, decoration id, art) */

@@ -83,4 +83,7 @@
     </div>
   </div>
   {@render children?.()}
+  {#if theme}
+    <AmbienceCanvas id={theme.id} radius={rad(16)} front {t} />
+  {/if}
 </div>
