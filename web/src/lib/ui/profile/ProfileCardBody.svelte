@@ -6,6 +6,7 @@
   import { FONT, FONT_SM, rad, readableName, rgb, rgba, ts, withAlpha, type Palette } from '../../theme';
   import { elevationCss, gradient } from '../../style';
   import { nameStyle } from '../../fonts';
+  import { app } from '../../state.svelte';
   import { findTheme } from '../../art/profileThemes';
   import * as icons from '../../icons';
   import AmbienceCanvas from '../AmbienceCanvas.svelte';
@@ -35,7 +36,7 @@
   const pill = 'padding:0 8px;height:22px;display:flex;align-items:center;gap:5px;border-radius:var(--ctl-sm);font-size:var(--pill-size);';
 </script>
 
-<div class="rel" style="width:{CARD_W}px;border-radius:{rad(16)}px;color:{rgb(p.text)};{surface};--pill-size:{ts(11)}px">
+<div class="rel" style="width:{CARD_W}px;border-radius:{rad(16)}px;color:{rgb(p.text)};{surface};--pill-size:{ts(11)}px;{theme ? '--name-fx-shade:0%' : ''}">
   {#if theme}
     <AmbienceCanvas id={theme.id} radius={rad(16)} {t} />
   {/if}
@@ -50,7 +51,7 @@
   </div>
   <div class="rel col" style="padding:{AVATAR / 2 + 14}px 16px 16px;gap:12px">
     <div>
-      <div style="{nameStyle(info.font, 20)}font-weight:600;color:{rgb(nameColor)}">{info.display_name}</div>
+      <div style="{nameStyle(info.font, 20, app.settings.motion !== 0)}font-weight:600;color:{rgb(nameColor)}">{info.display_name}</div>
       <div style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">@{info.username}</div>
     </div>
     {#if role || info.status || info.roles.length > 0}
@@ -84,6 +85,6 @@
   </div>
   {@render children?.()}
   {#if theme}
-    <AmbienceCanvas id={theme.id} radius={rad(16)} front {t} />
+    <AmbienceCanvas id={theme.id} radius={rad(16)} front enter {t} />
   {/if}
 </div>

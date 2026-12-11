@@ -1,5 +1,6 @@
 import { Pen, bezier, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, starfield, twinkles } from '../kit';
+import { bloom, burst, cardUnit, edgeFlash } from '../kit';
 
 const night = 0x1a0f2e;
 
@@ -141,4 +142,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   edgeSweep(p, t, 0.05, 0xf5d0fe, u);
   const n = Math.max(Math.min(Math.floor((w * 0.6) / (22 * u)), 7), 2);
   steps(p, n, t, (i) => [(16 + i * 22) * u, h - (9 + (i % 2) * 7) * u, PI / 2], 6 * u);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  bloom(p, w * 0.5, h * 0.55, Math.max(w, h) * 0.7, k, 0xe879f9, 0.3);
+  burst(k, () => drift(p, 34, 101, 0, w, h * 1.15, 13 * u, 1));
+  edgeFlash(p, r, k, 0xf0abfc);
 }

@@ -19,6 +19,7 @@
   import ProfileField from './profile/ProfileField.svelte';
   import ProfileFontPicker from './profile/ProfileFontPicker.svelte';
   import ProfileNameplates from './profile/ProfileNameplates.svelte';
+  import ProfileNameStylePicker from './profile/ProfileNameStylePicker.svelte';
   import ProfilePhotoEditor from './profile/ProfilePhotoEditor.svelte';
   import ProfileSecurity from './profile/ProfileSecurity.svelte';
   import ProfileShell from './profile/ProfileShell.svelte';
@@ -90,6 +91,10 @@
                 </div>
                 <ProfileShellBlock title="Fonte do nome" description="Como seu nome aparece nos chats e no cartão.">
                   <ProfileFontPicker />
+                </ProfileShellBlock>
+                {@render rule()}
+                <ProfileShellBlock title="Estilo do nome" description="Um degradê ou um brilho por cima do nome. O degradê toma o lugar da cor.">
+                  <ProfileNameStylePicker />
                 </ProfileShellBlock>
                 {@render rule()}
                 <ProfileShellBlock title="Cor do nome" description="Ela se ajusta para continuar legível no tema de quem vê.">

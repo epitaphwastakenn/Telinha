@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, twinkles } from '../kit';
+import { burst, cardUnit, edgeFlash, sweep } from '../kit';
 
 function shafts(p: Pen, x0: number, x1: number, top: number, reach: number, count: number, salt: number, alpha: number): void {
   p.add((q) => {
@@ -115,4 +116,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   }
   edgeSweep(p, t, 0.06, 0xa5f3fc, u);
   bubbles(p, 6, 80, t, (seed) => (hash(seed, 1) < 0.5 ? 14 * u + hash(seed, 2) * 26 * u : w - 14 * u - hash(seed, 2) * 26 * u), h - 6 * u, 70 * u, 3.4 * u, 3 * u);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  sweep(p, r, k, 0x38bdf8, 0.4);
+  burst(k, () => bubbles(p, 41, 77, 0, (seed) => w * hash(seed, 1), h * 1.05, h * 1.2, 7 * u, 6 * u));
+  edgeFlash(p, r, k, 0x7dd3fc);
 }

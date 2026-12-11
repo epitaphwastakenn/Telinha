@@ -3,12 +3,14 @@
 
 import { createSubscriber } from 'svelte/reactivity';
 import type { Pen } from './pen';
+import { splitHue } from './variant';
 
 export interface Art {
   nameplate: (p: Pen, r: number, t: number) => void;
   decoration: (p: Pen, front: boolean, s: number, t: number) => void;
   ambience: (p: Pen, r: number, t: number) => void;
   frame?: (p: Pen, r: number, t: number) => void;
+  entrance?: (p: Pen, r: number, k: number) => void;
 }
 
 /** (theme and nameplate id, decoration id, art) */
@@ -64,14 +66,17 @@ function art(entry: [string, string, () => Promise<Art>] | undefined): Art | und
 }
 
 export function byTheme(id: string): Art | undefined {
-  return art(ALL.find(([key]) => key === id));
+  const [base] = splitHue(id);
+  return art(ALL.find(([key]) => key === base));
 }
 
 export function byDecoration(id: string): Art | undefined {
-  return art(ALL.find(([, key]) => key === id));
+  const [base] = splitHue(id);
+  return art(ALL.find(([, key]) => key === base));
 }
 
 export function decorationPending(id: string): boolean {
-  const entry = ALL.find(([, key]) => key === id);
+  const [base] = splitHue(id);
+  const entry = ALL.find(([, key]) => key === base);
   return !!entry && !art(entry);
 }

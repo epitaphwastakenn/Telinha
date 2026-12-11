@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade } from '../kit';
+import { burst, cardUnit, edgeFlash } from '../kit';
 
 const green = 0x4ade80;
 const mint = 0xbbf7d0;
@@ -148,4 +149,19 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.09, mint, u);
   for (let i = 0; i < 3; i++) p.rect(w - (30 + i * 8) * u, h - 13 * u, 5 * u, 5 * u, 0, solid(i === Math.floor(t * 2) % 3 ? mint : deep, i === Math.floor(t * 2) % 3 ? 1 : 0.5));
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  burst(k, () => rain(p, 51, 103, 0, 0, w, h, 5 * u, 0.9), 0.5);
+  const s = k / 0.6;
+  if (s > 0 && s < 1) {
+    const y = h * s;
+    const a = Math.sin(s * PI) ** 0.6;
+    p.clip((c) => c.rect(0, 0, w, h, r), (q) => q.add((z) => {
+      z.rect(0, y - 26 * u, w, 26 * u, 0, linear(180, [[0, green, 0], [1, green, a * 0.3]]));
+      z.rect(0, y - 1, w, 2, 0, solid(mint, a * 0.9));
+    }));
+  }
+  edgeFlash(p, r, k, green);
 }

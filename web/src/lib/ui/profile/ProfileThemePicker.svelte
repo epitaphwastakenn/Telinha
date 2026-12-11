@@ -4,22 +4,25 @@
   import { app } from '../../state.svelte';
   import { clock, STILL, useClockWhen } from '../../anim.svelte';
   import { profile, themeAt, themePalette } from '../../profile.svelte';
-  import { THEMES, type ProfileTheme } from '../../art/profileThemes';
+  import { findTheme, THEMES, tintOf, type ProfileTheme } from '../../art/profileThemes';
+  import { baseOf, hueOf, withHue } from '../../art/variant';
   import { active, FONT_SM, hoverBorder, rad, readableName, rgb, rgba, ts, withAlpha } from '../../theme';
   import { gradient } from '../../style';
   import { nameStyle } from '../../fonts';
   import AmbienceCanvas from '../AmbienceCanvas.svelte';
   import ProfileAvatar from './ProfileAvatar.svelte';
   import ProfileBanner from './ProfileBanner.svelte';
+  import HueRow from './HueRow.svelte';
 
   const p = $derived(app.palette);
   const draft = $derived(profile.draft());
-  const current = $derived(profile.theme);
+  const current = $derived(baseOf(profile.theme));
+  const hue = $derived(hueOf(profile.theme));
   let hovered = $state<string | null>(null);
   const moving = (key: string | null) => key != null && (key !== '' || draft.decoration != null);
   useClockWhen(() => app.settings.motion !== 0 && (moving(hovered) || moving(current ?? '')));
   const tileT = (key: string) => (key === hovered || key === (current ?? '') ? clock.t : STILL);
-  const tiles = $derived<(ProfileTheme | null)[]>([null, ...THEMES]);
+  const tiles = $derived<(ProfileTheme | null)[]>([null, ...THEMES.map((theme) => (theme.id === current && hue ? (findTheme(profile.theme) ?? theme) : theme))]);
   const [bannerH, avatarSize] = [54, 40];
 
   function pick(theme: ProfileTheme | null) {
@@ -30,15 +33,24 @@
       if (profile.bannerPreview == null) profile.banner_color = '';
     }
   }
+
+  function turn(next: number) {
+    const base = findTheme(current);
+    if (!base || !profile.theme) return;
+    profile.theme = withHue(profile.theme, next);
+    if (baseOf(profile.nameplate) === base.nameplate) profile.nameplate = withHue(base.nameplate, next);
+    if (baseOf(profile.decoration) === base.decoration) profile.decoration = withHue(base.decoration, next);
+  }
 </script>
 
 <div class="col noshrink" style="gap:12px">
   <div style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">
     O tema pinta o seu cartão e já coloca a placa de nome e a borda que combinam. Dá para trocar cada uma depois nas outras páginas.
   </div>
+  <HueRow {hue} color={tintOf(current)} disabled={current == null} onchange={turn} />
   <div class="noshrink" style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px">
-    {#each tiles as theme (theme?.id ?? 'none')}
-      {@const id = theme?.id ?? null}
+    {#each tiles as theme (baseOf(theme?.id) ?? 'none')}
+      {@const id = baseOf(theme?.id)}
       {@const on = current === id}
       {@const tp = theme ? themePalette(theme, p) : p}
       {@const nameColor = draft.name_color != null ? readableName(draft.name_color, tp.panel) : tp.text}
@@ -46,7 +58,7 @@
       <div
         class="tile col noshrink"
         role="presentation"
-        onclick={() => pick(theme)}
+        onclick={() => id !== current && pick(theme)}
         onpointerenter={() => (hovered = id ?? '')}
         onpointerleave={() => hovered === (id ?? '') && (hovered = null)}
         style="padding:5px;gap:6px;border-radius:{rad(15)}px;background:{on ? active(p) : 'transparent'};border:1px solid {on ? withAlpha(p.accent, 0.8) : 'transparent'};--hover-border:{hoverBorder(p)}"
@@ -80,7 +92,7 @@
             />
           </div>
           <div class="abs" style="left:12px;right:10px;bottom:10px">
-            <div class="truncate" style="{nameStyle(draft.font, 14)}font-weight:600;color:{rgb(nameColor)}">{draft.display_name}</div>
+            <div class="truncate" style="{nameStyle(draft.font, 14)}font-weight:600;color:{rgb(nameColor)};{theme ? '--name-fx-shade:0%' : ''}">{draft.display_name}</div>
             <div class="truncate" style="font-size:{ts(10.5)}px;color:{rgb(tp.muted)}">@{draft.username}</div>
           </div>
           {#if theme}

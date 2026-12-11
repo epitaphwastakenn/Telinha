@@ -3,18 +3,19 @@
 <script lang="ts">
   import { app } from '../../state.svelte';
   import { clock, useClockWhen } from '../../anim.svelte';
-  import { FONT_SM, rgb, ts } from '../../theme';
+  import { FONT_SM, rgb, ts, type Palette } from '../../theme';
   import * as icons from '../../icons';
   import { hooks } from '../../friends.svelte';
-  import { avatarVersion, decorationOf, stage } from '../../stage.svelte';
+  import { avatarVersion, decorationOf, fontOf, stage } from '../../stage.svelte';
+  import { nameStyle } from '../../fonts';
   import type { StreamInfo } from '../../types';
   import Btn from '../Btn.svelte';
   import DecoratedAvatar from '../DecoratedAvatar.svelte';
   import LoadingDots from '../LoadingDots.svelte';
 
-  let { stream }: { stream: StreamInfo } = $props();
+  let { stream, palette = null }: { stream: StreamInfo; palette?: Palette | null } = $props();
   useClockWhen(() => app.settings.motion !== 0 && (!app.settings.still_art || stage.hovered_stream === stream.user_id));
-  const p = $derived(app.palette);
+  const p = $derived(palette ?? app.palette);
   const id = $derived(stream.user_id);
   const isMe = $derived(app.me() === id);
   const connecting = $derived(app.watching.has(id));
@@ -33,7 +34,7 @@
     <DecoratedAvatar user={id} version={avatarVersion(id)} size={72} decoration={decorationOf(id)} t={artT} />
   </div>
   <div class="who">
-    <div style="font-size:{ts(16)}px;font-weight:600;color:{rgb(app.nameColorFor(id, p.elevated, p.text))}">
+    <div style="{isMe ? `font-size:${ts(16)}px;` : nameStyle(fontOf(id), 16)}font-weight:600;color:{rgb(app.nameColorFor(id, p.elevated, p.text))};{palette ? '--name-fx-shade:0%' : ''}">
       {isMe ? 'Sua transmissão' : stream.display_name}
     </div>
     <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
@@ -63,6 +64,7 @@
 
 <style>
   .idle {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;

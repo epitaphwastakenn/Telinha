@@ -1,5 +1,6 @@
 import { Pen, bezier, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Pt } from '../pen';
 import { bucket, cardEdge, each, edgeSweep, glowRing, plate, shade, twinkles } from '../kit';
+import { bloom, burst, cardUnit, edgeFlash } from '../kit';
 
 const petalTone = radial(0.5, 0.5, 1, [[0, 0x5c0a18, 1], [0.6, 0xb5152f, 1], [0.88, 0xe8334d, 1], [1, 0xff8a98, 1]]);
 
@@ -156,4 +157,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.05, 0xffc2ca, u);
   twinkles(p, 2, (i, n) => (i === 0 ? [(8 + hash(n, 3) * 40) * u, h - (8 + hash(n, 4) * 40) * u] : [w - (8 + hash(n, 3) * 26) * u, (8 + hash(n, 4) * 26) * u]), 9 * u, 80, t, 0xffe4e6, 0.5);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  bloom(p, w * 0.5, h * 0.4, Math.max(w, h) * 0.75, k, 0xbe123c, 0.35);
+  burst(k, () => petals(p, 48, 111, 0, w, h, 13 * u, 1), 0.35);
+  edgeFlash(p, r, k, 0xff7d8c);
 }

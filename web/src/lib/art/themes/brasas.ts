@@ -1,5 +1,6 @@
 import { Pen, clamp, cssAngle, cycle, hash, linear, polar, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
+import { bloom, burst, cardUnit, edgeFlash } from '../kit';
 
 function tongue(p: Pen, x: number, y: number, dx: number, dy: number, len: number, width: number, heat: number): void {
   const angle = cssAngle(dx, dy);
@@ -120,4 +121,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.08, 0xfde68a, u);
   sparks(p, 8, 80, t * 0.7, (seed) => w * hash(seed, 1), h - 4 * u, 46 * u, 0.9 * u, 6 * u);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  bloom(p, w * 0.5, h * 1.02, Math.max(w, h) * 0.8, k, 0xea580c, 0.5);
+  burst(k, () => sparks(p, 75, 75, 0, (seed) => w * hash(seed, 1), h * 1.02, h * 1.15, 2.2 * u, 16 * u));
+  edgeFlash(p, r, k, 0xfb923c);
 }

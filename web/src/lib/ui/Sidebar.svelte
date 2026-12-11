@@ -5,7 +5,7 @@
   import { app, channelsOf, streamChannelOf } from '../state.svelte';
   import { clock, pulseValue, useClockWhen } from '../anim.svelte';
   import { active, channelSolid, dn, FONT, FONT_SM, hover, onAccent, rad, railBg, rgb, rgba, ts } from '../theme';
-  import { nameStyle } from '../fonts';
+  import { nameStyle, splitFont } from '../fonts';
   import * as icons from '../icons';
   import { line } from '../icons';
   import { tip } from '../tooltip.svelte';
@@ -141,7 +141,7 @@
               <div class="grow rel">
                 <div
                   class="truncate"
-                  style="{nameStyle(user.name_font, FONT + 1)}font-weight:{unread > 0 ? 700 : 500};color:{rgb(on || unread > 0 ? p.text : offline ? p.muted : app.nameColorFor(user.id, channelSolid(p), p.text))}"
+                  style="{nameStyle(user.name_font, FONT + 1)}font-weight:{unread > 0 ? 700 : 500};color:{rgb(on || unread > 0 ? p.text : offline ? p.muted : app.nameColorFor(user.id, channelSolid(p), p.text))};{offline && !on && unread === 0 && splitFont(user.name_font)[1] ? 'opacity:0.55' : ''}"
                 >
                   {user.display_name}
                 </div>

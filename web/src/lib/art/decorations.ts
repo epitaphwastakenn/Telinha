@@ -3,6 +3,7 @@
 
 import { byDecoration, decorationPending } from './registry';
 import { each, glowRing } from './kit';
+import { splitHue } from './variant';
 import { cycle, fade, grad, hash, mix, Pen, PI, polar, radial, solid, TAU, wave } from './pen';
 
 /** (id stored on the profile, name shown in the editor) */
@@ -22,15 +23,20 @@ export { decorationPending };
 
 export function knownDecoration(id: string | null | undefined): string | null {
   if (!id) return null;
-  return DECORATIONS.some(([key]) => key === id) ? id : null;
+  const [base] = splitHue(id);
+  return DECORATIONS.some(([key]) => key === base) ? id : null;
 }
 
 /** Paints decoration `id` for an avatar `s` wide whose top-left is the pen's origin. */
 export function paintDecoration(id: string, p: Pen, front: boolean, s: number, t: number) {
   if (!(s >= 4)) return;
-  const art = byDecoration(id);
+  const [base, turn] = splitHue(id);
+  const art = byDecoration(base);
+  const hue = p.hue;
+  p.hue = turn;
   if (art) art.decoration(p, front, s, t);
-  else others(id, p, front, s, t);
+  else others(base, p, front, s, t);
+  p.hue = hue;
 }
 
 /** The borders that belong to no theme. */

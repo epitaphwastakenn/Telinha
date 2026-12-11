@@ -9,6 +9,7 @@ import { animating, approach, onFrame, spring } from './anim.svelte';
 import * as icons from './icons';
 import { app, friendly } from './state.svelte';
 import { findTheme, type ProfileTheme } from './art/profileThemes';
+import { joinFont, splitFont } from './fonts';
 import { mix, motionSpeed, type Palette } from './theme';
 import type { Member, RoomEvent, User } from './types';
 
@@ -721,7 +722,7 @@ class ProfileState {
       decoration: this.decoration,
       profile_theme: this.theme,
       nameplate: this.nameplate,
-      name_font: this.font && this.font !== 'padrao' ? this.font : null,
+      name_font: joinFont(...splitFont(this.font)),
       banner_color: parseColor(this.banner_color),
     };
     // "keep" leaves the banner, "remove" removes it, "upload" sends the chosen one.

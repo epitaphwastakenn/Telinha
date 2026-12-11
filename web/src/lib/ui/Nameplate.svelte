@@ -17,5 +17,7 @@
 <style>
   .plate ~ :global(*) {
     text-shadow: 0 1px 2px #000000b0;
+    --name-fx-shade: 0%;
+    --name-fx-shadow: drop-shadow(0 1px 1px #000000a0);
   }
 </style>

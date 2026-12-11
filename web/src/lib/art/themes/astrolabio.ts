@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
 import { cardEdge, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
+import { cardUnit, edgeFlash, glitter, ripple } from '../kit';
 
 const gold = 0xfcd34d;
 const pale = 0xfff7d6;
@@ -143,4 +144,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.05, pale, u);
   for (const [x, y, phase] of [[12 * u, 12 * u, 0], [w - 12 * u, h - 12 * u, 2]]) p.glint(x, y, 10 * u * wave(t * 1.2 + phase) ** 3, pale, wave(t * 1.2 + phase) ** 3);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  ripple(p, w * 0.5, h * 0.45, Math.max(w, h) * 0.8, k, [gold, cyan, lilac], 1.2 * u);
+  glitter(p, k, 21, 105, 10 * u, [pale, cyan, lilac]);
+  edgeFlash(p, r, k, gold);
 }

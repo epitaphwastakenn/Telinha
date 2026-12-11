@@ -1,6 +1,8 @@
 // Profile themes (crates/app/src/ui/profile_themes.rs): the card's colors, with a
 // matching nameplate and avatar border.
 
+import { hueShift, splitHue, withHue } from './variant';
+
 export interface ProfileTheme {
   id: string;
   name: string;
@@ -9,10 +11,11 @@ export interface ProfileTheme {
   top: number;
   bottom: number;
   accent: number;
+  hue: number;
 }
 
 const theme = (id: string, name: string, decoration: string, top: number, bottom: number, accent: number): ProfileTheme => ({
-  id, name, nameplate: id, decoration, top, bottom, accent,
+  id, name, nameplate: id, decoration, top, bottom, accent, hue: 0,
 });
 
 export const THEMES: ProfileTheme[] = [
@@ -39,6 +42,25 @@ export const THEMES: ProfileTheme[] = [
   theme('rosas', 'Rosas', 'rosas', 0x2a0710, 0x14060a, 0xff7d8c),
 ];
 
+const loose: Record<string, number> = { orbita: 0x60a5fa, estrelas: 0xfbbf24, cristal: 0x7dd3fc, bolhas: 0x22d3ee };
+
+export function tintOf(id: string | null | undefined): number {
+  const base = id ? splitHue(id)[0] : '';
+  return THEMES.find((t) => t.id === base || t.decoration === base)?.accent ?? loose[base] ?? 0x94a3b8;
+}
+
+const turned = new Map<string, ProfileTheme>();
+
 export function findTheme(id: string | null | undefined): ProfileTheme | undefined {
-  return id ? THEMES.find((t) => t.id === id) : undefined;
+  if (!id) return undefined;
+  const [base, hue] = splitHue(id);
+  const found = THEMES.find((t) => t.id === base);
+  if (!found || !hue) return found;
+  const key = withHue(base, hue);
+  let made = turned.get(key);
+  if (!made) {
+    made = { ...found, id: key, hue, nameplate: withHue(found.nameplate, hue), decoration: withHue(found.decoration, hue), top: hueShift(found.top, hue), bottom: hueShift(found.bottom, hue), accent: hueShift(found.accent, hue) };
+    turned.set(key, made);
+  }
+  return made;
 }

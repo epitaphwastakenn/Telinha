@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, each, edgeSweep, plate, twinkles } from '../kit';
+import { burst, cardUnit, edgeFlash, glitter, sweep } from '../kit';
 
 const metal = [0xfff7d6, 0xfcd34d, 0xb45309, 0xfde68a, 0x8a4a0b, 0xfcd34d];
 const leafGold = linear(160, [[0, 0xfff3c4, 1], [0.45, 0xfcd34d, 1], [1, 0xb45309, 1]]);
@@ -157,4 +158,12 @@ export function frame(p: Pen, radius: number, t: number): void {
     p.glint(x, y, 9 * u * k, 0xfde68a, k);
   }
   dust(p, 6, 80, t, w, h, 1 * u, (x) => (x < w * 0.16 || x > w * 0.84 ? 1 : 0));
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  sweep(p, r, k, 0xfcd34d, 0.6, 0.55);
+  burst(k, () => dust(p, 61, 85, k * 2, w, h, 2 * u, () => 1), 0.35);
+  glitter(p, k, 18, 86, 11 * u, [0xfff7d6, 0xfcd34d]);
+  edgeFlash(p, r, k, 0xfcd34d);
 }

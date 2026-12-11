@@ -176,7 +176,7 @@
       <div class="rel noshrink" style="opacity:{content}">
         <div class="col" style="padding:8px {EDGE}px 16px;gap:12px">
           <div style="width:100%;min-width:0">
-            <div style="{nameStyle(info.font, 26)}font-weight:600;color:{rgb(nameColor)}">{info.display_name}</div>
+            <div style="{nameStyle(info.font, 26, app.settings.motion !== 0)}font-weight:600;color:{rgb(nameColor)};{theme ? '--name-fx-shade:0%' : ''}">{info.display_name}</div>
             <div style="font-size:{ts(FONT + 1)}px;color:{rgb(cp.muted)}">@{info.username}</div>
           </div>
           {#if info.status || role}
@@ -281,7 +281,7 @@
         {/if}
       </div>
       {#if theme}
-        <AmbienceCanvas id={theme.id} radius={radius} front {t} />
+        <AmbienceCanvas id={theme.id} radius={radius} front enter {t} />
       {/if}
       <div
         class="close abs center"
