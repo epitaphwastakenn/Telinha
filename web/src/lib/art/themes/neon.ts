@@ -1,5 +1,6 @@
 import { Pen, circlePoints, clamp, hash, linear, polar, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, each, edgeSweep, plate, starfield, twinkles } from '../kit';
+import { cardUnit, ripple, sweep } from '../kit';
 
 const pink = 0xff2bd6;
 const cyan = 0x22e5ff;
@@ -153,4 +154,19 @@ export function frame(p: Pen, radius: number, t: number): void {
   p.add((q) => q.stamp(art, 0, 0, 0.35 * flicker(t, 11)));
   edgeSweep(p, t, 0.09, 0xa5f6ff, u);
   edgeSweep(p, t + 5.5, 0.09, 0xffd6f5, u);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  const lit = k < 0.42 ? (hash(Math.floor(k * 36), 81) > 0.42 ? 1 : 0.12) : 1;
+  const a = lit * Math.max(1 - k, 0) ** 1.1;
+  p.add((q) => {
+    q.frame(0, 0, w, h, r, 10, pink, a * 0.2);
+    q.frame(0, 0, w, h, r, 4, pink, a * 0.5);
+    q.frame(0, 0, w, h, r, 1.5, 0xffd6f7, a);
+    q.frame(5, 5, w - 10, h - 10, Math.max(r - 5, 0), 5, cyan, a * 0.3);
+    q.frame(5, 5, w - 10, h - 10, Math.max(r - 5, 0), 1.2, 0xd5faff, a * 0.9);
+  });
+  ripple(p, w * 0.5, h * 0.5, Math.max(w, h) * 0.75, k - 0.3, [pink, cyan], 1.4 * u);
+  sweep(p, r, k - 0.35, cyan, 0.3, 0.55);
 }

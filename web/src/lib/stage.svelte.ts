@@ -3224,6 +3224,22 @@ export function decorationOf(userId: string): string | null {
   return app.selected?.members.find((m) => m.id === userId)?.decoration ?? null;
 }
 
+export function fontOf(userId: string): string | null {
+  return (
+    app.selected?.members.find((m) => m.id === userId)?.name_font ??
+    (app.me() === userId ? app.user?.name_font : app.friend(userId)?.user.name_font) ??
+    null
+  );
+}
+
+export function themeOf(userId: string): string | null {
+  return (
+    app.selected?.members.find((m) => m.id === userId)?.profile_theme ??
+    (app.me() === userId ? app.user?.profile_theme : app.friend(userId)?.user.profile_theme) ??
+    null
+  );
+}
+
 /** The shortcut of an action, as written on the keyboard. */
 export const keysShown = (id: string) => shortcutShown(app.settings, id);
 

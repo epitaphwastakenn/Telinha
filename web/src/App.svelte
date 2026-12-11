@@ -22,7 +22,7 @@
   import { app, hooks } from './lib/state.svelte';
   import { appFont } from './lib/fonts';
   import { ambilight } from './lib/ambilight.svelte';
-  import { contentSolid, motionSpeed, rad, rgb, rgba, ts, FONT } from './lib/theme';
+  import { contentSolid, isLight, motionSpeed, rad, rgb, rgba, ts, FONT } from './lib/theme';
   import AppLight from './lib/ui/AppLight.svelte';
   import Backdrop from './lib/ui/Backdrop.svelte';
   import WeatherCanvas from './lib/ui/WeatherCanvas.svelte';
@@ -121,7 +121,7 @@
 <div
   class="root"
   class:mobile={app.mobile}
-  style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))};--ctl:{rad(8)}px;--ctl-sm:{rad(5)}px"
+  style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))};--ctl:{rad(8)}px;--ctl-sm:{rad(5)}px;--name-fx-shade:{isLight(p) ? 45 : 0}%"
 >
   <Backdrop />
   {#if authed}<WeatherCanvas />{/if}

@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade, twinkles } from '../kit';
+import { burst, cardUnit, edgeFlash, glitter, sweep } from '../kit';
 
 const pastel = [0xa5f3fc, 0xc4b5fd, 0xfbcfe8, 0xfef9c3, 0xbbf7d0, 0xbfdbfe];
 
@@ -123,4 +124,12 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.06, 0xffffff, u);
   twinkles(p, 3, (i, n) => [i === 0 ? w - (8 + hash(n, 3) * 36) * u : (8 + hash(n + i, 3) * 44) * u, h - (12 + hash(n + i, 4) * 30) * u], 10 * u, 80, t, 0xffffff, 0.55);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  for (let i = 0; i < 3; i++) sweep(p, r, k - i * 0.07, pastel[i * 2], 0.34, 0.6);
+  burst(k, () => specks(p, 44, 107, k * 2, w, h, 2 * u, 1));
+  glitter(p, k, 18, 108, 11 * u, pastel);
+  edgeFlash(p, r, k, 0xe0e7ff);
 }

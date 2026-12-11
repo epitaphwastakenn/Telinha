@@ -4,6 +4,8 @@
 // gradient laid out over the shape's own bounds the way GPUI does, and soft light as a
 // gaussian-blurred rounded box (`glow`).
 
+import { hueShift } from './variant';
+
 const TAU = Math.PI * 2;
 const PI = Math.PI;
 const FRAC_PI_2 = Math.PI / 2;
@@ -291,6 +293,7 @@ function glowSprite(color: number): HTMLCanvasElement {
 export class Pen {
   /** Rounded shapes keep square lower corners (the area continues below). */
   flat = false;
+  hue = 0;
   private ox = 0;
   private oy = 0;
 
@@ -299,6 +302,10 @@ export class Pen {
     public w: number,
     public h: number,
   ) {}
+
+  private css(color: number, alpha: number): string {
+    return rgbaOf(this.hue ? hueShift(color, this.hue) : color, alpha);
+  }
 
   /** Only the top corners are rounded: `band` stops clipping the lower ones. */
   flatBottom(): this {
@@ -335,7 +342,7 @@ export class Pen {
 
   /** The fill style for `bg` over `box` (GPUI maps a gradient onto the shape's bounds). */
   private style(bg: Paint, box: Box): string | CanvasGradient {
-    if (bg.solid) return rgbaOf(bg.color, bg.colorAlpha);
+    if (bg.solid) return this.css(bg.color, bg.colorAlpha);
     const w = box.x1 - box.x0, h = box.y1 - box.y0;
     const [cx, cy] = [box.x0 + w / 2, box.y0 + h / 2];
     const rad = ((remEuclid(bg.angle, 360) - 90) * PI) / 180;
@@ -349,16 +356,16 @@ export class Pen {
       const [fx, fy, fr] = bg.radial;
       const [gx, gy] = [box.x0 + w * fx, box.y0 + h * fy];
       const round = this.ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max((Math.max(w, h) / 2) * fr, 0.01));
-      for (const [at, color, alpha] of bg.stops ?? []) round.addColorStop(clamp(at, 0, 1), rgbaOf(color, alpha));
+      for (const [at, color, alpha] of bg.stops ?? []) round.addColorStop(clamp(at, 0, 1), this.css(color, alpha));
       return round;
     }
     const g = this.ctx.createLinearGradient(cx - (ux * span) / 2, cy - (uy * span) / 2, cx + (ux * span) / 2, cy + (uy * span) / 2);
     if (bg.stops) {
-      for (const [at, color, alpha] of bg.stops) g.addColorStop(clamp(at, 0, 1), rgbaOf(color, alpha));
+      for (const [at, color, alpha] of bg.stops) g.addColorStop(clamp(at, 0, 1), this.css(color, alpha));
       return g;
     }
-    g.addColorStop(0, rgbaOf(bg.color, bg.colorAlpha));
-    g.addColorStop(1, rgbaOf(bg.to, bg.toAlpha));
+    g.addColorStop(0, this.css(bg.color, bg.colorAlpha));
+    g.addColorStop(1, this.css(bg.to, bg.toAlpha));
     return g;
   }
 
@@ -374,7 +381,7 @@ export class Pen {
     if (opts.blend) ctx.globalCompositeOperation = opts.blend;
     if (opts.alpha != null) ctx.globalAlpha *= clamp(opts.alpha, 0, 1);
     if (opts.shadow) {
-      ctx.shadowColor = rgbaOf(opts.shadow[0], opts.shadow[1]);
+      ctx.shadowColor = this.css(opts.shadow[0], opts.shadow[1]);
       ctx.shadowBlur = opts.shadow[2] * this.pixels();
     }
     draw(this);
@@ -431,7 +438,7 @@ export class Pen {
     const k = this.pixels() * quality;
     const [pw, ph] = [Math.ceil(w * k), Math.ceil(h * k)];
     if (pw * ph > 3_000_000) return undefined;
-    const id = `${key}|${Math.round(w * 4)}|${Math.round(h * 4)}|${pw}|${ph}`;
+    const id = `${key}|${Math.round(w * 4)}|${Math.round(h * 4)}|${pw}|${ph}|${this.hue}`;
     const cached = sprites.get(id);
     if (cached) {
       sprites.delete(id);
@@ -445,6 +452,7 @@ export class Pen {
     ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
     const pen = new Pen(ctx, w, h);
     pen.flat = this.flat;
+    pen.hue = this.hue;
     draw(pen);
     const made = { canvas, w, h };
     sprites.set(id, made);
@@ -567,7 +575,7 @@ export class Pen {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.arc(cx + this.ox, cy + this.oy, r - w / 2, 0, TAU);
-    ctx.strokeStyle = rgbaOf(color, alpha);
+    ctx.strokeStyle = this.css(color, alpha);
     ctx.lineWidth = w;
     ctx.stroke();
   }
@@ -580,7 +588,7 @@ export class Pen {
   /** Soft elliptical light with radii (rx, ry). */
   glowBox(cx: number, cy: number, rx: number, ry: number, color: number, alpha: number) {
     if (!(shows(alpha) && rx > 0 && ry > 0) || !finite([cx, cy])) return;
-    const sprite = glowSprite(color);
+    const sprite = glowSprite(this.hue ? hueShift(color, this.hue) : color);
     const ctx = this.ctx;
     const prev = ctx.globalAlpha;
     ctx.globalAlpha = prev * clamp(Math.trunc(clamp(alpha, 0, 1) * 255) / 255, 0, 1);
@@ -641,7 +649,7 @@ export class Pen {
     const gradient = ctx.createConicGradient(-FRAC_PI_2, X, Y);
     for (let i = 0; i <= stops; i++) {
       const [color, alpha] = colorAt(i / stops);
-      gradient.addColorStop(i / stops, rgbaOf(color, alpha));
+      gradient.addColorStop(i / stops, this.css(color, alpha));
     }
     ctx.beginPath();
     ctx.arc(X, Y, r, 0, TAU);
@@ -954,7 +962,7 @@ export class Pen {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.roundRect(x + this.ox + bw / 2, y + this.oy + bw / 2, w - bw, h - bw, Math.max(r - bw / 2, 0));
-    ctx.strokeStyle = rgbaOf(color, alpha);
+    ctx.strokeStyle = this.css(color, alpha);
     ctx.lineWidth = bw;
     ctx.stroke();
   }

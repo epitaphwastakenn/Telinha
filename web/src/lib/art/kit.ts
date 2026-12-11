@@ -89,7 +89,27 @@ export function plate(p: Pen, key: string, base: Stop[], draw: (q: Pen, at: Plat
   return at;
 }
 
+let shot: [number, number] | null = null;
+
+export function burst(k: number, draw: () => void, stagger = 0.42) {
+  const before = shot;
+  shot = [k, stagger];
+  try {
+    draw();
+  } finally {
+    shot = before;
+  }
+}
+
 export function each(count: number, salt: number, t: number, rate: number, draw: (life: number, i: number, seed: number) => void, spread = 0.5) {
+  if (shot) {
+    const [k, stagger] = shot;
+    for (let i = 0; i < count; i++) {
+      const life = (k - hash(i, salt) * stagger) / (1 - stagger);
+      if (life > 0 && life < 1) draw(life, i, i * 131 + salt * 17);
+    }
+    return;
+  }
   for (let i = 0; i < count; i++) {
     const cyc = t * rate * (1 - spread / 2 + hash(i, salt) * spread) + hash(i, salt + 1) * 7;
     const n = Math.floor(cyc);
@@ -166,4 +186,63 @@ export function spark(p: Pen, points: Pt[], width: number, color: number, alpha:
 
 export function bucket(size: number): number {
   return 4 * 1.5 ** Math.ceil(Math.log(Math.max(size, 0.5) / 4) / Math.log(1.5));
+}
+
+export function cardUnit(p: Pen): number {
+  return clamp(Math.min(p.w, p.h) / 320, 0.5, 1.6);
+}
+
+export function edgeFlash(p: Pen, r: number, k: number, color: number, strength = 1) {
+  const a = Math.min(k * 9, 1) * Math.max(1 - k, 0) ** 1.3 * strength;
+  if (!(a > 0.01)) return;
+  const [w, h] = [p.w, p.h];
+  p.add((q) => {
+    q.frame(0, 0, w, h, r, 22, color, a * 0.1);
+    q.frame(0, 0, w, h, r, 12, color, a * 0.2);
+    q.frame(0, 0, w, h, r, 5, color, a * 0.5);
+    q.frame(0, 0, w, h, r, 1.8, mix(color, 0xffffff, 0.75), a);
+  });
+}
+
+export function sweep(p: Pen, r: number, k: number, color: number, strength = 0.5, span = 0.62) {
+  const s = k / span;
+  if (!(s > 0 && s < 1)) return;
+  const [w, h] = [p.w, p.h];
+  const e = s * s * (3 - 2 * s);
+  const band = Math.max(w, h) * 0.5;
+  const x = -band + (w + h * 0.5 + band * 2) * e - h * 0.25;
+  const a = Math.sin(s * PI) ** 0.7 * Math.min(strength * 1.7, 1);
+  p.clip((c) => c.rect(0, 0, w, h, r), (q) => q.add((z) => z.placed(x, h / 2, 1, 0.4, (y) => y.rect(-band / 2, -h, band, h * 2, 0, linear(90, [[0, color, 0], [0.5, mix(color, 0xffffff, 0.55), a], [1, color, 0]])))));
+}
+
+export function bloom(p: Pen, x: number, y: number, size: number, k: number, color: number, strength = 0.6) {
+  const a = Math.min(k * 7, 1) * Math.max(1 - k, 0) ** 1.4 * strength;
+  if (!(a > 0.01)) return;
+  const reach = size * (0.35 + 0.65 * (1 - (1 - Math.min(k, 1)) ** 3));
+  p.add((q) => {
+    q.blob(x, y, reach, reach, color, a);
+    q.blob(x, y, reach * 0.45, reach * 0.45, mix(color, 0xffffff, 0.6), a * 0.8);
+  });
+}
+
+export function ripple(p: Pen, x: number, y: number, size: number, k: number, colors: number[], width = 1.6) {
+  for (let i = 0; i < colors.length; i++) {
+    const life = (k - i * 0.13) / 0.7;
+    if (!(life > 0 && life < 1)) continue;
+    const reach = size * (0.1 + 0.9 * (1 - (1 - life) ** 2.4));
+    const a = Math.min(life * 6, 1) * (1 - life) ** 1.2;
+    p.add((q) => {
+      q.ring(x, y, reach + width * 7, width * 14, colors[i], a * 0.12);
+      q.ring(x, y, reach + width * 3, width * 6, colors[i], a * 0.3);
+      q.ring(x, y, reach + width * 0.6, width * 1.2, mix(colors[i], 0xffffff, 0.6), a * 0.8);
+    });
+  }
+}
+
+export function glitter(p: Pen, k: number, count: number, salt: number, size: number, colors: number[]) {
+  const [w, h] = [p.w, p.h];
+  burst(k, () => each(count, salt, 0, 1, (life, i, seed) => {
+    const a = Math.sin(life * PI) ** 1.3;
+    p.glint(w * (0.04 + hash(seed, 1) * 0.92), h * (0.04 + hash(seed, 2) * 0.92), size * (0.5 + hash(seed, 3) * 0.7) * a, colors[i % colors.length], a, (life - 0.4) * 0.8);
+  }), 0.6);
 }

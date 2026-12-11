@@ -1,5 +1,6 @@
 import { Pen, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, twinkles } from '../kit';
+import { bloom, cardUnit, edgeFlash, glitter, sweep } from '../kit';
 
 function streak(p: Pen, x: number, y: number, len: number, thick: number, lit: number): void {
   p.blob(x, y, len, thick, 0x4a1260, 0.75);
@@ -121,4 +122,13 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.06, 0xfde68a, u);
   twinkles(p, 2, (i, n) => [w - (14 + hash(i * 3 + n, 3) * 60) * u, h - (12 + hash(i * 3 + n, 4) * 46) * u], 8 * u, 50, t, 0xfff3b0, 0.4);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  bloom(p, w * 0.5, h * 0.22, Math.max(w, h) * 0.7, k, 0xfb7185, 0.4);
+  bloom(p, w * 0.5, h * 0.22, Math.max(w, h) * 0.42, k, 0xfdba74, 0.55);
+  sweep(p, r, k - 0.08, 0xfdba74, 0.4);
+  glitter(p, k, 12, 73, 8 * u, [0xfff7ed, 0xfdba74]);
+  edgeFlash(p, r, k, 0xfdba74);
 }

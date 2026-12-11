@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, perimeter, plate, shade } from '../kit';
+import { burst, cardUnit, edgeFlash, ripple } from '../kit';
 
 const heartRows = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
 const starRows = ['...#...', '..###..', '#######', '.#####.', '.#####.', '.##.##.', '.#...#.'];
@@ -167,4 +168,13 @@ export function frame(p: Pen, radius: number, t: number): void {
       q.circle(x, y, 1.3 * u, solid(0xffffff, 0.9));
     }
   });
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  const cell = Math.max(Math.round(3 * u), 2);
+  burst(k, () => stars(p, 68, 95, k * 3, w, h, cell), 0.5);
+  burst(k, () => blinks(p, 17, 96, 0, (seed) => [w * hash(seed, 1), h * hash(seed, 2)], cell), 0.6);
+  ripple(p, w * 0.5, h * 0.5, Math.max(w, h) * 0.7, k, [cyan, pink, gold], 1.5 * u);
+  edgeFlash(p, r, k, cyan);
 }

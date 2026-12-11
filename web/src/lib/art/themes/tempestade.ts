@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, perimeter, plate, shade, spark, zigzag } from '../kit';
+import { burst, cardUnit, edgeFlash } from '../kit';
 
 function strike(t: number, rate: number, phase: number): [number, number] {
   const cyc = t * rate + phase;
@@ -138,4 +139,15 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   const [k] = strike(t, 0.3, 0.3);
   p.add((q) => q.outline((s) => s.rect(1, 1, w - 2, h - 2, Math.max(radius - 1, 0)), 2.5, solid(0xc7d2fe, k * 0.6)));
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  const hit = (at: number) => (k < at ? 0 : Math.max(1 - (k - at) / 0.16, 0) ** 2);
+  const flash = Math.max(hit(0.06), hit(0.24) * 0.8);
+  p.add((q) => q.rect(0, 0, w, h, r, solid(0xc7d2fe, flash * 0.28)));
+  bolt(p, [w * 0.7, -4], [w * 0.42, h * 0.62], 91, 1.6 * u, hit(0.06));
+  bolt(p, [w * 0.24, -4], [w * 0.5, h * 0.48], 92, 1.3 * u, hit(0.24));
+  burst(k, () => rain(p, 92, 93, 0, w, h, 24 * u, 0.9), 0.55);
+  edgeFlash(p, r, k, 0xa5b4fc);
 }

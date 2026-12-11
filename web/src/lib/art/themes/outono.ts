@@ -1,5 +1,6 @@
 import { Pen, clamp, cssAngle, cycle, hash, linear, mix, polar, solid, wave, PI, TAU } from '../pen';
 import { bucket, cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, twinkles } from '../kit';
+import { burst, cardUnit, edgeFlash, sweep } from '../kit';
 
 const tones: [number, number, number][] = [[0xfde68a, 0xf59e0b, 0xc2410c], [0xfdba74, 0xea580c, 0x9a3412], [0xfca5a5, 0xdc2626, 0x7f1d1d], [0xfcd34d, 0xd97706, 0x92400e]];
 
@@ -132,4 +133,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.05, 0xfde68a, u);
   twinkles(p, 2, (i, n) => (i === 0 ? [(8 + hash(n, 3) * 30) * u, (8 + hash(n, 4) * 30) * u] : [w - (8 + hash(n, 3) * 30) * u, h - (8 + hash(n, 4) * 30) * u]), 9 * u, 80, t, 0xfde68a, 0.5);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  sweep(p, r, k, 0xf59e0b, 0.32);
+  burst(k, () => falling(p, 41, 109, 0, w, h, 15 * u, 1), 0.35);
+  edgeFlash(p, r, k, 0xf0b168);
 }

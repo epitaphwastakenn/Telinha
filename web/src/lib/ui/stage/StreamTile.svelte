@@ -3,14 +3,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { app, isDm } from '../../state.svelte';
-  import { easeOutQuint, popTransition } from '../../anim.svelte';
+  import { clock, easeOutQuint, popTransition, useClockWhen } from '../../anim.svelte';
   import { FONT_SM, rad, rgb, rgba, ts, withAlpha } from '../../theme';
   import * as icons from '../../icons';
   import { line } from '../../icons';
-  import { avatarVersion, DRAW_SWATCHES, DRAW_WIDTHS, keysShown, QUICK_REACTIONS, stage } from '../../stage.svelte';
+  import { avatarVersion, DRAW_SWATCHES, DRAW_WIDTHS, keysShown, QUICK_REACTIONS, stage, themeOf } from '../../stage.svelte';
+  import { themePalette } from '../../profile.svelte';
+  import { findTheme } from '../../art/profileThemes';
+  import { gradient } from '../../style';
   import type { StreamInfo } from '../../types';
   import { tip } from '../../tooltip.svelte';
   import { buildCssFilter, filterBadgeLabel, svgFilterId } from '../../videoFilters';
+  import AmbienceCanvas from '../AmbienceCanvas.svelte';
   import Avatar from '../Avatar.svelte';
   import Badge from '../Badge.svelte';
   import Icon from '../Icon.svelte';
@@ -120,8 +124,27 @@
     return `transform-origin: 0 0; transform: translate3d(${tx}px, ${ty}px, 0) scale(${s}); will-change: transform;`;
   });
 
+  const theme = $derived(!fullscreen && !bare ? findTheme(themeOf(id)) : undefined);
+  const hasFrame = $derived(!!frame);
+  let entering = $state(false);
+  $effect(() => {
+    void hasFrame;
+    if (!theme || app.settings.motion === 0) return;
+    entering = true;
+    const timer = setTimeout(() => (entering = false), 2200);
+    return () => {
+      clearTimeout(timer);
+      entering = false;
+    };
+  });
+  useClockWhen(() => entering);
+  const themeT = $derived(entering ? clock.t : hasFrame ? -1 : app.artT(stage.hovered_stream === id, clock.t));
+
+  const edgeOnly =
+    '-webkit-mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);';
+
   const border = $derived(
-    pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.text, 0.14 + 0.2 * hoverAnim) : rgba(p.glass_border),
+    pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.text, 0.14 + 0.2 * hoverAnim) : theme ? withAlpha(theme.accent, 0.45) : rgba(p.glass_border),
   );
 </script>
 
@@ -149,7 +172,7 @@
     stage.toggleStreamMenu(id, e.clientX, e.clientY);
   }}
   oncontextmenu={(e) => e.preventDefault()}
-  style="background:{frame ? '#000000ff' : rgba(p.glass_elevated)};{idle && frame && (fullscreen || bare) ? 'cursor:none;' : ''}{!fullscreen && !bare
+  style="background:{frame ? '#000000ff' : theme ? gradient(180, rgb(theme.top), 0, rgb(theme.bottom), 1) : rgba(p.glass_elevated)};{idle && frame && (fullscreen || bare) ? 'cursor:none;' : ''}{!fullscreen && !bare
     ? `border-radius:${rad(12)}px;border:1px solid ${border};`
     : ''}{extra}"
 >
@@ -169,7 +192,15 @@
       {#key shutter}<div class="shutter"></div>{/key}
     {/if}
   {:else}
-    <TileIdle {stream} />
+    {#if theme}
+      <AmbienceCanvas id={theme.id} radius={rad(12)} t={themeT} />
+    {/if}
+    <TileIdle {stream} palette={theme ? themePalette(theme, p) : null} />
+  {/if}
+  {#if theme}
+    {#key hasFrame}
+      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter t={themeT} style={hasFrame && !entering ? edgeOnly : ''} />
+    {/key}
   {/if}
 
   <!-- Audience count (and a marker on your own local preview). -->

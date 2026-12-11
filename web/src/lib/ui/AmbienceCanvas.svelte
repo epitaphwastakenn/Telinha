@@ -5,10 +5,15 @@
   import { Pen, mix } from '../art/pen';
   import { findTheme } from '../art/profileThemes';
   import { byTheme } from '../art/registry';
+  import { baseOf } from '../art/variant';
   import { app } from '../state.svelte';
   import { observeSize, observeVisible, canvasScale, holdFrame } from './ArtCanvas.svelte';
 
-  let { id, radius = 0, t, front = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; style?: string } = $props();
+  let { id, radius = 0, t, front = false, enter = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean; style?: string } = $props();
+
+  const entranceTime = 1.9;
+  let born = -1;
+  let bornFor: string | null = null;
 
   let canvas = $state<HTMLCanvasElement>();
   let box = $state({ w: 0, h: 0 });
@@ -47,13 +52,24 @@
     if (!theme || !(w >= 8 && h >= 8)) return;
     const pen = new Pen(ctx, w, h);
     if (front) {
-      byTheme(themeId)?.frame?.(pen, r, at);
+      pen.hue = theme.hue;
+      const art = byTheme(themeId);
+      art?.frame?.(pen, r, at);
+      if (enter && art?.entrance && t >= 0 && app.settings.motion !== 0) {
+        if (bornFor !== baseOf(themeId)) {
+          bornFor = baseOf(themeId);
+          born = t;
+        }
+        const k = (t - born) / entranceTime;
+        if (k >= 0 && k < 1) art.entrance(pen, r, k);
+      }
       return;
     }
     // Two slow lights give every theme some depth.
     const drift = Math.sin(at * 0.2);
     pen.glowBox(w * (0.85 + drift * 0.05), h * 0.35, w * 0.45, h * 0.3, theme.accent, 0.18);
     pen.glowBox(w * (0.15 - drift * 0.05), h * 0.85, w * 0.45, h * 0.25, mix(theme.accent, theme.bottom, 0.4), 0.16);
+    pen.hue = theme.hue;
     byTheme(themeId)?.ambience(pen, r, at);
   });
 </script>

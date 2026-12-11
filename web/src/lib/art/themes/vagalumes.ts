@@ -1,5 +1,6 @@
 import { Pen, bezier, clamp, cssAngle, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, edgeSweep, glowRing, plate, ridge, twinkles } from '../kit';
+import { bloom, cardUnit, edgeFlash } from '../kit';
 
 function firefly(p: Pen, x: number, y: number, size: number, blink: number): void {
   p.add((q) => {
@@ -126,4 +127,11 @@ export function frame(p: Pen, radius: number, t: number): void {
   edgeSweep(p, t, 0.05, 0xd9f99d, u);
   swarm(p, 3, 80, t, w * 0.14, h - 34 * u, w * 0.12, 26 * u, 1.5 * u, () => 1);
   swarm(p, 3, 90, t, w * 0.86, h - 38 * u, w * 0.12, 30 * u, 1.5 * u, () => 1);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  bloom(p, w * 0.5, h * 0.6, Math.max(w, h) * 0.7, k, 0x65a30d, 0.3);
+  p.layer({ alpha: Math.sin(Math.min(k, 1) * PI) ** 0.6 }, () => swarm(p, 40, 83, 4 + k * 7, w * 0.5, h * 0.5, w * 0.52, h * 0.5, 3.2 * u, () => 1));
+  edgeFlash(p, r, k, 0xbef264);
 }

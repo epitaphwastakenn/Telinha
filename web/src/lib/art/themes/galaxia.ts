@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
 import { cardEdge, cloud, edgeSweep, fadeLeft, glowRing, meteor, reveal, starfield, twinkles } from '../kit';
+import { cardUnit, edgeFlash, glitter, sweep } from '../kit';
 
 const open = 0.32;
 const tilt = -0.34;
@@ -254,4 +255,15 @@ export function frame(p: Pen, radius: number, t: number): void {
     const k = wave(t * (1.1 + i * 0.23) + i * 1.9);
     charm(p, x, y, size * (0.88 + 0.16 * k), Math.sin(t * 0.6 + i) * 0.12, 0.35 + 0.5 * k);
   }
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  sweep(p, r, k, 0x8b5cf6, 0.4);
+  for (let i = 0; i < 4; i++) {
+    const life = (k - i * 0.11) / 0.5;
+    if (life > 0 && life < 1) meteor(p, [w * (0.35 + hash(i, 61) * 0.75), -h * 0.05 + h * hash(i, 62) * 0.3], [-0.78, 0.62], h * 0.95, 70 * u, 2.6 * u, life, [0xc4b5fd, 0x93c5fd, 0xf0abfc][i % 3], 1);
+  }
+  glitter(p, k, 18, 63, 10 * u, [0xffffff, 0xc4b5fd, 0x93c5fd]);
+  edgeFlash(p, r, k, 0xc4b5fd);
 }

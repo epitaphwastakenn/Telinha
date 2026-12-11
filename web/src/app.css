@@ -186,6 +186,12 @@ button {
   transform-origin: top center;
   will-change: transform, opacity;
 }
+@keyframes telinha-name-flow {
+  to {
+    background-position: -4.5em 0;
+  }
+}
+
 @keyframes telinha-pop {
   from {
     opacity: 0;

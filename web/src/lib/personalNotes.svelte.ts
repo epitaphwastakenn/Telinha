@@ -5,7 +5,8 @@ const noteMax = 256;
 const saveDelay = 300;
 
 class PersonalNotes {
-  private notes = $state<Record<string, string>>({});
+  private notes: Record<string, string> = {};
+  private version = $state(0);
   private owner: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -19,6 +20,7 @@ class PersonalNotes {
 
   of(user: string): string {
     this.load();
+    void this.version;
     return this.notes[user] ?? '';
   }
 
@@ -27,6 +29,7 @@ class PersonalNotes {
     const value = text.slice(0, noteMax);
     if (value.trim()) this.notes[user] = value;
     else delete this.notes[user];
+    this.version++;
     if (this.timer) clearTimeout(this.timer);
     else addEventListener('pagehide', this.save, { once: true });
     this.timer = setTimeout(this.save, saveDelay);
@@ -37,7 +40,7 @@ class PersonalNotes {
     clearTimeout(this.timer);
     this.timer = null;
     removeEventListener('pagehide', this.save);
-    if (this.owner) writeStore(`telinha.notes.${this.owner}`, $state.snapshot(this.notes));
+    if (this.owner) writeStore(`telinha.notes.${this.owner}`, this.notes);
   };
 }
 

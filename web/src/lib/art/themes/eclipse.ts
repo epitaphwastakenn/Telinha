@@ -1,5 +1,6 @@
 import { Pen, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
+import { bloom, burst, cardUnit, edgeFlash } from '../kit';
 
 function corona(p: Pen, r: number, reach: number, salt: number): Sprite | undefined {
   const span = r * reach * 2.1;
@@ -123,4 +124,13 @@ export function frame(p: Pen, radius: number, t: number): void {
   edgeSweep(p, t, 0.05, 0xfde68a, u);
   const pulse = wave(t * 1.4) ** 2;
   p.glint(w - 9 * u, 9 * u, (12 + 5 * pulse) * u, 0xffffff, 0.9, 0.2);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  const a = Math.min(k * 6, 1) * Math.max(1 - k, 0) ** 1.2;
+  bloom(p, w * 0.5, h * 0.3, Math.max(w, h) * 0.8, k, 0xf59e0b, 0.4);
+  p.glint(w * 0.5, h * 0.3, 70 * u * (0.4 + 0.6 * a), 0xfbbf24, a, k * 0.5);
+  burst(k, () => dust(p, 48, 99, k * 2, w, h, 2 * u, 1));
+  edgeFlash(p, r, k, 0xfbbf24);
 }

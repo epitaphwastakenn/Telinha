@@ -1,5 +1,6 @@
 import { Pen, clamp, cycle, hash, linear, mix, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, twinkles } from '../kit';
+import { burst, cardUnit, edgeFlash, glitter, sweep } from '../kit';
 
 function snow(p: Pen, count: number, salt: number, t: number, w: number, h: number, size: number, rate: number, alpha: number, fade: (x: number) => number = () => 1): void {
   each(count, salt, t, rate, (life, i, seed) => {
@@ -140,4 +141,12 @@ export function frame(p: Pen, radius: number, t: number): void {
   });
   edgeSweep(p, t, 0.05, 0xe0f2fe, u);
   twinkles(p, 3, (i, n) => [(i === 1 ? w * 0.62 : 0) + hash(i * 3 + n, 3) * w * 0.38, (3 + hash(n, 4) * 5) * u], 9 * u, 80, t, 0xffffff, 0.5);
+}
+
+export function entrance(p: Pen, r: number, k: number): void {
+  const [w, h, u] = [p.w, p.h, cardUnit(p)];
+  sweep(p, r, k, 0xbae6fd, 0.35);
+  burst(k, () => snow(p, 82, 89, 0, w, h, 2.2 * u, 1, 1), 0.35);
+  glitter(p, k, 15, 90, 10 * u, [0xffffff, 0xbae6fd]);
+  edgeFlash(p, r, k, 0xbae6fd);
 }
