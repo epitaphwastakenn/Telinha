@@ -138,9 +138,26 @@ async function declareLater(families: string[]) {
   }
 }
 
+const symbolFamilies = new Set(['Segoe Fluent Icons', 'Segoe MDL2 Assets', 'Segoe UI Emoji']);
+let ruler: OffscreenCanvasRenderingContext2D | null = null;
+
+function opticalHeight(family: string): number | null {
+  if (symbolFamilies.has(family) || typeof OffscreenCanvas !== 'function') return null;
+  ruler ??= new OffscreenCanvas(8, 8).getContext('2d');
+  if (!ruler) return null;
+  ruler.font = `200px '${family}'`;
+  const cap = ruler.measureText('H').actualBoundingBoxAscent / 200;
+  const low = ruler.measureText('x').actualBoundingBoxAscent / 200;
+  return cap > 0.3 && low > 0.2 ? (cap + low) / 2 : null;
+}
+
 async function declareFamily(m: LineMetrics) {
   if (fitted.has(m.family)) return;
-  const { a, d } = fit(m.ascent, m.descent);
+  const height = opticalHeight(m.family);
+  const span = m.ascent + m.descent;
+  const ascent = height == null ? m.ascent : (span + height) / 2;
+  const descent = height == null ? m.descent : (span - height) / 2;
+  const { a, d } = fit(ascent, descent);
   const descriptors = {
     ascentOverride: `${(a * 100).toFixed(4)}%`,
     descentOverride: `${(d * 100).toFixed(4)}%`,
@@ -182,7 +199,7 @@ async function declareFamily(m: LineMetrics) {
       }
     }
   }
-  fitted.set(m.family, { ascent: m.ascent, descent: m.descent, a, d });
+  fitted.set(m.family, { ascent, descent, a, d });
 }
 
 /** CSS moving such a line onto GPUI's baseline (empty when it is already there). */

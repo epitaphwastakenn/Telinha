@@ -951,7 +951,7 @@
             {@const replying = message.reply_to != null}
             {@const editing = app.chat.editing === message.id}
             {@const glow = flashGlow(message.id)}
-            {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [52, narrow ? 12 : 20, head ? 12 : 1, 1]}
+            {@const pad = style === 1 ? [12, 48, head ? 4 : 1, 1] : style === 2 ? (mine ? [narrow ? 40 : 96, 14, head ? 10 : 2, 2] : [54, narrow ? 24 : 96, head ? 10 : 2, 2]) : [60, narrow ? 12 : 20, head ? 12 : 1, 1]}
             {@const litBg = glow != null ? withAlpha(p.accent, 0.24 * glow) : editing ? withAlpha(p.accent, 0.08) : null}
             <div
               class="row msg-row style-{style}"
@@ -989,15 +989,15 @@
             >
               {#if lit}<div class="abs" style="left:0;top:0;bottom:0;width:2px;background:{rgb(MENTION_GOLD)}"></div>{/if}
               {#if replying && style === 0}
-                <div class="abs" style="left:27px;top:22px;width:18px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
+                <div class="abs" style="left:31px;top:22px;width:22px;height:11px;border-left:2px solid {withAlpha(p.muted, 0.45)};border-top:2px solid {withAlpha(p.muted, 0.45)};border-top-left-radius:6px"></div>
               {/if}
               {#if head && (style === 0 || (style === 2 && !mine))}
-                {@const [size, left, top] = style === 2 ? [32, 12, 12] : [24, 16, replying ? 34 : 12]}
+                {@const [size, left, top] = style === 2 ? [32, 12, 12] : [32, 16, replying ? 34 : 12]}
                 <div class="abs pointer" role="presentation" onclick={(e) => { e.stopPropagation(); profile.openCard(message.author_id, e.clientX, e.clientY); }} style="left:{left}px;top:{top}px">
                   <DecoratedAvatar user={message.author_id} version={author.version} {size} decoration={author.decoration} t={app.artT(hovered, t)} />
                 </div>
               {:else if hovered && style === 0}
-                <div class="abs" style="left:4px;width:44px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
+                <div class="abs" style="left:4px;width:52px;top:4px;display:flex;justify-content:center;font-size:{ts(10)}px;color:{rgb(p.muted)}">{look.clock}</div>
               {/if}
               {#snippet body()}
                 <div class="col" style="min-width:0">
@@ -1280,10 +1280,10 @@
 {#snippet pendingRow(pending: Pending, head: boolean)}
   {@const user = app.user!}
   {@const repliedTo = repliedName(pending.reply_to)}
-  <div class="row rel fresh" style="padding:{head ? 12 : 1}px 20px 1px 52px">
+  <div class="row rel fresh" style="padding:{head ? 12 : 1}px 20px 1px 60px">
     {#if head}
       <div class="abs" style="left:16px;top:12px;opacity:0.6">
-        <DecoratedAvatar user={user.id} version={user.avatar_version} size={24} decoration={user.decoration} t={app.artT(false, t)} />
+        <DecoratedAvatar user={user.id} version={user.avatar_version} size={32} decoration={user.decoration} t={app.artT(false, t)} />
       </div>
     {/if}
     <div class="col" style="min-width:0">
