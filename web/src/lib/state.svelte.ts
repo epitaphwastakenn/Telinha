@@ -245,7 +245,7 @@ export class App {
   rooms = new Set<string>();
   room_streams = $state<Record<string, StreamInfo[]>>({});
   room_online = $state<Record<string, string[]>>({});
-  room_viewers = $state<Record<string, Record<string, string>>>({});
+  room_viewers = $state<Record<string, Record<string, string[]>>>({});
   streams = $state<StreamInfo[]>([]);
   watching = $state<Set<string>>(new Set());
   watch_rooms = $state<Record<string, string>>({});
@@ -1127,9 +1127,10 @@ export class App {
       case 'room.snapshot':
         this.room_streams[id] = event.streams;
         this.room_online[id] = [...new Set(event.online)];
-        this.room_viewers[id] = event.viewers;
+        this.room_viewers[id] = event.watching ?? Object.fromEntries(Object.entries(event.viewers).map(([viewer, target]) => [viewer, [target]]));
         if (event.online.some((user) => !this.knowsMember(id, user))) this.refreshGroup(id);
         this.roomBack(id);
+        hooks.stageRoomEvent?.(id, event);
         break;
       case 'member.online':
         if (event.user_id) {
@@ -1167,8 +1168,11 @@ export class App {
         if (event.user_id) {
           const uid = event.user_id;
           this.room_streams[id] = (this.room_streams[id] ?? []).filter((s) => s.user_id !== uid);
-          const viewers = { ...(this.room_viewers[id] ?? {}) };
-          for (const [k, v] of Object.entries(viewers)) if (v === uid) delete viewers[k];
+          const viewers: Record<string, string[]> = {};
+          for (const [viewer, targets] of Object.entries(this.room_viewers[id] ?? {})) {
+            const rest = targets.filter((target) => target !== uid);
+            if (rest.length) viewers[viewer] = rest;
+          }
           this.room_viewers[id] = viewers;
         }
         hooks.stageRoomEvent?.(id, event);
@@ -1191,16 +1195,21 @@ export class App {
           const set = new Set(this.room_online[id] ?? []);
           set.add(event.user_id);
           this.room_online[id] = [...set];
-          this.room_viewers[id] = { ...(this.room_viewers[id] ?? {}), [event.user_id]: event.target };
+          const target = event.target;
+          const targets = [...(this.room_viewers[id]?.[event.user_id] ?? []).filter((t) => t !== target), target];
+          this.room_viewers[id] = { ...(this.room_viewers[id] ?? {}), [event.user_id]: targets };
         }
         break;
       case 'stream.unwatched': {
         const viewer = event.user_id;
-        const target = event.target ?? (viewer ? this.room_viewers[id]?.[viewer] : null);
-        if (viewer === me || target === me) playSound('SomeoneStoppedWatchingYourStream.mp3', this.settings);
-        if (event.user_id) {
+        const before = viewer ? (this.room_viewers[id]?.[viewer] ?? []) : [];
+        const ended = event.target ? [event.target] : before;
+        if (viewer === me || (me && ended.includes(me))) playSound('SomeoneStoppedWatchingYourStream.mp3', this.settings);
+        if (viewer) {
           const viewers = { ...(this.room_viewers[id] ?? {}) };
-          delete viewers[event.user_id];
+          const rest = before.filter((target) => !ended.includes(target));
+          if (rest.length) viewers[viewer] = rest;
+          else delete viewers[viewer];
           this.room_viewers[id] = viewers;
         }
         break;

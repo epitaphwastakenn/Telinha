@@ -965,6 +965,8 @@ pub struct RoomEvent {
     pub speed: Option<f32>,
     #[serde(default)]
     pub viewers: std::collections::HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watching: Option<std::collections::HashMap<String, Vec<String>>>,
     #[serde(default)]
     pub display_name: Option<String>,
     #[serde(default)]

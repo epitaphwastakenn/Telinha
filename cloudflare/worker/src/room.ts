@@ -11,7 +11,8 @@ interface StreamInfo {
   fps: number;
   bitrate_kbps: number;
 }
-interface Attachment { user_id: string; group_id: string; last_seen: number }
+interface Attachment { user_id: string; group_id: string; last_seen: number; watching?: string[] }
+type Watching = Record<string, string[]>;
 interface Pending { group_id: string; deadline: number }
 interface StoredStroke {
   stroke_id: string;
@@ -29,12 +30,12 @@ const MAX_PTS_PER_STROKE = 1200;
 const strokeLifetimeMs = 20_000;
 const maxDrawAllowed = 64;
 const gifCooldownMs = 4000;
+const maxWatched = 16;
 
 export class Room implements DurableObject {
   private drawings: Record<string, StoredStroke[]> = {};
   private drawLocked: Record<string, boolean> = {};
   private drawAllowed: Record<string, string[]> = {};
-  private watched: Record<string, string[]> = {};
   private reactTimes: Record<string, number[]> = {};
   private gifTimes: Record<string, number> = {};
   private alarmSet = false;
@@ -81,6 +82,52 @@ export class Room implements DurableObject {
     }
   }
 
+  private async watching(): Promise<Watching> {
+    const stored = await this.state.storage.get<Watching>("watching");
+    if (stored) return stored;
+    const old = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
+    return Object.fromEntries(Object.entries(old).map(([viewer, target]) => [viewer, [target]]));
+  }
+
+  private lastWatched(watching: Watching) {
+    return Object.fromEntries(Object.entries(watching).filter(([, targets]) => targets.length)
+      .map(([viewer, targets]) => [viewer, targets[targets.length - 1]]));
+  }
+
+  private said(userId: string, without?: WebSocket) {
+    const targets: string[] = [];
+    for (const socket of this.state.getWebSockets(userId)) {
+      if (socket === without || socket.readyState !== WebSocket.OPEN) continue;
+      for (const target of (socket.deserializeAttachment() as Attachment).watching ?? []) if (!targets.includes(target)) targets.push(target);
+    }
+    return targets;
+  }
+
+  private retarget(watching: Watching, viewer: string, next: string[], except?: string) {
+    const before = watching[viewer] ?? [];
+    const gone = before.filter(target => !next.includes(target));
+    const added = next.filter(target => !before.includes(target));
+    if (next.length) watching[viewer] = next;
+    else delete watching[viewer];
+    for (const target of gone) this.send({ type: "stream.unwatched", user_id: viewer, target }, except);
+    const kept = gone.length ? next.filter(target => !added.includes(target)).slice(-1) : [];
+    for (const target of [...kept, ...added]) this.send({ type: "stream.watched", user_id: viewer, target }, except);
+    return gone.length > 0 || added.length > 0;
+  }
+
+  private forgetStream(watching: Watching, userId: string) {
+    for (const [viewer, targets] of Object.entries(watching)) {
+      const rest = targets.filter(target => target !== userId);
+      if (rest.length) watching[viewer] = rest;
+      else delete watching[viewer];
+    }
+    for (const socket of this.state.getWebSockets()) {
+      const attachment = socket.deserializeAttachment() as Attachment;
+      if (attachment.watching?.includes(userId))
+        socket.serializeAttachment({ ...attachment, watching: attachment.watching.filter(target => target !== userId) });
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/live") {
@@ -94,9 +141,10 @@ export class Room implements DurableObject {
       if (request.headers.get("x-resume") !== "1") {
         await this.closeMedia(groupId,userId);
         const current=await this.state.storage.get<Record<string,StreamInfo>>("streams")??{};
-        if(current[userId]){delete current[userId];delete this.drawings[userId];delete this.drawLocked[userId];delete this.drawAllowed[userId];await this.state.storage.put("streams",current);this.send({type:"stream.stopped",user_id:userId});}
-        const currentViewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
-        if (currentViewers[userId]) { delete currentViewers[userId]; await this.state.storage.put("viewers", currentViewers); }
+        const watchers = await this.watching();
+        if(current[userId]){delete current[userId];delete this.drawings[userId];delete this.drawLocked[userId];delete this.drawAllowed[userId];this.forgetStream(watchers,userId);this.send({type:"stream.stopped",user_id:userId});}
+        this.retarget(watchers, userId, []);
+        await this.state.storage.put({ streams: current, watching: watchers });
       }
       this.state.acceptWebSocket(pair[1], [userId]);
       pair[1].serializeAttachment({user_id:userId,group_id:groupId,last_seen:Date.now()});
@@ -105,35 +153,32 @@ export class Room implements DurableObject {
       if (alarm === null || alarm > heartbeat) await this.state.storage.setAlarm(heartbeat);
       this.alarmSet = true;
       const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
-      const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
+      const watching = await this.watching();
       const onlineSet = new Set(this.state.getWebSockets()
         .filter(ws => ws.readyState === WebSocket.OPEN)
         .map(ws => (ws.deserializeAttachment() as Attachment).user_id));
 
-      let changed = false;
-      for (const uid of Object.keys(streams)) {
-        if (!onlineSet.has(uid) && !pending[uid]) {
-          delete streams[uid];
-          delete this.drawings[uid];
-          changed = true;
-          this.closeMedia(groupId, uid).catch(console.error);
-        }
+      const waiting = await this.state.storage.get<Record<string, Pending>>("pending") ?? {};
+      let late = false;
+      for (const uid of new Set([...Object.keys(streams), ...Object.keys(watching)])) {
+        if (onlineSet.has(uid) || waiting[uid]) continue;
+        waiting[uid] = { group_id: groupId, deadline: Date.now() + CLEANUP_GRACE_MS };
+        late = true;
       }
-      for (const [v, t] of Object.entries(viewers)) {
-        if ((!onlineSet.has(v) && !pending[v]) || !streams[t]) {
-          delete viewers[v];
-          changed = true;
-        }
+      if (late) await this.state.storage.put("pending", waiting);
+      for (const [viewer, targets] of Object.entries(watching)) {
+        const live = targets.filter(target => streams[target]);
+        if (live.length) watching[viewer] = live;
+        else delete watching[viewer];
       }
-      if (changed) {
-        await this.state.storage.put({ streams, viewers });
-      }
+      await this.state.storage.put("watching", watching);
 
       pair[1].send(JSON.stringify({
         type: "room.snapshot",
         online: [...onlineSet],
         streams: Object.values(streams),
-        viewers,
+        viewers: this.lastWatched(watching),
+        watching,
       }));
       for (const [target, locked] of Object.entries(this.drawLocked)) {
         if (!streams[target]) {
@@ -189,38 +234,31 @@ export class Room implements DurableObject {
         return new Response(null, { status: 204 });
       }
       const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
-      const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
+      const watching = await this.watching();
+      let told = false;
       if (event.type === "stream.started" && event.stream) streams[event.stream.user_id] = event.stream;
       if (event.type === "stream.stopped" && event.user_id) {
         delete streams[event.user_id];
         delete this.drawings[event.user_id];
         delete this.drawLocked[event.user_id];
         delete this.drawAllowed[event.user_id];
-        for (const [v, t] of Object.entries(viewers)) {
-          if (t === event.user_id) delete viewers[v];
-        }
-      }
-      let stillWatching: string | undefined;
-      if (event.type === "stream.stopped" && event.user_id) {
-        for (const [viewer, targets] of Object.entries(this.watched)) this.watched[viewer] = targets.filter(t => t !== event.user_id);
+        this.forgetStream(watching, event.user_id);
       }
       if (event.type === "stream.watched" && event.user_id && event.target) {
-        viewers[event.user_id] = event.target;
-        this.watched[event.user_id] = [...(this.watched[event.user_id] ?? []).filter(t => t !== event.target), event.target];
+        const target = event.target;
+        told = this.retarget(watching, event.user_id, [...(watching[event.user_id] ?? []).filter(t => t !== target), target]);
       }
       if (event.type === "stream.unwatched" && event.user_id) {
-        const rest = (this.watched[event.user_id] ?? []).filter(t => t !== event.target && streams[t]);
-        this.watched[event.user_id] = rest;
-        stillWatching = event.target ? rest[rest.length - 1] : undefined;
-        if (stillWatching) viewers[event.user_id] = stillWatching;
-        else delete viewers[event.user_id];
+        const target = event.target;
+        const rest = target ? (watching[event.user_id] ?? []).filter(t => t !== target && streams[t]) : [];
+        for (const other of this.said(event.user_id)) if (streams[other] && !rest.includes(other)) rest.push(other);
+        this.retarget(watching, event.user_id, rest);
+        told = true;
       }
       if (event.type === "profile.updated" && event.user_id && event.display_name && streams[event.user_id])
         streams[event.user_id].display_name = event.display_name;
-      await this.state.storage.put("streams", streams);
-      await this.state.storage.put("viewers", viewers);
-      this.send(event);
-      if (stillWatching) this.send({ type: "stream.watched", user_id: event.user_id, target: stillWatching });
+      await this.state.storage.put({ streams, watching });
+      if (!told) this.send(event);
       return new Response(null, { status: 204 });
     }
     if (path === "/notify") {
@@ -239,10 +277,10 @@ export class Room implements DurableObject {
       delete streams[userId];
       delete this.drawings[userId];
       delete this.drawLocked[userId];delete this.drawAllowed[userId];
-      await this.state.storage.put("streams", streams);
-      const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
-      delete viewers[userId];
-      await this.state.storage.put("viewers", viewers);
+      const watching = await this.watching();
+      this.forgetStream(watching, userId);
+      delete watching[userId];
+      await this.state.storage.put({ streams, watching });
       return new Response(null, { status: 204 });
     }
     if (path === "/revoke-all") {
@@ -250,8 +288,8 @@ export class Room implements DurableObject {
       const groupId = await request.text();
       if (groupId) {
         const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
-        const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
-        for (const userId of new Set([...Object.keys(streams), ...Object.keys(viewers)]))
+        const watching = await this.watching();
+        for (const userId of new Set([...Object.keys(streams), ...Object.keys(watching)]))
           await this.closeMedia(groupId, userId).catch(console.error);
       }
       for (const socket of this.state.getWebSockets()) socket.close(4003, "group deleted");
@@ -268,17 +306,15 @@ export class Room implements DurableObject {
         .filter(socket => socket.readyState === WebSocket.OPEN)
         .map(socket => (socket.deserializeAttachment() as Attachment).user_id));
       const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
-      const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
+      const watching = await this.watching();
       const stale = new Set([
         ...Object.keys(streams).filter(userId => !online.has(userId) && !pending[userId]),
-        ...Object.keys(viewers).filter(userId => !online.has(userId) && !pending[userId]),
+        ...Object.keys(watching).filter(userId => !online.has(userId) && !pending[userId]),
       ]);
       for (const userId of stale) await this.closeMedia(groupId, userId);
       for (const userId of stale) { delete streams[userId]; delete this.drawings[userId]; delete this.drawLocked[userId];delete this.drawAllowed[userId]; }
-      for (const [viewer, target] of Object.entries(viewers)) {
-        if (stale.has(viewer) || stale.has(target)) delete viewers[viewer];
-      }
-      await this.state.storage.put({ streams, viewers });
+      for (const userId of stale) { this.forgetStream(watching, userId); delete watching[userId]; }
+      await this.state.storage.put({ streams, watching });
       for (const userId of stale) this.send({ type: "stream.stopped", user_id: userId });
       return Response.json({ cleaned: [...stale] });
     }
@@ -291,6 +327,7 @@ export class Room implements DurableObject {
         this.drawAllowed = {};
         await this.state.storage.delete("streams");
         await this.state.storage.delete("viewers");
+        await this.state.storage.delete("watching");
       }
       return new Response(null, { status: 204 });
     }
@@ -312,6 +349,7 @@ export class Room implements DurableObject {
       let data: {
         type?: unknown;
         target?: unknown;
+        targets?: unknown;
         x?: unknown;
         y?: unknown;
         color?: unknown;
@@ -331,6 +369,20 @@ export class Room implements DurableObject {
         speed?: unknown;
       };
       try { data = JSON.parse(message); } catch { return; }
+
+      if (data.type === "stream.watching" && Array.isArray(data.targets)) {
+        const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
+        const targets = [...new Set(data.targets.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))]
+          .filter(id => id !== attachment.user_id && streams[id]).slice(0, maxWatched);
+        const before = attachment.watching ?? [];
+        socket.serializeAttachment({ ...attachment, last_seen: Date.now(), watching: targets });
+        const watching = await this.watching();
+        const said = this.said(attachment.user_id);
+        const known = (watching[attachment.user_id] ?? []).filter(id => streams[id]);
+        const next = [...known.filter(id => said.includes(id) || !before.includes(id)), ...said.filter(id => !known.includes(id))];
+        if (this.retarget(watching, attachment.user_id, next)) await this.state.storage.put("watching", watching);
+        return;
+      }
       if (typeof data.target !== "string" || data.target.length === 0 || data.target.length > 64) return;
 
       if (data.type === "stage.react" && typeof data.emoji === "string" && data.emoji.length >= 1 && data.emoji.length <= 16) {
@@ -482,7 +534,14 @@ export class Room implements DurableObject {
       if (alarm === null || alarm > pending[userId].deadline) await this.state.storage.setAlarm(pending[userId].deadline);
       this.alarmSet = true;
       this.send({ type: "member.offline", user_id: userId }, userId);
+      return;
     }
+    const before = (socket.deserializeAttachment() as Attachment).watching ?? [];
+    if (!before.length) return;
+    const said = this.said(userId, socket);
+    const watching = await this.watching();
+    const known = watching[userId] ?? [];
+    if (this.retarget(watching, userId, known.filter(id => said.includes(id) || !before.includes(id)))) await this.state.storage.put("watching", watching);
   }
 
   async webSocketClose(socket: WebSocket) { await this.disconnect(socket); }
@@ -518,14 +577,10 @@ export class Room implements DurableObject {
       await this.closeMedia(entry.group_id, userId);
       const streams = await this.state.storage.get<Record<string, StreamInfo>>("streams") ?? {};
       if (streams[userId]) { delete streams[userId]; await this.state.storage.put("streams", streams); this.send({ type: "stream.stopped", user_id: userId }); }
-      const viewers = await this.state.storage.get<Record<string, string>>("viewers") ?? {};
-      for (const [viewer, target] of Object.entries(viewers)) {
-        if (viewer === userId || target === userId) {
-          delete viewers[viewer];
-          this.send({ type: "stream.unwatched", user_id: viewer, target });
-        }
-      }
-      await this.state.storage.put("viewers", viewers);
+      const watching = await this.watching();
+      this.forgetStream(watching, userId);
+      this.retarget(watching, userId, []);
+      await this.state.storage.put("watching", watching);
     }
     await this.state.storage.put("pending", pending);
     if (this.state.getWebSockets().length) next = Math.min(next ?? Infinity, now + HEARTBEAT_TIMEOUT_MS);

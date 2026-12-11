@@ -11,6 +11,16 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.6 · 11/12/2026
+> A transmissão não cai mais para 1 quadro por segundo enquanto alguém assiste.
+### Melhorias
+- **Atualização do servidor** — As correções da contagem, do reinício e do vídeo congelado ficam no servidor da comunidade. Quem criou a comunidade atualiza em Configurações → Minha conta → Servidor da comunidade.
+### Correções
+- **Transmissão travada em 1 quadro por segundo** — A imagem de quem você assistia podia cair de repente para cerca de 1 quadro por segundo, com o som normal, e só voltava por alguns segundos ao parar e assistir de novo. O app de quem transmite achava que ninguém estava assistindo e reduzia o envio. Agora a transmissão mantém sempre a qualidade escolhida. Quem transmite precisa estar nesta versão.
+- **Contagem de quem assiste** — Quem assistia a duas transmissões, usava a mesma conta em dois aparelhos ou voltava de uma reconexão podia sumir da lista de espectadores mesmo assistindo. A lista agora mostra todo mundo.
+- **Transmissão encerrada quando o servidor reiniciava** — Depois de um reinício do servidor, a transmissão podia ser encerrada se um espectador reconectasse antes de quem transmitia. Agora todos têm um minuto para voltar.
+- **Vídeo congelado logo ao começar a assistir** — Em um momento raro, o servidor fechava a transmissão que você tinha acabado de abrir.
+
 ## 1.0.5 · 11/12/2026
 > Celular com zoom por pinça, desenho que funciona e abertura rápida; no PC, uma interface mais limpa e efeitos de fundo refeitos.
 ### Novidades

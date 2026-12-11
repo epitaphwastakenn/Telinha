@@ -135,7 +135,6 @@ pub fn run() {
             stream::share_set_muted,
             stream::share_quality,
             window::window_fullscreen,
-            stream::share_viewers,
             stream::watch_start,
             stream::watch_stop,
             stream::watch_ready,

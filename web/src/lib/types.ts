@@ -206,6 +206,7 @@ export interface RoomEvent {
   seconds?: number | null;
   speed?: number | null;
   viewers: Record<string, string>;
+  watching?: Record<string, string[]> | null;
   display_name: string | null;
   role: string | null;
   avatar_version: number;

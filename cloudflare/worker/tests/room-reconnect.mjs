@@ -26,7 +26,7 @@ globalThis.Response = class extends NativeResponse {
 };
 function fixture() {
   const data = new Map(Object.entries({ streams: { publisher: { user_id: "publisher" } },
-    viewers: { viewer: "publisher" }, pending: {} }));
+    watching: { viewer: ["publisher"] }, pending: {} }));
   const sockets = [new Socket("publisher"), new Socket("viewer")];
   let alarm = null;
   const writes = [];
@@ -69,14 +69,14 @@ assert.ok(!reconnect.writes.some(s => s.args.includes("publisher")));
 await connect(reconnect.room, "publisher");
 assert.ok(!reconnect.data.get("pending").publisher);
 assert.ok(reconnect.data.get("streams").publisher);
-assert.equal(reconnect.data.get("viewers").viewer, "publisher");
+assert.deepEqual(reconnect.data.get("watching").viewer, ["publisher"]);
 
 const viewer = fixture();
 viewer.sockets[1].close();
 await viewer.room.webSocketClose(viewer.sockets[1]);
-assert.equal(viewer.data.get("viewers").viewer, "publisher");
+assert.deepEqual(viewer.data.get("watching").viewer, ["publisher"]);
 await connect(viewer.room, "viewer");
-assert.equal(viewer.data.get("viewers").viewer, "publisher");
+assert.deepEqual(viewer.data.get("watching").viewer, ["publisher"]);
 
 const timeout = fixture();
 timeout.sockets[0].attachment.last_seen = now - 60_001;
@@ -88,7 +88,7 @@ now += 60_001;
 timeout.sockets[1].attachment.last_seen = now;
 await timeout.room.alarm();
 assert.ok(!timeout.data.get("streams").publisher);
-assert.deepEqual(timeout.data.get("viewers"), {});
+assert.deepEqual(timeout.data.get("watching"), {});
 assert.ok(timeout.writes.some(s => s.query.startsWith("DELETE FROM published_streams") && s.args.includes("publisher")));
 assert.ok(timeout.sockets[1].messages.some(m => m.type === "stream.stopped"));
 
@@ -96,7 +96,7 @@ const explicit = fixture();
 await explicit.room.fetch(new Request("https://room/event", { method: "POST",
   body: JSON.stringify({ type: "stream.stopped", user_id: "publisher" }) }));
 assert.deepEqual(explicit.data.get("streams"), {});
-assert.deepEqual(explicit.data.get("viewers"), {});
+assert.deepEqual(explicit.data.get("watching"), {});
 
 const pointer = fixture();
 await pointer.room.webSocketMessage(pointer.sockets[1], JSON.stringify({ type: "stage.ping", target: "publisher", x: 0.25, y: 0.75 }));
