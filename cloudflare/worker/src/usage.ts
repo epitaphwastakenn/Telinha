@@ -1,6 +1,8 @@
 import { Env } from "./lib";
 
-interface Active { group_id: string; session_id?: string; mids?: string[] }
+interface Active { group_id: string; session_id?: string; mids?: string[]; at?: number }
+
+const settleMs = 120_000;
 
 export class Usage implements DurableObject {
   private cached?: { bytes: number; until: number };
@@ -53,7 +55,7 @@ export class Usage implements DurableObject {
     const input = await request.json<{ id: string; group_id: string; bitrate_bps?: number; session_id?: string; mids?: string[] }>();
     const active = await this.state.storage.get<Record<string, Active>>("active") ?? {};
     if (path === "/start") {
-      active[input.id] = { group_id: input.group_id };
+      active[input.id] = { group_id: input.group_id, at: Date.now() };
       await this.state.storage.put("active", active);
       await this.state.storage.setAlarm(Date.now() + 60_000);
     } else if (path === "/bind") {
@@ -71,18 +73,19 @@ export class Usage implements DurableObject {
   }
 
   async alarm() {
+    const rows = await this.env.DB.prepare("SELECT id FROM realtime_subscriptions").all<{ id: string }>();
+    const valid = new Set(rows.results.map(row => row.id));
+    const now = Date.now();
+    const seen = await this.state.storage.get<Record<string, Active>>("active") ?? {};
+    const gone = Object.entries(seen).filter(([id, entry]) => !valid.has(id) && now - (entry.at ?? 0) >= settleMs);
+    for (const [, entry] of gone) if (entry.session_id && entry.mids?.length) await fetch(
+      `https://rtc.live.cloudflare.com/v1/apps/${this.env.REALTIME_APP_ID}/sessions/${entry.session_id}/tracks/close`, {
+        method: "PUT", headers: { authorization: `Bearer ${this.env.REALTIME_APP_SECRET}`, "content-type": "application/json" },
+        body: JSON.stringify({ tracks: entry.mids.map(mid => ({ mid })), force: true }),
+      });
     const active = await this.state.storage.get<Record<string, Active>>("active") ?? {};
-    const rows=await this.env.DB.prepare("SELECT id FROM realtime_subscriptions").all<{id:string}>();
-    const valid=new Set(rows.results.map(row=>row.id));
-    for(const[id,entry]of Object.entries(active))if(!valid.has(id)){
-      if(entry.session_id&&entry.mids?.length)await fetch(
-        `https://rtc.live.cloudflare.com/v1/apps/${this.env.REALTIME_APP_ID}/sessions/${entry.session_id}/tracks/close`,{
-          method:"PUT",headers:{authorization:`Bearer ${this.env.REALTIME_APP_SECRET}`,"content-type":"application/json"},
-          body:JSON.stringify({tracks:entry.mids!.map(mid=>({mid})),force:true}),
-        });
-      delete active[id];
-    }
-    await this.state.storage.put("active",active);
+    for (const [id] of gone) delete active[id];
+    await this.state.storage.put("active", active);
     if (Object.keys(active).length) await this.state.storage.setAlarm(Date.now() + 60_000);
   }
 }
