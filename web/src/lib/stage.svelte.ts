@@ -3319,15 +3319,6 @@ export function installStage(): () => void {
       untrack(() => void invoke('share_quality', { level }).catch(() => {}));
     });
 
-    $effect(() => {
-      const me = app.me();
-      const room = app.sharing_group;
-      if (!app.sharing || !me || !room) return;
-      const many = (app.room_streams[room]?.length ?? 0) > 1;
-      const count = Object.entries(app.room_viewers[room] ?? {}).filter(([viewer, target]) => viewer !== me && (many || target === me)).length;
-      untrack(() => void invoke('share_viewers', { count }).catch(() => {}));
-    });
-
     // What the picture-in-picture window shows follows the app.
     $effect(() => {
       const state = stage.pipState();

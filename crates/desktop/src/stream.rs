@@ -64,7 +64,6 @@ pub struct Streams {
     /// is not on screen then.
     pub minimized: AtomicBool,
     share_quality: AtomicU8,
-    share_viewers: AtomicU32,
     web_sessions: Mutex<HashMap<String, WebSession>>,
     web_announced: Mutex<HashSet<(String, String)>>,
     #[cfg(windows)]
@@ -435,7 +434,6 @@ pub fn share_start(
     *streams.share_ctrl.lock().unwrap() = Some(ctrl_tx);
     let api = state.api();
     let shared = streams.inner().clone();
-    shared.share_viewers.store(1, Ordering::Relaxed);
     let group_id = group;
     let initial_audio_target = match audio_processes {
         None => sealscreen_engine::audio::AudioShareTarget::Desktop,
@@ -548,9 +546,6 @@ pub fn share_start(
                 let mut software = false;
                 let mut guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
                 let mut windows = 0u32;
-                let mut awake = Instant::now();
-                let mut last_sent = Instant::now();
-                let mut was_idle = false;
                 let mut stage_gate = Gate::new(false);
                 let mut pip_gate = Gate::new(false);
                 loop {
@@ -660,21 +655,9 @@ pub fn share_start(
                                 anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
                             }
                             let wanted = publisher.wants_keyframe();
-                            if wanted {
-                                awake = Instant::now();
-                            }
                             let (preview_stage, preview_pip, preview_key) = shared.preview_outputs().unwrap_or_default();
                             let preview_rising = stage_gate.set(preview_stage) | pip_gate.set(preview_pip);
                             let preview_visible = preview_stage || preview_pip;
-                            let idle = activated
-                                && !preview_visible
-                                && shared.share_viewers.load(Ordering::Relaxed) == 0
-                                && awake.elapsed() >= Duration::from_secs(8);
-                            if idle && last_sent.elapsed() < Duration::from_secs(1) {
-                                was_idle = true;
-                                continue;
-                            }
-                            let woke = std::mem::replace(&mut was_idle, idle) && !idle;
                             if encoder.is_none() {
                                 let kbps = bitrate(width, height, fps, quality);
                                 let mut enc = if software {
@@ -691,11 +674,10 @@ pub fn share_start(
                                 encoder = Some(enc);
                             }
                             let encoder = encoder.as_mut().unwrap();
-                            if wanted || woke || preview_key || preview_rising {
+                            if wanted || preview_key || preview_rising {
                                 encoder.force_keyframe();
                             }
                             let encoded = encoder.encode_frame(&frame)?;
-                            last_sent = Instant::now();
                             if let Some(bps) = guard.observe(encoded.len()) {
                                 windows += 1;
                                 if guard.tripped() && !software {
@@ -848,11 +830,6 @@ pub fn share_quality(streams: tauri::State<'_, Arc<Streams>>, level: u8) {
     if let Some(ctrl) = streams.share_ctrl.lock().unwrap().as_ref() {
         let _ = ctrl.send(ShareControl::SetQuality(level.min(2)));
     }
-}
-
-#[tauri::command]
-pub fn share_viewers(streams: tauri::State<'_, Arc<Streams>>, count: u32) {
-    streams.share_viewers.store(count, Ordering::Relaxed);
 }
 
 // ------------------------------------------------------------------ watching
