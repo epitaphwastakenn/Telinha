@@ -204,6 +204,7 @@ export class ShareStore {
       return;
     }
     const channelId = app.rooms.currentStreamChannel()?.id ?? null;
+    this.stage.camera.screenStarting(group.id);
     this.running = true;
     this.audioMuted = false;
     app.rooms.sharingGroup = group.id;
@@ -352,6 +353,7 @@ export class ShareStore {
       app.rooms.refreshStreams();
     }
     app.rooms.sharing = true;
+    this.stage.camera.screenStarted();
     this.stage.draw.sendAccess();
     if (!wasSharing) {
       toast('success', 'Você está ao vivo! Sua tela está sendo compartilhada.');
@@ -399,6 +401,7 @@ export class ShareStore {
       this.stage.draw.dropSharerStrokes(me);
     }
     this.stage.screen.clearAnnotations();
+    this.stage.camera.screenStopped();
     if (error) toast('error', `Transmissão encerrada: ${error}`);
     else toast('info', 'Transmissão encerrada.');
     animating();

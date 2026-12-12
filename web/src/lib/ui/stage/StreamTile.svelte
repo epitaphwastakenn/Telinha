@@ -17,6 +17,7 @@
   import AmbienceCanvas from '../AmbienceCanvas.svelte';
   import Avatar from '../Avatar.svelte';
   import Badge from '../Badge.svelte';
+  import CameraBubble from './CameraBubble.svelte';
   import Icon from '../Icon.svelte';
   import LineIcon from '../LineIcon.svelte';
   import FloatingReactions from './FloatingReactions.svelte';
@@ -124,6 +125,7 @@
     return `transform-origin: 0 0; transform: translate3d(${tx}px, ${ty}px, 0) scale(${s}); will-change: transform;`;
   });
 
+  const mirror = $derived(isMe && !!stream.camera_only && stage.camera.mirrored && !frameZoomStyle);
   const theme = $derived(!fullscreen && !bare ? findTheme(themeOf(id)) : undefined);
   const hasFrame = $derived(!!frame);
   let entering = $state(false);
@@ -183,11 +185,14 @@
       streamId={id}
       onMeta={(w, h) => stage.video.setFrameDims(id, w, h)}
       onFirstFrame={() => stage.watch.notifyFirstFrame(id)}
-      style="{frameZoomStyle}{videoCssFilter ? `filter:${videoCssFilter};` : ''}"
+      style="{frameZoomStyle}{mirror ? 'transform:scaleX(-1);' : ''}{videoCssFilter ? `filter:${videoCssFilter};` : ''}"
     />
     <ScreenGifs streamId={id} {frame} aspect={streamAspect} frameStyle={frameZoomStyle} />
     <StreamAnnotations streamId={id} {frame} aspect={streamAspect} interactive={watching} />
     <FloatingReactions streamId={id} />
+    {#if stream.camera_track && !stream.camera_only && tileW > 0 && tileH > 0}
+      <CameraBubble {stream} {tileW} {tileH} />
+    {/if}
     {#if shutter != null}
       {#key shutter}<div class="shutter"></div>{/key}
     {/if}
@@ -446,15 +451,17 @@
           }}
         />
       {/if}
-      <OverlayBtn
-        glyph={muted ? icons.MUTE : icons.VOLUME}
-        on={stage.volume.menu === id}
-        tip="Volume (M silencia)"
-        onclick={(e) => {
-          e.stopPropagation();
-          stage.volume.toggleMenu(id, e.clientX, e.clientY);
-        }}
-      />
+      {#if !(isMe && stream.camera_only)}
+        <OverlayBtn
+          glyph={muted ? icons.MUTE : icons.VOLUME}
+          on={stage.volume.menu === id}
+          tip="Volume (M silencia)"
+          onclick={(e) => {
+            e.stopPropagation();
+            stage.volume.toggleMenu(id, e.clientX, e.clientY);
+          }}
+        />
+      {/if}
       {#if watching && !app.layout.mobile}
         <OverlayBtn
           path={line.PIP}
@@ -463,6 +470,26 @@
           onclick={(e) => {
             e.stopPropagation();
             void stage.pip.toggle(id);
+          }}
+        />
+      {/if}
+      {#if isMe && stage.camera.on && stage.camera.canSwitch}
+        <OverlayBtn
+          path={line.SWITCH_CAMERA}
+          tip={app.layout.mobile ? 'Virar a câmera' : 'Trocar de câmera'}
+          onclick={(e) => {
+            e.stopPropagation();
+            void stage.camera.switchCamera();
+          }}
+        />
+      {/if}
+      {#if isMe && stage.camera.on}
+        <OverlayBtn
+          path={line.VIDEO_OFF}
+          tip="Desligar a câmera"
+          onclick={(e) => {
+            e.stopPropagation();
+            stage.camera.stop();
           }}
         />
       {/if}
@@ -526,7 +553,7 @@
       <div class="who" style="bottom:10px;transform:translate3d(0, {(1 - hoverAnim) * 6}px, 0);opacity:{hoverAnim};border-radius:{rad(8)}px;background:{withAlpha(0, 0.55)}">
         <Avatar user={id} version={avatarVersion(id)} size={18} />
         <div style="font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(nameColor)}">{stream.display_name}</div>
-        <div style="font-size:{ts(10.5)}px;color:{rgb(0xc8ccd4)}">{stream.height}p{stream.fps}</div>
+        <div style="font-size:{ts(10.5)}px;color:{rgb(0xc8ccd4)}">{stream.camera_only ? 'câmera' : `${stream.height}p${stream.fps}`}</div>
       </div>
     {/if}
   {/if}

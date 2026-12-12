@@ -1,4 +1,5 @@
 import { animating } from '../anim.svelte';
+import { CameraStore } from './camera.svelte';
 import { app } from '../state.svelte';
 import { motionSpeed } from '../theme';
 import type { RoomEvent } from '../types';
@@ -31,6 +32,7 @@ export class Stage {
   readonly watch = new WatchStore(this);
   readonly dm = new DmStore(this);
   readonly share = new ShareStore(this);
+  readonly camera = new CameraStore(this);
   readonly pip = new PipStore(this);
   readonly zoom = new ZoomStore();
   readonly screen = new ScreenStore(this);

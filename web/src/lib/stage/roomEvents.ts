@@ -8,6 +8,7 @@ export function handleRoomEvent(stage: Stage, roomId: string, event: RoomEvent) 
   switch (event.type) {
     case 'room.snapshot':
       stage.watch.say(roomId);
+      stage.camera.snapshot(roomId, event.streams);
       return;
     case 'stage.ping':
       stage.pings.onPing(roomId, event, me);
@@ -33,6 +34,7 @@ export function handleRoomEvent(stage: Stage, roomId: string, event: RoomEvent) 
     case 'stream.stopped': {
       const uid = event.user_id;
       if (!uid) return;
+      stage.camera.streamGone(roomId, uid);
       delete stage.pings.items[uid];
       stage.draw.dropTarget(uid);
       stage.reactions.streamStopped(uid);

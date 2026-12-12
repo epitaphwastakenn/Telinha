@@ -2,11 +2,13 @@
      and a button to share your own. -->
 <script lang="ts">
   import { app } from '../../state.svelte';
-  import { FONT, FONT_SM, rad, rgb, rgba, ts } from '../../theme';
+  import { FONT, FONT_SM, rad, readableName, rgb, rgba, ts } from '../../theme';
   import * as icons from '../../icons';
+  import { line } from '../../icons';
   import { stage } from '../../stage.svelte';
   import Btn from '../Btn.svelte';
   import Icon from '../Icon.svelte';
+  import LineIcon from '../LineIcon.svelte';
   import LoadingDots from '../LoadingDots.svelte';
 
   const p = $derived(app.palette);
@@ -39,7 +41,7 @@
         : locked
           ? `Em ${locked}, só alguns cargos compartilham a tela. Quando alguém deles entrar ao vivo, você ouvirá um aviso e poderá assistir.`
           : app.layout.mobile
-            ? 'Quando alguém entrar ao vivo, você ouvirá um aviso e poderá assistir aqui.'
+            ? `Quando alguém entrar ao vivo, você ouvirá um aviso e poderá assistir aqui.${app.info.features.camera ? ' Você também pode ligar a sua câmera.' : ''}`
             : 'Compartilhe uma tela com o grupo ou espere alguém começar. Quando alguém entrar ao vivo, você ouvirá um aviso.',
   );
 </script>
@@ -77,6 +79,12 @@
       {@render kbd('Shift')}
       {@render kbd('S')}
     </div>
+  {/if}
+  {#if app.info.features.camera && !app.rooms.sharing && locked == null && !stage.camera.on}
+    <Btn tone={app.layout.mobile ? 'primary' : 'secondary'} style="margin-top:{app.layout.mobile ? 20 : 12}px;height:36px;padding:0 16px" onclick={() => stage.camera.toggle()}>
+      <LineIcon name={line.VIDEO} size={15} color={app.layout.mobile ? rgb(readableName(0xffffff, p.accent)) : rgb(p.text)} />
+      {stage.camera.starting ? 'Ligando a câmera…' : 'Ligar minha câmera'}
+    </Btn>
   {/if}
 </div>
 

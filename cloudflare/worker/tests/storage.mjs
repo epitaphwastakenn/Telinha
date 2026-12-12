@@ -36,7 +36,7 @@ const gif = new Uint8Array(200);
 gif.set(Buffer.from("GIF89a"));
 
 const meta = await api("/v1/meta");
-assert.deepEqual(meta, { app: "telinha", protocol: 1, build: "dev", version: "dev", claimed: false, features: { images: r2, gifs: false, streams: false } });
+assert.deepEqual(meta, { app: "telinha", protocol: 1, build: "dev", version: "dev", claimed: false, features: { images: r2, gifs: false, streams: false, camera: false } });
 
 await api("/v1/auth/bootstrap", null, "POST", { username: "ana", display_name: "Ana", password: "local-test-password" }, 403);
 const ana = await api("/v1/auth/bootstrap", null, "POST", { bootstrap_token: "bare-test",

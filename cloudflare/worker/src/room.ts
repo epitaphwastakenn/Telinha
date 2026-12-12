@@ -11,6 +11,11 @@ interface StreamInfo {
   height: number;
   fps: number;
   bitrate_kbps: number;
+  camera_only?: boolean;
+  camera_session_id?: string;
+  camera_track?: string;
+  camera_width?: number;
+  camera_height?: number;
 }
 interface Attachment { user_id: string; group_id: string; last_seen: number; watching?: string[] }
 type Watching = Record<string, string[]>;
@@ -107,7 +112,11 @@ export class Room implements DurableObject {
       const mids = await this.env.DB.prepare("SELECT mid FROM published_track_mids WHERE user_id=?").bind(userId).all<{ mid: string }>();
       await closeTracks(this.env, published.session_id, mids.results.map(row => row.mid));
     }
+    const camera = await this.env.DB.prepare("SELECT session_id, mid FROM published_cameras WHERE group_id=? AND user_id=?")
+      .bind(groupId, userId).first<{ session_id: string; mid: string }>();
+    if (camera) await closeTracks(this.env, camera.session_id, [camera.mid]);
     await this.env.DB.batch([
+      this.env.DB.prepare("DELETE FROM published_cameras WHERE group_id=? AND user_id=?").bind(groupId, userId),
       this.env.DB.prepare("DELETE FROM realtime_subscriptions WHERE group_id=? AND user_id=?").bind(groupId, userId),
       ...(published ? [this.env.DB.prepare("DELETE FROM published_track_mids WHERE user_id=?").bind(userId)] : []),
       this.env.DB.prepare("DELETE FROM published_streams WHERE group_id=? AND user_id=?").bind(groupId, userId),
@@ -286,6 +295,7 @@ export class Room implements DurableObject {
     const user = event.user_id;
     let told = false, locks = false;
     if (event.type === "stream.started" && event.stream) streams[event.stream.user_id] = event.stream;
+    if (event.type === "stream.updated" && event.stream && streams[event.stream.user_id]) streams[event.stream.user_id] = event.stream;
     if (event.type === "stream.stopped" && user) {
       delete streams[user];
       locks = this.forgetStage(user);
