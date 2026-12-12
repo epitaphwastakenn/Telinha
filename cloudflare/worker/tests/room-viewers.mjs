@@ -17,6 +17,7 @@ class Socket {
 }
 globalThis.WebSocket = Socket;
 globalThis.WebSocketPair = class { constructor() { this[0] = new Socket(); this[1] = new Socket(); } };
+globalThis.WebSocketRequestResponsePair = class { constructor(request, response) { this.request = request; this.response = response; } };
 const NativeResponse = Response;
 globalThis.Response = class extends NativeResponse {
   constructor(body, init) {
@@ -30,14 +31,18 @@ function world(stored = {}) {
   let sockets = [];
   let alarm = null;
   const storage = {
-    get: async key => structuredClone(data.get(key)),
+    get: async key => Array.isArray(key)
+      ? new Map(key.filter(k => data.has(k)).map(k => [k, structuredClone(data.get(k))]))
+      : structuredClone(data.get(key)),
     put: async (key, value) => {
       for (const [k, v] of typeof key === "string" ? [[key, value]] : Object.entries(key)) data.set(k, structuredClone(v));
     },
-    delete: async key => data.delete(key),
+    delete: async key => { for (const k of [key].flat()) data.delete(k); },
+    deleteAll: async () => data.clear(),
     getAlarm: async () => alarm, setAlarm: async value => { alarm = value; },
   };
-  const state = { storage, getWebSockets: user => sockets.filter(s => !user || s.attachment.user_id === user), acceptWebSocket: socket => sockets.push(socket) };
+  const state = { storage, getWebSockets: user => sockets.filter(s => !user || s.attachment.user_id === user), acceptWebSocket: socket => sockets.push(socket),
+    setWebSocketAutoResponse: () => {}, getWebSocketAutoResponseTimestamp: () => null };
   const closed = [];
   const DB = { prepare: query => ({ bind: (...args) => ({ query, args, all: async () => ({ results: [] }), first: async () => null }) }),
     batch: async statements => { closed.push(...statements); } };
