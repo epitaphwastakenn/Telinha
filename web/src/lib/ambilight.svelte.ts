@@ -97,12 +97,12 @@ class AmbilightState {
     if (this.timer || this.stopRoot) return () => {};
     this.stopRoot = $effect.root(() => {
       $effect(() => {
-        const wanted = (app.settings.ambilight || stage.cinema_mode) && (app.frames_live || app.sharing);
+        const wanted = (app.settings.ambilight || stage.controls.cinemaMode) && (app.rooms.framesLive || app.rooms.sharing);
         if (!wanted) {
           untrack(() => this.deactivate());
           return;
         }
-        const timer = setInterval(() => this.sample(), app.mobile ? sampleMsMobile : sampleMs);
+        const timer = setInterval(() => this.sample(), app.layout.mobile ? sampleMsMobile : sampleMs);
         this.timer = timer;
         untrack(() => this.sample());
         return () => {
@@ -170,7 +170,7 @@ class AmbilightState {
   /** Picks the primary watched picture on stage (pinned first, then watched friend, then self preview). */
   private pickSource(): ImageBitmap | HTMLVideoElement | null {
     const sourceOf = (userId: string): ImageBitmap | HTMLVideoElement | null => {
-      const f = stage.frames[userId];
+      const f = stage.video.frames[userId];
       if (f instanceof ImageBitmap) return f.width > 0 && f.height > 0 ? f : null;
       if (f instanceof MediaStream) {
         const videoEl = getVideoElement(userId);
@@ -178,19 +178,19 @@ class AmbilightState {
       }
       return null;
     };
-    if (stage.focused) {
-      const f = sourceOf(stage.focused);
+    if (stage.tiles.focused) {
+      const f = sourceOf(stage.tiles.focused);
       if (f) return f;
     }
-    const me = app.me();
-    for (const s of app.streams) {
-      if (s.user_id !== me && app.watching.has(s.user_id)) {
+    const me = app.account.me();
+    for (const s of app.rooms.selectedStreams) {
+      if (s.user_id !== me && app.rooms.watching.has(s.user_id)) {
         const f = sourceOf(s.user_id);
         if (f) return f;
       }
     }
-    for (const s of app.streams) {
-      if (app.watching.has(s.user_id)) {
+    for (const s of app.rooms.selectedStreams) {
+      if (app.rooms.watching.has(s.user_id)) {
         const f = sourceOf(s.user_id);
         if (f) return f;
       }
@@ -199,14 +199,14 @@ class AmbilightState {
   }
 
   private sample() {
-    if (isWindowPaused() || (!app.settings.ambilight && !stage.cinema_mode)) {
+    if (isWindowPaused() || (!app.settings.ambilight && !stage.controls.cinemaMode)) {
       this.deactivate();
       return;
     }
 
     const accent = app.palette.accent;
-    if (app.settings.ambilight_mode === 1 || app.mobile) {
-      if (!(app.frames_live || app.sharing || stage.cinema_mode)) {
+    if (app.settings.ambilight_mode === 1 || app.layout.mobile) {
+      if (!(app.rooms.framesLive || app.rooms.sharing || stage.controls.cinemaMode)) {
         this.deactivate();
         return;
       }

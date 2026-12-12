@@ -142,8 +142,8 @@ class GroupAdmin {
 
   /** Group a group's channels/roles live in: the open one, else the cache. */
   groupById(id: string): Group | null {
-    if (app.selected?.id === id) return app.selected;
-    return app.group_cache[id] ?? null;
+    if (app.rooms.selected?.id === id) return app.rooms.selected;
+    return app.rooms.groupCache[id] ?? null;
   }
 
   toast(kind: ToastKind, text: string) {
@@ -171,23 +171,23 @@ class GroupAdmin {
 
   /** Opens or closes the invite dialog (the sidebar's and the header's "Convidar"). */
   toggleInvite() {
-    const members = app.selected?.members.length ?? 0;
+    const members = app.rooms.selected?.members.length ?? 0;
     const remaining = Math.max(GROUP_MAX - members, 1);
     this.invite_uses = Math.min(Math.max(this.invite_uses, 1), remaining);
-    app.invite_menu_open = !app.invite_menu_open;
-    app.member_menu = null;
+    app.dialogs.inviteMenuOpen = !app.dialogs.inviteMenuOpen;
+    app.dialogs.memberMenu = null;
   }
 
   /** A new code arrived: copied at once, and shown in the dialog when it is for the open group. */
   inviteLink(): string | null {
-    return this.invite_code && app.server ? inviteLink(app.server, this.invite_code) : this.invite_code;
+    return this.invite_code && app.info.server ? inviteLink(app.info.server, this.invite_code) : this.invite_code;
   }
 
   inviteMade(code: string) {
-    void writeClipboard(app.server ? inviteLink(app.server, code) : code);
+    void writeClipboard(app.info.server ? inviteLink(app.info.server, code) : code);
     const asked = this.invite_asked;
     this.invite_asked = null;
-    const here = asked == null || app.selected?.id === asked.group;
+    const here = asked == null || app.rooms.selected?.id === asked.group;
     if (here) {
       const now = performance.now();
       this.invite_made_at = { at: now, uses: asked ? asked.uses : this.invite_uses };
@@ -196,7 +196,7 @@ class GroupAdmin {
       this.redrawAt(COPIED_SECONDS);
     }
     // The dialog's button says it was copied; closed meanwhile, a toast does.
-    if (!(here && app.invite_menu_open)) this.toast('success', 'Convite criado e copiado para a área de transferência.');
+    if (!(here && app.dialogs.inviteMenuOpen)) this.toast('success', 'Convite criado e copiado para a área de transferência.');
   }
 
   /** `redraw_at`: a frame once the "Copiado!" hold is over. */
@@ -207,14 +207,14 @@ class GroupAdmin {
   generateInvite() {
     if (this.invite_asked) return;
     // People may have joined since the limit was picked.
-    const members = app.selected?.members.length ?? 0;
+    const members = app.rooms.selected?.members.length ?? 0;
     const remaining = Math.max(GROUP_MAX - members, 1);
     this.invite_uses = Math.min(Math.max(this.invite_uses, 1), remaining);
     this.createInvite();
   }
 
   private createInvite() {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const uses = this.invite_uses;
     // The invite dialog stays open, to show the code once it arrives.
@@ -223,7 +223,7 @@ class GroupAdmin {
       (code) => this.inviteMade(code),
       (e) => {
         this.invite_asked = null;
-        app.error = String(e);
+        app.account.error = String(e);
       },
     );
   }
@@ -254,17 +254,17 @@ class GroupAdmin {
 
   /** The signed-in user owns the open group. */
   isOwner(): boolean {
-    const group = app.selected;
-    return !!group && (group.owner_id === app.me() || app.myRole() === 'owner');
+    const group = app.rooms.selected;
+    return !!group && (group.owner_id === app.account.me() || app.account.myRole() === 'owner');
   }
 
   openGroupSettings() {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     this.group_rename = group.name;
     this.group_delete_confirm = false;
-    app.group_settings_open = true;
-    app.group_settings_anim = 0;
+    app.dialogs.groupSettingsOpen = true;
+    app.dialogs.groupSettingsAnim = 0;
     this.group_settings_tab = 'overview';
     this.role_editor = { editing: null, color: null, delete_armed: null };
     this.role_name = '';
@@ -273,7 +273,7 @@ class GroupAdmin {
   }
 
   closeGroupSettings() {
-    app.group_settings_open = false;
+    app.dialogs.groupSettingsOpen = false;
     this.group_delete_confirm = false;
     blurDialogField();
   }
@@ -289,7 +289,7 @@ class GroupAdmin {
 
   /** Picks an image, center-crops it to a square icon and uploads it (`choose_group_icon`). */
   chooseGroupIcon() {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const groupId = group.id;
     const input = document.createElement('input');
@@ -322,7 +322,7 @@ class GroupAdmin {
 
   renameSelectedGroup() {
     const name = cleanName(this.group_rename);
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     if (!name || name === group.name) return;
     const [groupId, iconVersion] = [group.id, group.icon_version];
@@ -332,27 +332,27 @@ class GroupAdmin {
 
   /** `apply_group_update`: the new name wherever a copy of the group lives. */
   private applyGroupUpdate(id: string, name: string, iconVersion: number) {
-    app.groups = app.groups.map((g) => (g.id === id ? { ...g, name, icon_version: iconVersion } : g));
-    app.editGroup(id, (g) => {
+    app.account.groups = app.account.groups.map((g) => (g.id === id ? { ...g, name, icon_version: iconVersion } : g));
+    app.rooms.editGroup(id, (g) => {
       g.name = name;
       g.icon_version = iconVersion;
     });
   }
 
   deleteSelectedGroup() {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const [groupId, name] = [group.id, group.name];
-    app.group_settings_open = false;
+    app.dialogs.groupSettingsOpen = false;
     this.group_delete_confirm = false;
-    app.forgetGroup(groupId);
+    app.rooms.forgetGroup(groupId);
     void this.groupAction(`Grupo "${name}" excluído.`, () => invoke('api_delete_group', { group: groupId }));
   }
 
   // ------------------------------------------------------------------ channel dialog
 
   openChannelEditor(stream: boolean, channelId: string | null = null) {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group || group.kind === 'dm') return;
     const channel = channelId ? group.channels.find((c) => c.id === channelId) : undefined;
     this.channel_name = channel?.name ?? '';
@@ -365,7 +365,7 @@ class GroupAdmin {
       delete_armed: false,
       anim: 0,
     };
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
     animating();
   }
 
@@ -384,7 +384,7 @@ class GroupAdmin {
     const channelId = editor.channel_id;
     if (channelId) {
       // The room event brings the change to everyone; show it here right away.
-      app.editGroup(groupId, (g) => {
+      app.rooms.editGroup(groupId, (g) => {
         g.channels = g.channels.map((c) => (c.id === channelId ? { ...c, name, restricted, roles } : c));
       });
       void this.groupAction('', () => invoke('api_update_channel', { group: groupId, channel: channelId, name, restricted, roles }));
@@ -403,10 +403,10 @@ class GroupAdmin {
       this.toast('error', error ?? '');
       return;
     }
-    app.editGroup(groupId, (g) => {
+    app.rooms.editGroup(groupId, (g) => {
       if (!g.channels.some((c) => c.id === channel.id)) g.channels = [...g.channels, channel];
     });
-    if (app.selected?.id === groupId) app.openChannel(channel.id);
+    if (app.rooms.selected?.id === groupId) app.rooms.openChannel(channel.id);
   }
 
   deleteEditedChannel() {
@@ -426,7 +426,7 @@ class GroupAdmin {
   // ------------------------------------------------------------------ roles
 
   editRole(roleId: string) {
-    const role = app.selected?.roles.find((r) => r.id === roleId);
+    const role = app.rooms.selected?.roles.find((r) => r.id === roleId);
     if (!role) return;
     this.role_name = role.name;
     this.role_editor.color = role.color;
@@ -443,7 +443,7 @@ class GroupAdmin {
 
   saveRole() {
     const name = cleanName(this.role_name);
-    const groupId = app.selected?.id;
+    const groupId = app.rooms.selected?.id;
     if (!groupId) return;
     if (!name) return;
     if (['admin', 'dono'].includes(name.toLowerCase())) {
@@ -453,7 +453,7 @@ class GroupAdmin {
     const color = this.role_editor.color;
     const roleId = this.role_editor.editing;
     if (roleId) {
-      app.editGroup(groupId, (g) => {
+      app.rooms.editGroup(groupId, (g) => {
         g.roles = g.roles.map((r) => (r.id === roleId ? { ...r, name, color } : r));
       });
       void this.groupAction('', () => invoke('api_update_role', { group: groupId, role: roleId, name, color }));
@@ -468,13 +468,13 @@ class GroupAdmin {
       this.role_editor.delete_armed = roleId;
       return;
     }
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const groupId = group.id;
     const name = group.roles.find((r) => r.id === roleId)?.name ?? '';
     this.role_editor.delete_armed = null;
     if (this.role_editor.editing === roleId) this.cancelRoleEdit();
-    app.editGroup(groupId, (g) => {
+    app.rooms.editGroup(groupId, (g) => {
       g.roles = g.roles.filter((r) => r.id !== roleId);
       g.members = g.members.map((m) => ({ ...m, roles: m.roles.filter((r) => r !== roleId) }));
       g.channels = g.channels.map((c) => ({ ...c, roles: c.roles.filter((r) => r !== roleId) }));
@@ -484,13 +484,13 @@ class GroupAdmin {
 
   /** Gives or takes a custom role (member menu). */
   toggleMemberRole(userId: string, roleId: string) {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const groupId = group.id;
     const member = group.members.find((m) => m.id === userId);
     if (!member) return;
     const roles = member.roles.includes(roleId) ? member.roles.filter((r) => r !== roleId) : [...member.roles, roleId];
-    app.editGroup(groupId, (g) => {
+    app.rooms.editGroup(groupId, (g) => {
       g.members = g.members.map((m) => (m.id === userId ? { ...m, roles } : m));
     });
     void this.groupAction('', () => invoke('api_set_member_roles', { group: groupId, user: userId, roles }));
@@ -507,10 +507,10 @@ class GroupAdmin {
 
   /** Right click on a member's row (`members.rs`): opens the menu when there is anything to do. */
   openMemberMenu(event: MouseEvent, userId: string) {
-    const group = app.selected;
+    const group = app.rooms.selected;
     const member = group?.members.find((m) => m.id === userId);
     if (!group || !member) return;
-    const me = app.me();
+    const me = app.account.me();
     const canManage = group.owner_id === (me ?? '');
     const myRole = group.members.find((m) => m.id === me)?.role ?? '';
     const isMe = me === member.id;
@@ -520,40 +520,40 @@ class GroupAdmin {
     event.preventDefault();
     const menuH = 110 + (givesRoles ? 30 + 32 * group.roles.length : 0);
     const [width, edge] = [230, 8];
-    this.member_menu_x = Math.min(Math.max(event.clientX, edge), Math.max(app.viewport_w - width - edge, edge));
-    this.member_menu_y = Math.min(Math.max(event.clientY, edge), Math.max(app.viewport_h - menuH - edge, edge));
-    app.member_menu = userId;
-    app.member_menu_anim = 0;
+    this.member_menu_x = Math.min(Math.max(event.clientX, edge), Math.max(app.layout.viewportW - width - edge, edge));
+    this.member_menu_y = Math.min(Math.max(event.clientY, edge), Math.max(app.layout.viewportH - menuH - edge, edge));
+    app.dialogs.memberMenu = userId;
+    app.dialogs.memberMenuAnim = 0;
     this.member_kick_confirm = false;
-    app.invite_menu_open = false;
+    app.dialogs.inviteMenuOpen = false;
     animating();
   }
 
   setMemberRole(userId: string, role: 'admin' | 'member') {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group) return;
     const groupId = group.id;
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
     invoke('api_update_member', { group: groupId, user: userId, role }).then(
       () => this.applyMemberRole(groupId, userId, role),
-      (e) => (app.error = String(e)),
+      (e) => (app.account.error = String(e)),
     );
   }
 
   private applyMemberRole(groupId: string, userId: string, role: string) {
-    app.editGroup(groupId, (g) => {
+    app.rooms.editGroup(groupId, (g) => {
       g.members = g.members.map((m) => (m.id === userId ? { ...m, role } : m));
     });
-    if (app.me() === userId) app.groups = app.groups.map((g) => (g.id === groupId ? { ...g, role } : g));
+    if (app.account.me() === userId) app.account.groups = app.account.groups.map((g) => (g.id === groupId ? { ...g, role } : g));
   }
 
   kickMember(userId: string, name: string) {
-    const groupId = app.selected?.id;
+    const groupId = app.rooms.selected?.id;
     if (!groupId) return;
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
     this.member_kick_confirm = false;
     // The room also broadcasts member.removed; removing now keeps the list snappy.
-    app.editGroup(groupId, (g) => (g.members = g.members.filter((m) => m.id !== userId)));
+    app.rooms.editGroup(groupId, (g) => (g.members = g.members.filter((m) => m.id !== userId)));
     void this.groupAction(`${name} foi removido do grupo.`, () => invoke('api_remove_member', { group: groupId, user: userId }));
   }
 
@@ -562,19 +562,19 @@ class GroupAdmin {
   /** Escape and Enter for the dialogs, in `on_key_down`'s order; true when one took the key. */
   onKey(e: KeyboardEvent): boolean {
     if (e.key === 'Escape') {
-      if (app.create_group_open) return false;
+      if (app.dialogs.createGroupOpen) return false;
       if (this.channel_editor) this.closeChannelEditor();
-      else if (app.group_settings_open && app.selected) {
+      else if (app.dialogs.groupSettingsOpen && app.rooms.selected) {
         if (this.role_editor.editing) this.cancelRoleEdit();
         else this.closeGroupSettings();
-      } else if (app.invite_menu_open && !app.settings_open && !app.profile_open) app.invite_menu_open = false;
-      else if (app.member_menu != null && !app.settings_open && !app.profile_open) app.member_menu = null;
+      } else if (app.dialogs.inviteMenuOpen && !app.dialogs.settingsOpen && !app.dialogs.profileOpen) app.dialogs.inviteMenuOpen = false;
+      else if (app.dialogs.memberMenu != null && !app.dialogs.settingsOpen && !app.dialogs.profileOpen) app.dialogs.memberMenu = null;
       else return false;
       return true;
     }
-    if (e.key === 'Enter' && !e.shiftKey && !app.profile_open && !app.settings_open) {
+    if (e.key === 'Enter' && !e.shiftKey && !app.dialogs.profileOpen && !app.dialogs.settingsOpen) {
       if (this.channel_editor) this.saveChannel();
-      else if (app.group_settings_open && app.selected) {
+      else if (app.dialogs.groupSettingsOpen && app.rooms.selected) {
         if (this.group_settings_tab === 'roles') this.saveRole();
         else this.renameSelectedGroup();
       } else return false;
@@ -595,7 +595,7 @@ export const groupAdmin = new GroupAdmin();
 // A group that goes away (deleted, left, kicked) takes its open channel editor and settings along.
 hooks.groupForgotten = (id) => {
   if (groupAdmin.channel_editor?.group_id === id) groupAdmin.closeChannelEditor();
-  if (app.group_settings_open && app.selected?.id === id) groupAdmin.closeGroupSettings();
+  if (app.dialogs.groupSettingsOpen && app.rooms.selected?.id === id) groupAdmin.closeGroupSettings();
 };
 
 // Step the channel editor's fade, and the keys.
@@ -617,29 +617,29 @@ addEventListener(
 $effect.root(() => {
   $effect(() => {
     const editing = groupAdmin.role_editor.editing;
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (editing && group && !group.roles.some((r) => r.id === editing)) untrack(() => groupAdmin.cancelRoleEdit());
   });
   $effect(() => {
     const editor = groupAdmin.channel_editor;
     if (!editor) return;
-    const group = app.selected?.id === editor.group_id ? app.selected : app.group_cache[editor.group_id];
+    const group = app.rooms.selected?.id === editor.group_id ? app.rooms.selected : app.rooms.groupCache[editor.group_id];
     const id = editor.channel_id;
     if (!group || (id && !group.channels.some((c) => c.id === id))) untrack(() => groupAdmin.closeChannelEditor());
   });
   let channels: Channel[] | null = null;
   $effect(() => {
-    const list = app.selected?.channels ?? null;
+    const list = app.rooms.selected?.channels ?? null;
     if (list !== channels) {
       const first = channels === null;
       channels = list;
-      if (!first) untrack(() => app.syncChatRoom());
+      if (!first) untrack(() => app.chat.syncRoom());
     }
   });
   // Each group has its own codes (`select_group` / `go_home` clear it).
   let lastGroup: string | null = null;
   $effect(() => {
-    const id = app.selected?.id ?? null;
+    const id = app.rooms.selected?.id ?? null;
     if (id !== lastGroup) {
       lastGroup = id;
       untrack(() => (groupAdmin.invite_code = null));

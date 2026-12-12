@@ -53,7 +53,7 @@
       {/each}
     </div>
   {/if}
-{:else if extras.dropping && app.chatWritable() && app.features.images}
+{:else if extras.dropping && app.rooms.chatWritable() && app.info.features.images}
     <div
       class="drop"
       style="margin:10px;border-radius:{rad(16)}px;border:2px solid {rgb(p.accent)};background:{withAlpha(p.base, 0.82)}"

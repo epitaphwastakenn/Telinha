@@ -12,7 +12,7 @@
   const selectedMode = $derived(editing ? settingsUi.editor.mode : app.settings.theme);
   const design = $derived(editing ? settingsUi.draftOrLoaded() : settingsUi.currentDesign());
   const auto = $derived(app.settings.auto_theme && !editing);
-  const columns = $derived(app.viewport_w < 900 ? 2 : 4);
+  const columns = $derived(app.layout.viewportW < 900 ? 2 : 4);
 
   const modes: [ThemeMode, string, string][] = [
     ['Light', 'Claro', 'Fundo claro'],
@@ -41,7 +41,7 @@
     <div style="padding:0 2px;display:flex;align-items:center;gap:8px">
       <div style="flex:1 1 0%;min-width:0">
         <div style="font-size:{ts(FONT)}px;font-weight:600">Automático</div>
-        <div class="truncate" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{app.mobile ? 'Segue o sistema' : 'Segue o Windows'}</div>
+        <div class="truncate" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{app.layout.mobile ? 'Segue o sistema' : 'Segue o Windows'}</div>
       </div>
       <Radio on={auto} />
     </div>

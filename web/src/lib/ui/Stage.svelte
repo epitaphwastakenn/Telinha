@@ -10,7 +10,7 @@
   import StreamTile from './stage/StreamTile.svelte';
 
   let { fullscreen = false }: { fullscreen?: boolean } = $props();
-  const cinema = $derived(stage.cinemaActive());
+  const cinema = $derived(stage.controls.cinemaActive());
 
   /** Where the stage is laid out, for the growth of a pin (`stage_area`). */
   let areaW = $state(0);
@@ -22,12 +22,12 @@
   /** How far the other streams are flung, in points. */
   const FLING = 110;
 
-  const streams = $derived(app.streams);
-  const pinned = $derived(stage.focused && streams.some((s) => s.user_id === stage.focused) ? stage.focused : null);
+  const streams = $derived(app.rooms.selectedStreams);
+  const pinned = $derived(stage.tiles.focused && streams.some((s) => s.user_id === stage.tiles.focused) ? stage.tiles.focused : null);
   const growth = $derived.by(() => {
     // Each display frame while it moves.
     void clock.frame;
-    return stage.focusGrowth(fullscreen);
+    return stage.tiles.focusGrowth(fullscreen);
   });
 
   function chunks<T>(list: T[], size: number): T[][] {

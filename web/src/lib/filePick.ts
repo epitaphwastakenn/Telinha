@@ -97,7 +97,7 @@ async function shrunk(file: File): Promise<Uint8Array | null> {
 
 /** The bytes of a picked file, as the byte-taking commands want them. */
 export async function bytesOf(file: File): Promise<BinaryBody> {
-  if (!app.mobile) return new Uint8Array(await file.arrayBuffer());
+  if (!app.layout.mobile) return new Uint8Array(await file.arrayBuffer());
   const small = await shrunk(file).catch(() => null);
   return encodeBinaryBody(small ?? new Uint8Array(await file.arrayBuffer()), true);
 }

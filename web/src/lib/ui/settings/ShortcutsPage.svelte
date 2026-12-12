@@ -90,8 +90,8 @@
   const p = $derived(app.palette);
 
   $effect(() => {
-    stage.hotkeysPaused = settingsUi.recording_shortcut != null;
-    return () => (stage.hotkeysPaused = false);
+    stage.screen.hotkeysPaused = settingsUi.recording_shortcut != null;
+    return () => (stage.screen.hotkeysPaused = false);
   });
 </script>
 

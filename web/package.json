@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --test tests/markup.test.ts tests/slash.test.ts tests/videoFilters.test.ts tests/gifCutout.test.ts tests/server.test.ts tests/variant.test.ts",
+    "test": "node --test tests/markup.test.ts tests/slash.test.ts tests/videoFilters.test.ts tests/gifCutout.test.ts tests/server.test.ts tests/variant.test.ts tests/chatDates.test.ts tests/chatLook.test.ts tests/chatRows.test.ts tests/chatComposer.test.ts tests/chatLayout.test.ts tests/appLayout.test.ts tests/appFriendly.test.ts tests/appChatLogic.test.ts",
     "tauri": "tauri"
   },
   "devDependencies": {

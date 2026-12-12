@@ -18,7 +18,7 @@
     banner,
   }: { fullscreen?: boolean; chatShown?: boolean; cover?: number; banner?: Snippet } = $props();
   const p = $derived(app.palette);
-  const cinema = $derived(stage.cinemaActive());
+  const cinema = $derived(stage.controls.cinemaActive());
   let stageEl = $state<HTMLElement>();
 
   $effect(() => {
@@ -43,7 +43,7 @@
   {/if}
   {#if !fullscreen}{@render banner?.()}{/if}
   <div class="stage-layer" bind:this={stageEl}><Stage {fullscreen} /></div>
-  {#if !fullscreen && !cinema && (app.settings.status_bar || app.sharing) && !app.mobile}
+  {#if !fullscreen && !cinema && (app.settings.status_bar || app.rooms.sharing) && !app.layout.mobile}
     <div class="status-layer"><StatusBar /></div>
   {/if}
 </div>

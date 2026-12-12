@@ -14,7 +14,7 @@
   const speedMul = $derived(Math.min(Math.max(s.weather_speed ?? 80, 25), 150) / 100);
   const still = $derived(s.still_art || s.motion === 0);
 
-  useClockWhen(() => mode > 0 && !still && !app.fullscreen);
+  useClockWhen(() => mode > 0 && !still && !app.window.fullscreen);
 
   type Paint = OffscreenCanvasRenderingContext2D;
   type Draw = CanvasRenderingContext2D;
@@ -232,8 +232,8 @@
 
   $effect(() => {
     const paint = painters[mode - 1];
-    if (!canvas || !paint || app.fullscreen || !app.window_active || isWindowPaused()) return;
-    const [vw, vh] = [app.viewport_w, app.viewport_h];
+    if (!canvas || !paint || app.window.fullscreen || !app.window.active || isWindowPaused()) return;
+    const [vw, vh] = [app.layout.viewportW, app.layout.viewportH];
     const t = (still ? 2.4 : artTime(clock.t)) * speedMul;
     if (vw < 16 || vh < 16) return;
 
@@ -256,7 +256,7 @@
   });
 </script>
 
-{#if mode > 0 && !app.fullscreen}
+{#if mode > 0 && !app.window.fullscreen}
   <div class="inset0" style="pointer-events:none;overflow:hidden">
     <canvas bind:this={canvas} style="width:100%;height:100%;display:block"></canvas>
   </div>

@@ -11,7 +11,7 @@ class PersonalNotes {
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   private load() {
-    const me = app.me();
+    const me = app.account.me();
     if (!me || me === this.owner) return;
     this.save();
     this.owner = me;

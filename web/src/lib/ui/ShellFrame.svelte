@@ -29,7 +29,7 @@
      app from the glass's backdrop filter. -->
 <div
   class="frame shell-frame"
-  class:mobile={app.mobile}
+  class:mobile={app.layout.mobile}
   class:page={mobileShell.page}
   role="presentation"
   use:snap={{ moves: eased, set: (t) => (shift = t) }}

@@ -23,43 +23,43 @@ export function setSettingsToggle(toggle: () => void) {
 }
 
 function stepRoom(by: number) {
-  const group = app.selected;
+  const group = app.rooms.selected;
   if (group && !isDm(group)) {
     const list = [...channelsOf(group, false), ...channelsOf(group, true)];
     if (list.length === 0) return;
-    const current = app.chat.stage_view ? app.stageChannelId() : app.currentTextChannel()?.id;
+    const current = app.rooms.stageView ? app.rooms.stageChannelId() : app.rooms.currentTextChannel()?.id;
     const at = list.findIndex((c) => c.id === current);
-    app.openChannel(list[(at + by + list.length) % list.length].id);
+    app.rooms.openChannel(list[(at + by + list.length) % list.length].id);
     return;
   }
-  const rooms = app.orderedDms().map(({ friend }) => friend.dm_id!);
+  const rooms = app.friends.orderedDms().map(({ friend }) => friend.dm_id!);
   if (rooms.length === 0) return;
   const at = group ? rooms.indexOf(group.id) : -1;
-  app.selectGroup(rooms[at < 0 ? (by > 0 ? 0 : rooms.length - 1) : (at + by + rooms.length) % rooms.length]);
+  app.rooms.selectGroup(rooms[at < 0 ? (by > 0 ? 0 : rooms.length - 1) : (at + by + rooms.length) % rooms.length]);
 }
 
 function stepUnread(by: number) {
   const rooms = [
-    ...app.orderedDms().map(({ friend }) => friend.dm_id!),
-    ...app.groups.flatMap((g) => {
-      const known = app.group_cache[g.id];
+    ...app.friends.orderedDms().map(({ friend }) => friend.dm_id!),
+    ...app.account.groups.flatMap((g) => {
+      const known = app.rooms.groupCache[g.id];
       return known ? channelsOf(known, false).map((c) => `${g.id}/${c.id}`) : [];
     })
   ];
-  const unread = rooms.filter((room) => app.chat.unread[room] && (!app.isMuted(room) || app.chat.mentions[room]));
+  const unread = rooms.filter((room) => app.chat.unread[room] && (!app.account.isMuted(room) || app.chat.mentions[room]));
   if (unread.length === 0) {
     toast('info', 'Nenhuma conversa não lida.');
     return;
   }
-  const at = rooms.indexOf(app.openChatKey() ?? '');
+  const at = rooms.indexOf(app.rooms.openChatKey() ?? '');
   const next = by > 0 ? unread.find((room) => rooms.indexOf(room) > at) ?? unread[0] : [...unread].reverse().find((room) => rooms.indexOf(room) < at) ?? unread[unread.length - 1];
   openRoom(next);
 }
 
 function covered(): boolean {
   return (
-    app.settings_open || app.profile_open || app.share_open || app.create_group_open || app.group_settings_open ||
-    app.invite_menu_open || !!app.friend_menu || !!app.member_menu || !!app.chat.picker || !!extras.viewer || !!extras.menu ||
+    app.dialogs.settingsOpen || app.dialogs.profileOpen || app.dialogs.shareOpen || app.dialogs.createGroupOpen || app.dialogs.groupSettingsOpen ||
+    app.dialogs.inviteMenuOpen || !!app.dialogs.friendMenu || !!app.dialogs.memberMenu || !!app.chat.picker || !!extras.viewer || !!extras.menu ||
     !!profile.full || !!profile.card || !!groupAdmin.channel_editor || quickSwitcher.open || !!roomMenus.menu || inbox.open
   );
 }
@@ -69,7 +69,7 @@ function typeAnywhere(e: KeyboardEvent) {
   if (!paste && (e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1)) return;
   const target = e.target as HTMLElement | null;
   if (target?.closest?.('input, textarea, [contenteditable="true"]')) return;
-  if (app.mobile || app.chat.stage_view || stage.draw_mode != null || !app.chatRoom() || !app.chatWritable() || covered()) return;
+  if (app.layout.mobile || app.rooms.stageView || stage.draw.mode != null || !app.chat.activeRoom() || !app.rooms.chatWritable() || covered()) return;
   composerInput()?.focus();
 }
 
@@ -79,75 +79,75 @@ function stageKey(e: KeyboardEvent): boolean {
   if (covered()) return false;
 
   // Ctrl+Z while drawing undoes the user's most recent stroke on that stream
-  if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'z' && stage.draw_mode) {
-    return stage.undoOwnDrawing(stage.draw_mode);
+  if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'z' && stage.draw.mode) {
+    return stage.draw.undoOwn(stage.draw.mode);
   }
 
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  const group = app.selected;
+  const group = app.rooms.selected;
   const onOpenStage =
-    app.fullscreen ||
-    stage.draw_mode != null ||
-    stage.dmChatHidden() ||
-    !!(group && !isDm(group) && app.chat.stage_view);
+    app.window.fullscreen ||
+    stage.draw.mode != null ||
+    stage.dm.chatHidden() ||
+    !!(group && !isDm(group) && app.rooms.stageView);
   if (!onOpenStage) return false;
   const id =
-    stage.draw_mode ??
-    stage.focused ??
-    app.streams.find((s) => app.watching.has(s.user_id) && s.user_id !== app.me())?.user_id ??
-    app.streams.find((s) => app.watching.has(s.user_id))?.user_id;
+    stage.draw.mode ??
+    stage.tiles.focused ??
+    app.rooms.selectedStreams.find((s) => app.rooms.watching.has(s.user_id) && s.user_id !== app.account.me())?.user_id ??
+    app.rooms.selectedStreams.find((s) => app.rooms.watching.has(s.user_id))?.user_id;
   switch (e.key.toLowerCase()) {
     case 'd':
-      if (!id || !app.watching.has(id)) return false;
-      stage.toggleDrawMode(id);
+      if (!id || !app.rooms.watching.has(id)) return false;
+      stage.draw.toggleMode(id);
       return true;
     case 'l':
-      if (!id || !app.watching.has(id)) return false;
-      stage.toggleLaserMode(id);
+      if (!id || !app.rooms.watching.has(id)) return false;
+      stage.laser.toggleMode(id);
       return true;
     case 'c':
-      if (app.sharing && app.me()) {
-        stage.clearAllDrawings(app.me()!, true);
+      if (app.rooms.sharing && app.account.me()) {
+        stage.draw.clearAll(app.account.me()!, true);
         return true;
       }
       if (!id) return false;
-      stage.clearOwnDrawings(id);
+      stage.draw.clearOwn(id);
       return true;
     case 'f':
-      stage.fullscreenShortcut();
+      stage.tiles.fullscreenShortcut();
       return true;
     case 'm':
       if (!id) return false;
-      stage.toggleStreamMute(id);
+      stage.volume.toggleMute(id);
       return true;
     case 'p':
       if (!id) return false;
-      void stage.togglePip(id);
+      void stage.pip.toggle(id);
       return true;
     case 's':
       if (!id) return false;
-      void stage.printStream(id);
+      void stage.video.printStream(id);
       return true;
     case 'i':
-      stage.toggleStats();
+      stage.video.toggleStats();
       return true;
     case 't':
-      if (!app.fullscreen && !app.mobile) {
-        stage.toggleCinemaMode();
+      if (!app.window.fullscreen && !app.layout.mobile) {
+        stage.controls.toggleCinemaMode();
         return true;
       }
       return false;
     case 'h':
       if (!id) return false;
-      stage.toggleFilterMenu(id, innerWidth / 2, 88);
+      stage.filters.toggleMenu(id, innerWidth / 2, 88);
       return true;
     case 'r':
       if (!id) return false;
-      stage.toggleReactionBar(id);
+      stage.reactions.toggleBar(id);
       return true;
     case 'g':
       if (!id) return false;
-      stage.openGifPicker(id);
+      stage.gifs.openPicker(id);
       return true;
     default:
       return false;
@@ -164,24 +164,24 @@ function textZoom(key: string) {
 
 function shortcut(e: KeyboardEvent): boolean {
   const key = keyOf(e);
-  const modal = app.profile_open || app.share_open || app.create_group_open || groupAdmin.channel_editor != null;
-  const free = !modal && !app.settings_open && !quickSwitcher.open;
+  const modal = app.dialogs.profileOpen || app.dialogs.shareOpen || app.dialogs.createGroupOpen || groupAdmin.channel_editor != null;
+  const free = !modal && !app.dialogs.settingsOpen && !quickSwitcher.open;
   switch (action(app.settings, key, e.ctrlKey, e.shiftKey, e.altKey)) {
     case 'configuracoes':
       if (modal) break;
       if (settingsToggle) settingsToggle();
-      else app.settings_open = !app.settings_open;
+      else app.dialogs.settingsOpen = !app.dialogs.settingsOpen;
       return true;
     case 'pessoas':
-      if (modal || app.settings_open) break;
-      app.toggleMembers();
+      if (modal || app.dialogs.settingsOpen) break;
+      app.layout.toggleMembers();
       return true;
     case 'perfil':
-      if (modal || app.settings_open) break;
+      if (modal || app.dialogs.settingsOpen) break;
       profile.openProfile();
       return true;
     case 'buscar':
-      if (modal || app.settings_open) break;
+      if (modal || app.dialogs.settingsOpen) break;
       quickSwitcher.toggle();
       return true;
     case 'caixa':
@@ -189,7 +189,7 @@ function shortcut(e: KeyboardEvent): boolean {
       inbox.toggle();
       return true;
     case 'buscar-chat': {
-      const room = app.chatRoom();
+      const room = app.chat.activeRoom();
       if (!free || !room) break;
       chatSearch.show(room);
       return true;
@@ -211,26 +211,26 @@ function shortcut(e: KeyboardEvent): boolean {
       stepUnread(1);
       return true;
     case 'compartilhar':
-      if (app.settings_open || app.profile_open) break;
-      if (app.selected) stage.toggleShare();
+      if (app.dialogs.settingsOpen || app.dialogs.profileOpen) break;
+      if (app.rooms.selected) stage.share.toggle();
       return true;
     case 'tela-cheia':
-      stage.fullscreenShortcut();
+      stage.tiles.fullscreenShortcut();
       return true;
     case 'limpar-tela':
-      stage.clearDrawingsOnSharedScreen();
+      stage.draw.clearOnSharedScreen();
       return true;
     case 'anotacoes-tela':
-      stage.toggleScreenAnnotations();
+      stage.screen.toggleAnnotations();
       return true;
   }
   if (e.ctrlKey && !e.altKey && !e.shiftKey && ['=', '+', '-', '0'].includes(e.key)) {
     textZoom(e.key);
     return true;
   }
-  if (e.ctrlKey && !modal && !app.settings_open && /^[1-9]$/.test(key)) {
-    const group = app.groups[Number(key) - 1];
-    if (group) app.selectGroup(group.id);
+  if (e.ctrlKey && !modal && !app.dialogs.settingsOpen && /^[1-9]$/.test(key)) {
+    const group = app.account.groups[Number(key) - 1];
+    if (group) app.rooms.selectGroup(group.id);
     return true;
   }
   return false;
@@ -238,33 +238,33 @@ function shortcut(e: KeyboardEvent): boolean {
 
 export function installKeys(): () => void {
   const down = (e: KeyboardEvent) => {
-    if (app.booting) return;
-    if (app.user && shortcut(e)) {
+    if (app.boot.booting) return;
+    if (app.account.user && shortcut(e)) {
       e.preventDefault();
       return;
     }
-    if (app.user && stageKey(e)) {
+    if (app.account.user && stageKey(e)) {
       e.preventDefault();
       return;
     }
-    if (app.user) typeAnywhere(e);
+    if (app.account.user) typeAnywhere(e);
     if (e.key === 'Escape') {
       // `key`'s order: the friend menu, then the create-group dialog, then draw/laser modes, then the fallbacks.
       if (roomMenus.menu) roomMenus.close();
       else if (inbox.open) inbox.open = false;
       else if (quickSwitcher.open) quickSwitcher.close();
-      else if (app.friend_menu) app.friend_menu = null;
-      else if (app.create_group_open) app.create_group_open = false;
-      else if (stage.moreMenu) stage.closeMoreMenu();
-      else if (stage.stream_menu) stage.closeStreamMenu();
-      else if (stage.filter_menu_stream) stage.closeFilterMenu();
-      else if (stage.gifPlacing) stage.cancelGifPlacing();
-      else if (stage.reaction_bar_stream) stage.reaction_bar_stream = null;
-      else if (stage.draw_mode) stage.toggleDrawMode(stage.draw_mode);
-      else if (stage.laser_mode) stage.toggleLaserMode(stage.laser_mode);
-      else if (stage.cinemaActive()) stage.toggleCinemaMode();
-      else if (app.fullscreen) void stage.toggleFullscreen();
-      else stage.closeStreamMenu();
+      else if (app.dialogs.friendMenu) app.dialogs.friendMenu = null;
+      else if (app.dialogs.createGroupOpen) app.dialogs.createGroupOpen = false;
+      else if (stage.controls.moreMenu) stage.controls.closeMoreMenu();
+      else if (stage.volume.menu) stage.volume.closeMenu();
+      else if (stage.filters.menuStream) stage.filters.closeMenu();
+      else if (stage.gifs.placing) stage.gifs.cancelPlacing();
+      else if (stage.reactions.barStream) stage.reactions.barStream = null;
+      else if (stage.draw.mode) stage.draw.toggleMode(stage.draw.mode);
+      else if (stage.laser.mode) stage.laser.toggleMode(stage.laser.mode);
+      else if (stage.controls.cinemaActive()) stage.controls.toggleCinemaMode();
+      else if (app.window.fullscreen) void stage.tiles.toggleFullscreen();
+      else stage.volume.closeMenu();
     }
   };
   // Bubbling: the dialogs' capture listeners see the key first.

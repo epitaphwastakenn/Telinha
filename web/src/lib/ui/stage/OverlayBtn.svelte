@@ -30,7 +30,7 @@
 
 <div
   class="ob"
-  class:touch={app.mobile}
+  class:touch={app.layout.mobile}
   role="button"
   tabindex="-1"
   use:tipAction={tip}

@@ -29,7 +29,7 @@
   onmousedown={(e) => open && e.button === 0 && onclose()}
   style="z-index:{z};background:{withAlpha(0, 0.36 * anim)};pointer-events:{open ? 'auto' : 'none'}"
 >
-  <div class="slot shell-frame" class:mobile={app.mobile} class:page={mobileShell.page} role="presentation" onmousedown={(e) => e.stopPropagation()} style="transform:translate3d(0, {(1 - eased) * 18}px, 0) scale({0.978 + 0.022 * eased});will-change:transform">
+  <div class="slot shell-frame" class:mobile={app.layout.mobile} class:page={mobileShell.page} role="presentation" onmousedown={(e) => e.stopPropagation()} style="transform:translate3d(0, {(1 - eased) * 18}px, 0) scale({0.978 + 0.022 * eased});will-change:transform">
     <!-- `shell::glass`: the window's frosted glass, inset from the border. -->
     <div
       class="abs"

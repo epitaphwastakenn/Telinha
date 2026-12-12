@@ -28,14 +28,14 @@
   import ProfileShellNavItem from './profile/ProfileShellNavItem.svelte';
   import ProfileThemePicker from './profile/ProfileThemePicker.svelte';
 
-  useClockWhen(() => app.profile_open || app.profile_anim > 0.01);
+  useClockWhen(() => app.dialogs.profileOpen || app.dialogs.profileAnim > 0.01);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
-  const draft = $derived(app.user ? profile.draft() : null);
+  const draft = $derived(app.account.user ? profile.draft() : null);
   const tab = $derived(profile.tab);
   const info = $derived(tabInfo(tab));
   // The card preview only fits beside the editor in a wide window.
-  const wide = $derived(app.viewport_w >= 1080);
+  const wide = $derived(app.layout.viewportW >= 1080);
 </script>
 
 {#snippet label(text: string)}
@@ -50,8 +50,8 @@
   <div class="noshrink" style="margin-top:{top}px;font-size:{ts(FONT_SM - 1)}px;font-weight:600;color:{rgb(p.muted)}">{text}</div>
 {/snippet}
 
-{#if app.profile_anim > 0.01 && draft}
-  <ProfileShell anim={app.profile_anim} onclose={() => profile.closeProfile()}>
+{#if app.dialogs.profileAnim > 0.01 && draft}
+  <ProfileShell anim={app.dialogs.profileAnim} onclose={() => profile.closeProfile()}>
     {#snippet nav()}
       <ShellNavBack onclick={() => profile.closeProfile()} />
       <!-- `shell::nav_header`: who is being configured. -->
@@ -161,7 +161,7 @@
           As mudanças aparecem para todos depois de salvar.
         </div>
         <Btn text="Cancelar" tone="ghost" style="width:110px" onclick={() => profile.closeProfile()} />
-        {#if app.loading}
+        {#if app.account.loading}
           <Btn tone="primary" style="width:130px"><LoadingDots color={0xffffff} /></Btn>
         {:else}
           <Btn glyph={icons.CHECK} text="Salvar perfil" tone="primary" style="width:130px" onclick={() => profile.save()} />

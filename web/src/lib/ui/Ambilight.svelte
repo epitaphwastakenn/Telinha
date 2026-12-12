@@ -8,9 +8,9 @@
 
   const s = $derived(app.settings);
   const source = $derived(ambilight.source);
-  const wanted = $derived((s.ambilight || stage.cinema_mode) && !!source && (main || !app.mobile));
+  const wanted = $derived((s.ambilight || stage.controls.cinemaMode) && !!source && (main || !app.layout.mobile));
   const lit = $derived(wanted && ambilight.zones.active);
-  const gain = $derived((clamp(s.ambilight_intensity ?? 105, 20, 200) / 100) * (stage.cinema_mode ? 1.38 : 1));
+  const gain = $derived((clamp(s.ambilight_intensity ?? 105, 20, 200) / 100) * (stage.controls.cinemaMode ? 1.38 : 1));
   let own = $state.raw<LightBox | null>(null);
 
   function place(box: LightBox) {

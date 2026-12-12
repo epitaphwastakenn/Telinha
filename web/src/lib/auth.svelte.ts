@@ -46,9 +46,9 @@ export function focusField(field: AuthField) {
 }
 
 export function switchAuth(mode: AuthMode) {
-  if (app.loading || auth.recoveryPending) return;
+  if (app.account.loading || auth.recoveryPending) return;
   auth.mode = mode;
-  app.error = null;
+  app.account.error = null;
   auth.password = '';
   auth.passwordConfirm = '';
   auth.recoveryInput = '';
@@ -56,9 +56,9 @@ export function switchAuth(mode: AuthMode) {
 }
 
 export function switchEntry(entry: AuthEntry) {
-  if (app.loading) return;
+  if (app.account.loading) return;
   auth.entry = entry;
-  app.error = null;
+  app.account.error = null;
   focusField('target');
 }
 
@@ -69,38 +69,38 @@ interface Joined {
 
 async function enterServer(joined: Joined) {
   const info = await invoke<{ servers: string[] }>('app_info');
-  app.server = joined.server;
-  app.servers = info.servers;
-  app.configured = true;
-  app.picking = false;
+  app.info.server = joined.server;
+  app.info.servers = info.servers;
+  app.info.configured = true;
+  app.info.picking = false;
   auth.target = '';
   if (await invoke<boolean>('session_load')) {
-    app.loading = false;
-    void app.load();
+    app.account.loading = false;
+    void app.account.load();
     return;
   }
-  app.loading = false;
+  app.account.loading = false;
   auth.invite = joined.code ?? '';
   auth.mode = joined.code && auth.entry === 'invite' ? 'Register' : 'Login';
   focusField('username');
 }
 
 async function joinServer(job: () => Promise<Joined>) {
-  if (app.loading) return;
-  app.loading = true;
-  app.error = null;
+  if (app.account.loading) return;
+  app.account.loading = true;
+  app.account.error = null;
   try {
     await enterServer(await job());
   } catch (e) {
-    app.error = String(e);
-    app.loading = false;
+    app.account.error = String(e);
+    app.account.loading = false;
   }
 }
 
 export function connectServer() {
   if (!auth.target.trim()) return;
   if (auth.entry === 'account' && !isAddress(auth.target)) {
-    app.error = 'Digite o endereço completo da comunidade, como suacomunidade.workers.dev.';
+    app.account.error = 'Digite o endereço completo da comunidade, como suacomunidade.workers.dev.';
     return;
   }
   void joinServer(() => invoke<Joined>('server_connect', { target: auth.target }));
@@ -111,18 +111,18 @@ export function selectServer(server: string) {
 }
 
 export function keepServer() {
-  if (!app.server) return;
-  const server = app.server;
+  if (!app.info.server) return;
+  const server = app.info.server;
   void joinServer(() => Promise.resolve({ server, code: null }));
 }
 
 async function inviteCode(invite: string): Promise<string> {
   const read = readInvite(invite);
-  if (!read.host || (app.server && read.host === serverHost(app.server))) return read.code;
+  if (!read.host || (app.info.server && read.host === serverHost(app.info.server))) return read.code;
   const joined = await invoke<Joined>('server_connect', { target: invite });
   const info = await invoke<{ servers: string[] }>('app_info');
-  app.server = joined.server;
-  app.servers = info.servers;
+  app.info.server = joined.server;
+  app.info.servers = info.servers;
   return joined.code ?? read.code;
 }
 
@@ -131,17 +131,17 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
 export async function submitAuth() {
   if (auth.mode === 'Community') return connectServer();
   if (auth.mode === 'Create') return;
-  if (app.loading || auth.recoveryPending || !app.configured) return;
+  if (app.account.loading || auth.recoveryPending || !app.info.configured) return;
   const mode = auth.mode;
   if (mode === 'Recover') {
     if (bytes(auth.password) < 8 || auth.password !== auth.passwordConfirm) {
-      app.error = 'Use pelo menos 8 caracteres e confirme a mesma senha.';
+      app.account.error = 'Use pelo menos 8 caracteres e confirme a mesma senha.';
       return;
     }
     auth.recoveryPending = true;
   }
-  app.loading = true;
-  app.error = null;
+  app.account.loading = true;
+  app.account.error = null;
   const { username, password, displayName, invite, recoveryInput } = auth;
   try {
     if (mode === 'Recover') {
@@ -159,12 +159,12 @@ export async function submitAuth() {
     auth.password = '';
     auth.invite = '';
     auth.recoveryCode = session.recovery_code;
-    app.loading = false;
-    app.user = session.user;
-    void app.load();
+    app.account.loading = false;
+    app.account.user = session.user;
+    void app.account.load();
   } catch (e) {
-    app.error = String(e);
-    app.loading = false;
+    app.account.error = String(e);
+    app.account.loading = false;
     auth.recoveryPending = false;
   }
 }
@@ -172,15 +172,15 @@ export async function submitAuth() {
 /** `Message::Recovery(Ok)` when signed out: the password was reset. */
 function onRecovered(code: string) {
   auth.recoveryPending = false;
-  app.loading = false;
+  app.account.loading = false;
   auth.password = '';
   auth.passwordConfirm = '';
   auth.recoveryInput = '';
   auth.recoveryCode = code;
-  if (!app.user) {
+  if (!app.account.user) {
     // (`api.clear_session()`: `api_recover` never adopts a session, so nothing is left to clear.)
     auth.mode = 'Login';
-    app.error = 'Senha redefinida. Entre com sua nova senha.';
+    app.account.error = 'Senha redefinida. Entre com sua nova senha.';
     focusField('password');
   }
 }
@@ -190,7 +190,7 @@ function onRecovered(code: string) {
  * the modal and returns it. Throws the server's error text, which the profile shows itself.
  */
 export async function renewRecoveryCode(password: string): Promise<string> {
-  if (app.loading || auth.recoveryPending) throw new Error('');
+  if (app.account.loading || auth.recoveryPending) throw new Error('');
   auth.recoveryPending = true;
   try {
     const code = await invoke<string>('api_renew_recovery_code', { password });

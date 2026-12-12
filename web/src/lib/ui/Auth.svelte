@@ -18,7 +18,7 @@
 
   const p = $derived(app.palette);
   const anim = $derived(easeOutCubic(auth.anim));
-  const busy = $derived(app.loading || auth.recoveryPending);
+  const busy = $derived(app.account.loading || auth.recoveryPending);
   const mode = $derived(auth.mode);
   const registering = $derived(mode === 'Register' || mode === 'Bootstrap');
   const account = $derived(auth.entry === 'account');
@@ -42,7 +42,7 @@
       case 'Register':
         return ['Criar conta', 'Você precisa de um convite de um grupo'];
       case 'Community':
-        if (app.configured) {
+        if (app.info.configured) {
           return account
             ? ['Trocar de comunidade', 'Digite o endereço da comunidade ou escolha uma em que você já entrou.']
             : ['Trocar de comunidade', 'Cole o link de um convite ou escolha uma comunidade em que você já entrou.'];
@@ -74,11 +74,11 @@
 
   function leaveCreate() {
     if (setup.working) return;
-    app.error = null;
+    app.account.error = null;
     if (!previousStage()) switchAuth('Community');
   }
-  const others = $derived(app.servers.filter((server) => server !== app.server));
-  const positive = $derived(app.error?.startsWith('Senha redefinida') ?? false);
+  const others = $derived(app.info.servers.filter((server) => server !== app.info.server));
+  const positive = $derived(app.account.error?.startsWith('Senha redefinida') ?? false);
   const errorColor = $derived(positive ? p.green : p.danger);
 
   let width = $state(0);
@@ -93,7 +93,7 @@
   });
 
   onMount(() => {
-    if (!app.configured || app.picking) auth.mode = 'Community';
+    if (!app.info.configured || app.info.picking) auth.mode = 'Community';
     focusField(auth.mode === 'Community' ? 'target' : 'username');
   });
 
@@ -204,7 +204,7 @@
         {/if}
         {/if}
 
-        {#if app.error}
+        {#if app.account.error}
           <div
             class="error"
             style="border-radius:{rad(10)}px;background:{withAlpha(errorColor, 0.1)};border:1px solid {withAlpha(errorColor, 0.4)}"
@@ -212,7 +212,7 @@
             <div style="margin-top:1px;color:{rgb(errorColor)}">
               <Icon glyph={positive ? icons.SUCCESS : icons.ERROR} size={13} />
             </div>
-            <div style="flex:1 1 0%;min-width:0;font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.text)}">{app.error}</div>
+            <div style="flex:1 1 0%;min-width:0;font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.text)}">{app.account.error}</div>
           </div>
         {/if}
 
@@ -235,7 +235,7 @@
           {/if}
         {:else if mode === 'Community'}
           <Btn tone="secondary" glyph={icons.ADD} text="Criar minha comunidade" onclick={() => switchAuth('Create')} style="height:36px" />
-          {#if app.configured}
+          {#if app.info.configured}
             <Btn tone="ghost" glyph={icons.BACK} text="Voltar" onclick={keepServer} style="height:30px" />
           {/if}
         {:else if mode === 'Register'}
@@ -245,9 +245,9 @@
         {:else}
           <Btn tone="ghost" glyph={icons.BACK} text="Voltar para o login" onclick={() => switchAuth('Login')} style="height:30px" />
         {/if}
-        {#if app.server && (mode === 'Login' || mode === 'Register')}
+        {#if app.info.server && (mode === 'Login' || mode === 'Register')}
           <div class="community" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)};border-top:1px solid {rgba(p.glass_border)}">
-            <div class="truncate" style="flex:1 1 0%;min-width:0">Comunidade: {serverHost(app.server)}</div>
+            <div class="truncate" style="flex:1 1 0%;min-width:0">Comunidade: {serverHost(app.info.server)}</div>
             <Btn tone="ghost" text="Trocar" onclick={() => switchAuth('Community')} style="height:26px;padding:0 8px" />
           </div>
         {/if}

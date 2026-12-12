@@ -13,7 +13,7 @@
   import RoleDot from './RoleDot.svelte';
 
   const p = $derived(app.palette);
-  const group = $derived(app.selected!);
+  const group = $derived(app.rooms.selected!);
   const admins = $derived(group.members.filter((m) => m.role === 'admin').length);
   const people = (n: number) => (n === 0 ? 'ninguém' : n === 1 ? '1 pessoa' : `${n} pessoas`);
   const editor = $derived(groupAdmin.role_editor);
@@ -123,7 +123,7 @@
     </div>
   </div>
   <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
-    Para dar um cargo a alguém, {app.mobile ? 'segure o dedo' : 'clique com o botão direito'} na pessoa em Pessoas. Para escolher quem fala em um canal, use a engrenagem ao lado do nome dele.
+    Para dar um cargo a alguém, {app.layout.mobile ? 'segure o dedo' : 'clique com o botão direito'} na pessoa em Pessoas. Para escolher quem fala em um canal, use a engrenagem ao lado do nome dele.
   </div>
 </div>
 

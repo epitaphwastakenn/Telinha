@@ -12,8 +12,8 @@
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const friend = $derived(app.friend_menu ? app.friend(app.friend_menu) : undefined);
-  const anim = $derived(easeOutCubic(app.friend_menu_anim));
+  const friend = $derived(app.dialogs.friendMenu ? app.friends.friend(app.dialogs.friendMenu) : undefined);
+  const anim = $derived(easeOutCubic(app.dialogs.friendMenuAnim));
   const confirm = $derived(friends.friend_remove_confirm);
 
   function remove() {
@@ -44,35 +44,35 @@
   <div
     class="backdrop"
     role="presentation"
-    onpointerdown={() => (app.friend_menu = null)}
+    onpointerdown={() => (app.dialogs.friendMenu = null)}
   >
     <div
       class="menu"
       role="presentation"
       onpointerdown={(e) => e.button === 0 && e.stopPropagation()}
-      style="left:{friends.friend_menu_x}px;top:{friends.friend_menu_y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.friend_menu_anim};border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
+      style="left:{friends.friend_menu_x}px;top:{friends.friend_menu_y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.dialogs.friendMenuAnim};border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
     >
       {@render item(line.MESSAGE, 'Abrir conversa', p.text, false, false, () => {
-        app.friend_menu = null;
+        app.dialogs.friendMenu = null;
         friends.openDm(friend.user.id);
       })}
       {@render item(line.USER_CHECK, 'Ver perfil', p.text, false, false, () => {
         const [x, y] = [friends.friend_menu_x, friends.friend_menu_y];
-        app.friend_menu = null;
+        app.dialogs.friendMenu = null;
         hooks.openProfileCard(friend.user.id, x, y);
       })}
       {#if friend.dm_id}
         {@const room = friend.dm_id}
-        {@const muted = app.isMuted(room)}
+        {@const muted = app.account.isMuted(room)}
         {@const pinned = app.settings.pinned_dms.includes(room)}
         {@render item(pinned ? line.pinOff : line.pin, pinned ? 'Desafixar conversa' : 'Fixar no topo', p.text, false, false, () => {
-          app.togglePinDm(room);
-          app.friend_menu = null;
+          app.account.togglePinDm(room);
+          app.dialogs.friendMenu = null;
         })}
         {@render item(muted ? line.bell : line.bellOff, muted ? 'Reativar avisos' : 'Silenciar conversa', p.text, false, false, () => {
           if (muted) {
-            app.unmuteRoom(room);
-            app.friend_menu = null;
+            app.account.unmuteRoom(room);
+            app.dialogs.friendMenu = null;
           } else roomMenus.openRoom(room, friend.user.display_name, friends.friend_menu_x, friends.friend_menu_y);
         })}
       {/if}

@@ -33,10 +33,10 @@
     const r = menu.trigger.getBoundingClientRect();
     // Opens upward when there is no room below the button.
     const height = Math.min(menu.items.length * 34 + 10, 340);
-    const up = r.bottom + 6 + height > app.viewport_h - 8 && r.top - 6 - height > 8;
+    const up = r.bottom + 6 + height > app.layout.viewportH - 8 && r.top - 6 - height > 8;
     // Options arrive one after the other.
     const entries = menu.items.map((_, i) => (e == null ? 1 : easeOutCubic(Math.min(Math.max((e - i * 0.025) / OPEN_SECONDS, 0), 1))));
-    const left = Math.min(Math.max(r.left, 8), Math.max(app.viewport_w - 8 - r.width, 8));
+    const left = Math.min(Math.max(r.left, 8), Math.max(app.layout.viewportW - 8 - r.width, 8));
     return { r, up, shown, entries, left };
   });
 </script>
@@ -45,7 +45,7 @@
   {@const { r, up, shown, entries, left } = view}
   <div
     class="anchor"
-    style="left:{left}px;{up ? `bottom:${app.viewport_h - r.top + 6}px;` : `top:${r.bottom + 6}px;`}"
+    style="left:{left}px;{up ? `bottom:${app.layout.viewportH - r.top + 6}px;` : `top:${r.bottom + 6}px;`}"
   >
     <div
       class="list scroll-y"

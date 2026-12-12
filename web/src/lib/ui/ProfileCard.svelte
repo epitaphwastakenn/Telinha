@@ -21,18 +21,18 @@
   const info = $derived(card ? profileInfo(card.user_id) : null);
   // Buttons sit on the card, so they take its (possibly themed) colors.
   const cp = $derived(info ? cardPalette(info, p) : p);
-  const isMe = $derived(!!card && app.me() === card.user_id);
+  const isMe = $derived(!!card && app.account.me() === card.user_id);
   let height = $state(0);
 
   /** The friendship button under someone else's card (`card_friend_actions`). */
   const friendAction = $derived.by((): null | { kind: 'message' | 'accept' | 'pending' | 'add'; name?: string; username?: string } => {
     if (!card || isMe) return null;
     const id = card.user_id;
-    if (app.friend(id)) return { kind: 'message' };
-    const request = app.friends.incoming.find((r) => r.user.id === id);
+    if (app.friends.friend(id)) return { kind: 'message' };
+    const request = app.friends.list.incoming.find((r) => r.user.id === id);
     if (request) return { kind: 'accept', name: request.user.display_name };
-    if (app.friends.outgoing.some((r) => r.user.id === id)) return { kind: 'pending' };
-    const username = app.selected?.members.find((m) => m.id === id)?.username;
+    if (app.friends.list.outgoing.some((r) => r.user.id === id)) return { kind: 'pending' };
+    const username = app.rooms.selected?.members.find((m) => m.id === id)?.username;
     return username ? { kind: 'add', username } : null;
   });
 
@@ -42,7 +42,7 @@
     if (!card) return { x: 0, y: 0 };
     const [width, edge] = [CARD_W, 10];
     const h = height > 0 ? height : 360;
-    const [vw, vh] = [app.viewport_w, app.viewport_h];
+    const [vw, vh] = [app.layout.viewportW, app.layout.viewportH];
     const left = card.x + 12 + width < vw - edge ? card.x + 12 : card.x - 12 - width;
     const x = Math.min(Math.max(left, edge), Math.max(vw - width - edge, edge));
     const y = Math.max(Math.min(card.y - 60, vh - h - edge), 50);

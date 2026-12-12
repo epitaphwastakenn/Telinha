@@ -14,8 +14,8 @@
   const PARALLAX_MAX = 0.06;
   const s = $derived(app.settings);
   const p = $derived(app.palette);
-  const W = $derived(app.viewport_w);
-  const H = $derived(app.viewport_h);
+  const W = $derived(app.layout.viewportW);
+  const H = $derived(app.layout.viewportH);
 
   /** The theme's gradient as it shows now. */
   const paint = $derived.by(() => {
@@ -66,7 +66,7 @@
       );
       if (wanted?.file === file) {
         // A new photo fades in; a new look of the same one just swaps.
-        if (photo?.file !== file) app.photo_fade = 0;
+        if (photo?.file !== file) app.motion.photoFade = 0;
         photo = { file, key, ...pic };
       }
     } catch (error) {
@@ -127,7 +127,7 @@
   });
 
   const shown = $derived(s.backdrop && photo && photo.file === s.backdrop.file ? photo : null);
-  const fadeIn = $derived(easeOutCubic(app.photo_fade));
+  const fadeIn = $derived(easeOutCubic(app.motion.photoFade));
 
   const frame = $derived.by(() => {
     const b = s.backdrop;
@@ -136,7 +136,7 @@
     const room = 1 + drift * 2;
     const scale = ((Math.max(W / shown.width, H / shown.height) * Math.min(Math.max(b.zoom, 100), 250)) / 100) * room;
     const [w, h] = [shown.width * scale, shown.height * scale];
-    const [dx, dy] = b.parallax ? app.parallax : [0, 0];
+    const [dx, dy] = b.parallax ? app.motion.parallax : [0, 0];
     return {
       x: ((W - w) * Math.min(b.x, 100)) / 100 - dx * W * drift,
       y: ((H - h) * Math.min(b.y, 100)) / 100 - dy * H * drift,

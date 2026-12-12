@@ -50,7 +50,7 @@
       {@render swatch(
         color,
         current === color,
-        app.mobile ? 'Segure para remover' : 'Clique direito para remover',
+        app.layout.mobile ? 'Segure para remover' : 'Clique direito para remover',
         (e) => settingsUi.pickAccent(color, e.clientX, e.clientY),
         () => settingsUi.removeSavedAccent(color),
       )}

@@ -2,13 +2,13 @@
 <script lang="ts">
   import { app } from '../../state.svelte';
   import {
-    ANNOTATION_SIZES,
-    AUDIO_SELECTED,
-    LASER_STYLES,
-    LASER_TRAIL_LENGTHS,
-    PING_DURATIONS,
-    PING_STYLES,
-    STAGE_PALETTE,
+    annotationSizes,
+    audioModeSelected,
+    laserStyles,
+    laserTrailLengths,
+    pingDurations,
+    pingStyles,
+    stagePalette,
     stage,
   } from '../../stage.svelte';
   import { bitrate, FPS_VALUES, RESOLUTIONS } from '../../settingsModel';
@@ -62,7 +62,7 @@
       id="default-res"
       items={['360p', '480p', '720p', '1080p', '1440p']}
       selected={s.share_resolution}
-      onpick={(i) => stage.setLiveResolution(i)}
+      onpick={(i) => stage.share.setLiveResolution(i)}
     />
   </Card>
   <Card>
@@ -72,7 +72,7 @@
       id="default-fps"
       items={['15 FPS', '30 FPS', '60 FPS']}
       selected={s.share_fps}
-      onpick={(i) => stage.setLiveFps(i)}
+      onpick={(i) => stage.share.setLiveFps(i)}
     />
   </Card>
   <Card>
@@ -93,9 +93,9 @@
       items={['Sem áudio', 'Todos os apps', 'Escolher apps', 'Tocando agora']}
       selected={s.share_audio}
       onpick={(i) => {
-        stage.setLiveAudioMode(i);
-        if (app.sharing && i === AUDIO_SELECTED && stage.share_audio_selected.length === 0) {
-          stage.openLiveShareModal();
+        stage.share.setLiveAudioMode(i);
+        if (app.rooms.sharing && i === audioModeSelected && stage.share.audioSelected.length === 0) {
+          stage.share.openLiveModal();
         }
       }}
     />
@@ -121,7 +121,7 @@
           >
             Automática
           </button>
-          {#each STAGE_PALETTE as swatch (swatch)}
+          {#each stagePalette as swatch (swatch)}
             {@const active = s.annotation_color === swatch}
             <button
               type="button"
@@ -137,7 +137,7 @@
           <label
             class="custom-color-label"
             title="Escolher outra cor"
-            style="width:24px;height:24px;border-radius:9999px;border:1px dashed {rgba(p.glass_border)};background:{s.annotation_color !== null && !STAGE_PALETTE.includes(s.annotation_color) ? rgb(s.annotation_color) : rgba(p.glass_elevated)}"
+            style="width:24px;height:24px;border-radius:9999px;border:1px dashed {rgba(p.glass_border)};background:{s.annotation_color !== null && !stagePalette.includes(s.annotation_color) ? rgb(s.annotation_color) : rgba(p.glass_elevated)}"
           >
             <input
               type="color"
@@ -160,7 +160,7 @@
         title="Estilo do ping"
         description="Formato visual quando você clica na transmissão para chamar atenção."
         id="ping-style"
-        items={PING_STYLES}
+        items={pingStyles}
         selected={s.ping_style ?? 0}
         onpick={(i) =>
           save(() => {
@@ -172,7 +172,7 @@
         title="Estilo do apontador laser"
         description="Aparência do feixe e do rastro ao apontar na tela."
         id="laser-style"
-        items={LASER_STYLES}
+        items={laserStyles}
         selected={s.laser_style ?? 0}
         onpick={(i) =>
           save(() => {
@@ -184,7 +184,7 @@
         title="Tamanho máximo do rastro do laser"
         description="Limite do comprimento da trilha deixada pelo apontador laser para não poluir a tela."
         id="laser-trail-length"
-        items={LASER_TRAIL_LENGTHS}
+        items={laserTrailLengths}
         selected={s.laser_trail_length ?? 1}
         onpick={(i) =>
           save(() => {
@@ -196,7 +196,7 @@
         title="Tamanho dos pings e lasers"
         description="Escala visual dos efeitos no palco e na tela compartilhada."
         id="annotation-size"
-        items={ANNOTATION_SIZES}
+        items={annotationSizes}
         selected={s.annotation_size ?? 1}
         onpick={(i) =>
           save(() => {
@@ -208,7 +208,7 @@
         title="Duração do ping"
         description="Quanto tempo cada ping permanece visível na tela."
         id="ping-duration"
-        items={PING_DURATIONS}
+        items={pingDurations}
         selected={s.ping_duration ?? 1}
         onpick={(i) =>
           save(() => {
@@ -267,8 +267,8 @@
         save(() => {
           app.settings.show_floating_reactions = !app.settings.show_floating_reactions;
           if (!app.settings.show_floating_reactions) {
-            stage.stage_reactions = {};
-            stage.stage_combos = {};
+            stage.reactions.items = {};
+            stage.reactions.combos = {};
           }
         })}
     />
@@ -279,10 +279,10 @@
       toggle={() => {
         app.settings.show_stage_annotations = !app.settings.show_stage_annotations;
         if (!app.settings.show_stage_annotations) {
-          stage.stage_pings = {};
-          stage.stage_lasers = {};
-          stage.laser_mode = null;
-          stage.draw_mode = null;
+          stage.pings.items = {};
+          stage.laser.lasers = {};
+          stage.laser.mode = null;
+          stage.draw.mode = null;
         }
       }}
     />
@@ -292,8 +292,8 @@
       on={s.show_screen_annotations}
       toggle={() => {
         app.settings.show_screen_annotations = !app.settings.show_screen_annotations;
-        if (!app.settings.show_screen_annotations) stage.clearScreenAnnotations();
-        else stage.syncScreenDrawings();
+        if (!app.settings.show_screen_annotations) stage.screen.clearAnnotations();
+        else stage.draw.syncScreen();
       }}
     />
     <ToggleRow

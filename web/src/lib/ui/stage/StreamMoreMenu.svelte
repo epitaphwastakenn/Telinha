@@ -13,22 +13,22 @@
 
   const width = 288;
   const p = $derived(app.palette);
-  const menu = $derived(stage.moreMenu);
+  const menu = $derived(stage.controls.moreMenu);
   const id = $derived(menu?.stream ?? '');
-  const me = $derived(app.me());
+  const me = $derived(app.account.me());
   const isMe = $derived(!!id && me === id);
-  const frame = $derived(!!stage.frames[id]);
-  const watching = $derived(app.watching.has(id));
-  const dm = $derived(!!app.selected && isDm(app.selected));
-  const filterLabel = $derived(id ? filterBadgeLabel(stage.filterOf(id)) : null);
-  const drawCount = $derived(id ? stage.drawingCount(id) : 0);
-  const myDrawCount = $derived(id ? stage.ownDrawingCount(id) : 0);
-  const access = $derived(stage.drawAccess());
-  const allowed = $derived(stage.drawAllowedList());
+  const frame = $derived(!!stage.video.frames[id]);
+  const watching = $derived(app.rooms.watching.has(id));
+  const dm = $derived(!!app.rooms.selected && isDm(app.rooms.selected));
+  const filterLabel = $derived(id ? filterBadgeLabel(stage.filters.of(id)) : null);
+  const drawCount = $derived(id ? stage.draw.count(id) : 0);
+  const myDrawCount = $derived(id ? stage.draw.ownCount(id) : 0);
+  const access = $derived(stage.draw.access());
+  const allowed = $derived(stage.draw.allowedList());
   const people = $derived.by(() => {
-    const room = app.sharing_group ?? app.selected?.id;
-    const group = room && app.selected?.id === room ? app.selected : room ? app.group_cache[room] : null;
-    const online = new Set(room ? (app.room_online[room] ?? []) : []);
+    const room = app.rooms.sharingGroup ?? app.rooms.selected?.id;
+    const group = room && app.rooms.selected?.id === room ? app.rooms.selected : room ? app.rooms.groupCache[room] : null;
+    const online = new Set(room ? (app.rooms.online[room] ?? []) : []);
     return (group?.members ?? [])
       .filter((m) => m.id !== me)
       .map((m) => ({ id: m.id, name: m.display_name, online: online.has(m.id) }))
@@ -36,8 +36,8 @@
   });
 
   let height = $state(0);
-  const left = $derived(Math.min(Math.max((menu?.x ?? 0) - width, 12), Math.max(app.viewport_w - width - 12, 12)));
-  const top = $derived(Math.max(Math.min(menu?.up ? menu.y - height - 8 : (menu?.y ?? 0) + 8, app.viewport_h - height - 12), 12));
+  const left = $derived(Math.min(Math.max((menu?.x ?? 0) - width, 12), Math.max(app.layout.viewportW - width - 12, 12)));
+  const top = $derived(Math.max(Math.min(menu?.up ? menu.y - height - 8 : (menu?.y ?? 0) + 8, app.layout.viewportH - height - 12), 12));
 </script>
 
 {#snippet row(icon: string, label: string, keys: string | null, on: boolean | null, danger: boolean, onpick: () => void)}
@@ -49,7 +49,7 @@
   >
     <LineIcon name={icon} size={15} color={rgb(danger ? p.danger : on ? p.accent : p.muted)} />
     <span class="truncate" style="flex:1 1 0%;text-align:left">{label}</span>
-    {#if keys && !app.mobile}
+    {#if keys && !app.layout.mobile}
       <span class="key" style="border-radius:{rad(5)}px;font-size:{ts(10)}px;color:{rgb(p.muted)};border:1px solid {rgba(p.glass_border)}">{keys}</span>
     {/if}
     {#if on != null}<Switch {on} />{/if}
@@ -60,7 +60,7 @@
   <div
     class="backdrop"
     role="presentation"
-    onmousedown={() => stage.closeMoreMenu()}
+    onmousedown={() => stage.controls.closeMoreMenu()}
     oncontextmenu={(e) => e.preventDefault()}
   ></div>
   <div
@@ -72,33 +72,33 @@
     style="left:{left}px;top:{top}px;width:{width}px;border-radius:{rad(14)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};color:{rgb(p.text)};transform-origin:{menu.up ? 'bottom' : 'top'} right"
   >
     {#if watching && frame}
-      {@render row(line.LIVE, 'Apontador laser', 'L', stage.laser_mode === id, false, () => {
-        stage.toggleLaserMode(id);
-        stage.closeMoreMenu();
+      {@render row(line.LIVE, 'Apontador laser', 'L', stage.laser.mode === id, false, () => {
+        stage.laser.toggleMode(id);
+        stage.controls.closeMoreMenu();
       })}
     {/if}
     {#if frame}
-      {@render row(line.image, 'Mandar GIF na tela', 'G', null, false, () => stage.openGifPicker(id))}
-      {@render row(line.SUN_DIM, filterLabel ? `Imagem · ${filterLabel}` : 'Imagem e Anti-HDR', 'H', null, false, () => stage.toggleFilterMenu(id, menu.x - 140, menu.y))}
-      {#if !app.fullscreen && !app.mobile}
-        {@render row(line.CINEMA, 'Modo Cinema', 'T', stage.cinema_mode, false, () => stage.toggleCinemaMode())}
+      {@render row(line.image, 'Mandar GIF na tela', 'G', null, false, () => stage.gifs.openPicker(id))}
+      {@render row(line.SUN_DIM, filterLabel ? `Imagem · ${filterLabel}` : 'Imagem e Anti-HDR', 'H', null, false, () => stage.filters.toggleMenu(id, menu.x - 140, menu.y))}
+      {#if !app.window.fullscreen && !app.layout.mobile}
+        {@render row(line.CINEMA, 'Modo Cinema', 'T', stage.controls.cinemaMode, false, () => stage.controls.toggleCinemaMode())}
       {/if}
       {@render row(line.camera, 'Capturar print', 'S', null, false, () => {
-        void stage.printStream(id);
-        stage.closeMoreMenu();
+        void stage.video.printStream(id);
+        stage.controls.closeMoreMenu();
       })}
-      {@render row(line.stats, 'Estatísticas', 'I', app.settings.stream_stats, false, () => stage.toggleStats())}
+      {@render row(line.stats, 'Estatísticas', 'I', app.settings.stream_stats, false, () => stage.video.toggleStats())}
     {/if}
-    {#if dm && !app.fullscreen}
-      {@render row(app.chat.dm_hidden ? line.MESSAGE : line.MESSAGE_OFF, app.chat.dm_hidden ? 'Mostrar o chat' : 'Esconder o chat', null, null, false, () => {
-        stage.toggleDmChat();
-        stage.closeMoreMenu();
+    {#if dm && !app.window.fullscreen}
+      {@render row(app.chat.dmHidden ? line.MESSAGE : line.MESSAGE_OFF, app.chat.dmHidden ? 'Mostrar o chat' : 'Esconder o chat', null, null, false, () => {
+        stage.dm.toggleChat();
+        stage.controls.closeMoreMenu();
       })}
     {/if}
     {#if !isMe && myDrawCount > 0}
       {@render row(line.ERASER, `Apagar meus desenhos (${myDrawCount})`, 'C', null, true, () => {
-        stage.clearOwnDrawings(id);
-        stage.closeMoreMenu();
+        stage.draw.clearOwn(id);
+        stage.controls.closeMoreMenu();
       })}
     {/if}
 
@@ -109,7 +109,7 @@
           <LineIcon name={line.PENCIL} size={13} color={rgb(p.muted)} />
           <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Quem pode desenhar e mandar GIFs</div>
         </div>
-        <Segmented items={drawAccessLabels} selected={access} onpick={(i) => stage.setDrawAccess(i)} />
+        <Segmented items={drawAccessLabels} selected={access} onpick={(i) => stage.draw.setAccess(i)} />
         {#if access === 1}
           <div class="people">
             {#each people as person (person.id)}
@@ -117,7 +117,7 @@
               <button
                 type="button"
                 class="person"
-                onclick={() => stage.toggleDrawAllowed(person.id)}
+                onclick={() => stage.draw.toggleAllowed(person.id)}
                 style="border-radius:{rad(8)}px;font-size:{ts(FONT_SM)}px;color:{rgb(p.text)};--hover:{hover(p)}"
               >
                 <Avatar user={person.id} version={avatarVersion(person.id)} size={22} />
@@ -139,7 +139,7 @@
           Cada desenho some sozinho depois de 20 segundos, e cada GIF toca uma vez, por até 5 segundos, e some.
         </div>
         {#if drawCount > 0}
-          {@render row(line.ERASER, `Limpar todos os desenhos (${drawCount})`, 'C', null, true, () => stage.clearAllDrawings(id, true))}
+          {@render row(line.ERASER, `Limpar todos os desenhos (${drawCount})`, 'C', null, true, () => stage.draw.clearAll(id, true))}
         {/if}
       </div>
     {/if}

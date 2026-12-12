@@ -7,9 +7,9 @@
   import ToastStack from './ToastStack.svelte';
 
   $effect(() => {
-    if (app.user && app.error) {
-      const error = app.error;
-      app.error = null;
+    if (app.account.user && app.account.error) {
+      const error = app.account.error;
+      app.account.error = null;
       toast('error', error);
     }
   });

@@ -141,12 +141,12 @@ export function closeChangelog() {
  * started this process). A fresh install (nothing recorded) just records the version.
  */
 export function checkChangelog(updatedFrom: string | null = null) {
-  if (!app.user || app.booting || changelog.checked || !app.version) return;
+  if (!app.account.user || app.boot.booting || changelog.checked || !app.info.version) return;
   changelog.checked = true;
   const previous = updatedFrom ?? app.settings.last_seen_version;
-  if (previous && isNewer(app.version, previous)) void openChangelogSince(previous);
-  if (app.settings.last_seen_version !== app.version) {
-    app.settings.last_seen_version = app.version;
+  if (previous && isNewer(app.info.version, previous)) void openChangelogSince(previous);
+  if (app.settings.last_seen_version !== app.info.version) {
+    app.settings.last_seen_version = app.info.version;
     app.saveSettings();
   }
 }

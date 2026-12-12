@@ -51,7 +51,7 @@
   // `set_field(EmojiSearch)`: the search takes the keyboard when the picker opens.
   $effect(() => {
     // Not on a phone: the keyboard would cover the picker.
-    if (!app.mobile) field?.focus();
+    if (!app.layout.mobile) field?.focus();
   });
 
   async function goTo(start: number | undefined) {

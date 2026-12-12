@@ -7,22 +7,22 @@
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const room = $derived(app.chatRoom());
-  const muted = $derived(room ? app.isMuted(room) : false);
+  const room = $derived(app.chat.activeRoom());
+  const muted = $derived(room ? app.account.isMuted(room) : false);
   const label = $derived.by(() => {
-    const friend = app.dmPartner();
+    const friend = app.friends.dmPartner();
     if (friend) return friend.user.display_name;
-    const channel = app.currentTextChannel();
+    const channel = app.rooms.currentTextChannel();
     return channel ? `#${channel.name}` : 'Esta conversa';
   });
 </script>
 
-{#if app.chat.stage_view && !app.mobile}
+{#if app.rooms.stageView && !app.layout.mobile}
   <div
     class="tool center"
     role="presentation"
     use:tip={app.settings.stage_chat ? 'Esconder o chat ao lado' : 'Mostrar o chat ao lado do palco'}
-    onclick={() => app.toggleStageChat()}
+    onclick={() => app.chat.toggleStageChat()}
     style="border-radius:{rad(7)}px;background:{app.settings.stage_chat ? active(p) : ''};--hover:{hover(p)}"
   >
     <LineIcon name={line.MESSAGE} size={17} color={rgb(app.settings.stage_chat ? p.text : p.muted)} />

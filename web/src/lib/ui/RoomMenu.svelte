@@ -49,16 +49,16 @@
     >
       {#if menu.kind === 'dnd'}
         {@render heading('Não perturbe')}
-        {#if app.dndOn()}
+        {#if app.account.dndOn()}
           <div style="padding:0 8px 6px;font-size:{ts(FONT - 1)}px;color:{rgb(p.text)}">Ligado {timeLeft(app.settings.dnd_until ?? 0).replace('reativar', 'desligar')}.</div>
           {@render item(line.bell, 'Desligar agora', () => {
-            app.setDnd(false);
+            app.account.setDnd(false);
             close();
           })}
         {:else}
           {#each dndSpans as [label, minutes] (label)}
             {@render item(line.moon, label, () => {
-              app.setDnd(minutes);
+              app.account.setDnd(minutes);
               close();
               toast('info', 'Não perturbe ligado: sem sons nem avisos.');
             })}
@@ -67,25 +67,25 @@
         {/if}
       {:else}
         {@const room = menu.room}
-        {@const muted = app.isMuted(room)}
+        {@const muted = app.account.isMuted(room)}
         {@render heading(menu.label)}
         {#if hasUnread(room, menu.group)}
           {@render item(line.CHECK, 'Marcar como lido', () => {
-            if (menu.kind === 'room' && menu.group) app.markGroupRead(room);
-            else app.markReadNow(room);
+            if (menu.kind === 'room' && menu.group) app.chat.markGroupRead(room);
+            else app.chat.markReadNow(room);
             close();
           })}
         {/if}
         {#if muted}
           <div style="padding:0 8px 6px;font-size:{ts(FONT - 1)}px;color:{rgb(p.text)}">Silenciado {timeLeft(muteUntil(room) ?? 0)}.</div>
           {@render item(line.bell, 'Reativar avisos', () => {
-            app.unmuteRoom(room);
+            app.account.unmuteRoom(room);
             close();
           })}
         {:else}
           {#each spans as [label, minutes] (label)}
             {@render item(line.bellOff, minutes == null ? label : `Silenciar por ${label}`, () => {
-              app.muteRoom(room, minutes);
+              app.account.muteRoom(room, minutes);
               close();
             })}
           {/each}

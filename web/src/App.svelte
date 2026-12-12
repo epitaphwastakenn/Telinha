@@ -72,20 +72,20 @@
   profileHooks.openEmojiPicker = (field, at, insert) =>
     extras.openChatPicker({ kind: 'into', id: field } as never, at.x, at.y, { id: field, insert, restore: () => {} });
   profileHooks.recoveryCode = (code) => (auth.recoveryCode = code);
-  profileHooks.overlayOpen = () => !!app.chat.picker || app.chat.menu_anim > 0.01;
+  profileHooks.overlayOpen = () => !!app.chat.picker || app.chat.menuAnim > 0.01;
 
   const p = $derived(app.palette);
-  const authed = $derived(app.configured && app.user != null);
+  const authed = $derived(app.info.configured && app.account.user != null);
   const font = $derived(appFont(app.settings.app_font));
   const speed = $derived(motionSpeed(app.settings));
 
   /** How dark the title bar gets under the dialogs that darken the window below it. */
   const scrim = $derived.by(() => {
-    const settings = app.profile_open || app.share_open ? 0 : 0.6 * app.settings_anim * (1 - app.settings_peek_anim);
-    const group = app.group_settings_open && app.selected ? 0.6 * app.group_settings_anim : 0;
-    const profileDim = app.profile_anim > 0.01 ? 0.6 * app.profile_anim : 0;
-    const share = app.share_modal_anim > 0.01 ? 0.5 * app.share_modal_anim : 0;
-    const invite = app.selected ? 0.5 * app.invite_anim : 0;
+    const settings = app.dialogs.profileOpen || app.dialogs.shareOpen ? 0 : 0.6 * app.dialogs.settingsAnim * (1 - app.dialogs.settingsPeekAnim);
+    const group = app.dialogs.groupSettingsOpen && app.rooms.selected ? 0.6 * app.dialogs.groupSettingsAnim : 0;
+    const profileDim = app.dialogs.profileAnim > 0.01 ? 0.6 * app.dialogs.profileAnim : 0;
+    const share = app.dialogs.shareModalAnim > 0.01 ? 0.5 * app.dialogs.shareModalAnim : 0;
+    const invite = app.rooms.selected ? 0.5 * app.dialogs.inviteAnim : 0;
     const full = profile.full ? 0.6 * profile.full.anim : 0;
     const editor = groupAdmin.channel_editor ? 0.45 * groupAdmin.channel_editor.anim : 0;
     const light = [settings, group, editor, profileDim, share, full, invite].reduce((l, d) => l * (1 - Math.min(Math.max(d, 0), 1)), 1);
@@ -94,12 +94,12 @@
 
   onMount(() => {
     const resize = () => {
-      app.viewport_w = innerWidth;
-      app.viewport_h = innerHeight;
+      app.layout.viewportW = innerWidth;
+      app.layout.viewportH = innerHeight;
     };
     resize();
     addEventListener('resize', resize);
-    void app.start();
+    void app.boot.start();
     const stopStage = installStage();
     const stopAmbilight = ambilight.start();
     const stopKeys = installKeys();
@@ -120,30 +120,30 @@
 
 <div
   class="root"
-  class:mobile={app.mobile}
+  class:mobile={app.layout.mobile}
   style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))};--ctl:{rad(8)}px;--ctl-sm:{rad(5)}px;--name-fx-shade:{isLight(p) ? 45 : 0}%"
 >
   <Backdrop />
   {#if authed}<WeatherCanvas />{/if}
   {#if authed}<AppLight />{/if}
-  {#if !app.fullscreen && !app.mobile}
-    <Titlebar subtitle={authed ? app.locationTitle() : null} live={app.sharing} {scrim} cinema={authed && stage.cinemaActive()} />
+  {#if !app.window.fullscreen && !app.layout.mobile}
+    <Titlebar subtitle={authed ? app.rooms.locationTitle() : null} live={app.rooms.sharing} {scrim} cinema={authed && stage.controls.cinemaActive()} />
   {/if}
   <div class="view" class:center={!authed}>
-    {#if app.booting}
+    {#if app.boot.booting}
       <div></div>
-    {:else if app.user}
-      {#if app.mobile}<MobileRoom />{:else}<Room />{/if}
+    {:else if app.account.user}
+      {#if app.layout.mobile}<MobileRoom />{:else}<Room />{/if}
     {:else}
       <Lazy view={authView} />
     {/if}
   </div>
   {#if authed}
-    <Lazy view={inviteView} when={app.invite_menu_open || app.invite_anim > 0.01} />
+    <Lazy view={inviteView} when={app.dialogs.inviteMenuOpen || app.dialogs.inviteAnim > 0.01} />
     <MemberMenu />
     <FriendMenu />
-    <Lazy view={createGroupView} when={app.create_group_open || app.create_group_anim > 0.01} />
-    <Lazy view={groupSettingsView} when={app.group_settings_open || app.group_settings_anim > 0.01} />
+    <Lazy view={createGroupView} when={app.dialogs.createGroupOpen || app.dialogs.createGroupAnim > 0.01} />
+    <Lazy view={groupSettingsView} when={app.dialogs.groupSettingsOpen || app.dialogs.groupSettingsAnim > 0.01} />
     <Lazy view={channelEditorView} when={!!groupAdmin.channel_editor} />
     <ProfileCard />
     <Lazy view={fullProfileView} when={!!profile.full} />
@@ -156,15 +156,15 @@
     <Lazy view={quickSwitcherView} when={quickSwitcher.open} />
     <Lazy view={chatPickerView} when={!!extras.picker} />
     <Lazy view={imageViewerView} when={!!extras.viewer} />
-    <Lazy view={settingsView} when={app.settings_open || app.settings_anim > 0.01} />
+    <Lazy view={settingsView} when={app.dialogs.settingsOpen || app.dialogs.settingsAnim > 0.01} />
     <WhatsNew />
     <Toasts />
   {/if}
   <Lazy view={colorPickerView} when={!!settingsUi.picker} />
   <DropdownMenu />
   {#if auth.recoveryCode}<RecoveryModal />{/if}
-  {#if app.update_offer && !app.booting}<UpdatePrompt />{/if}
-  {#if app.splash_anim > 0.01 || app.updateDownloading()}<Splash />{/if}
+  {#if app.updates.offer && !app.boot.booting}<UpdatePrompt />{/if}
+  {#if app.boot.splashAnim > 0.01 || app.updates.downloading()}<Splash />{/if}
   <Tooltip />
 </div>
 

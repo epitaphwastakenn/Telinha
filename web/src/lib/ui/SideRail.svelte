@@ -18,12 +18,12 @@
   style="width:{RAIL_W}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
 >
   <Ambilight behind />
-  <ResizeHandle right={false} active={app.resizing_members} kind="members" />
+  <ResizeHandle right={false} active={app.layout.resizingMembers} kind="members" />
   <div
     class="expand center"
     role="presentation"
     use:tip={{ text: label, keys: shown(app.settings, 'pessoas') }}
-    onclick={() => app.toggleMembers()}
+    onclick={() => app.layout.toggleMembers()}
     style="width:36px;height:36px;border-radius:{rad(9)}px;--hover:{hover(p)}"
   >
     <LineIcon name={glyph} size={18} color={rgb(p.muted)} />

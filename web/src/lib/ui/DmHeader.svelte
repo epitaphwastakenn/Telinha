@@ -26,18 +26,18 @@
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const user = $derived(friend.user);
-  const presence = $derived(app.presence(friend));
-  const status = $derived(app.presenceLabel(presence, p));
-  const tight = $derived(app.layout.content < 700);
-  const compact = $derived(app.layout.content < 540);
+  const presence = $derived(app.friends.presence(friend));
+  const status = $derived(app.friends.presenceLabel(presence, p));
+  const tight = $derived(app.layout.columns.content < 700);
+  const compact = $derived(app.layout.columns.content < 540);
   let hovered = $state(false);
-  const artT = $derived(app.artT(hovered, t));
-  const chatHidden = $derived(app.dmChatHidden());
-  const unread = $derived(app.selected ? app.dmUnread(app.selected.id) : 0);
+  const artT = $derived(app.motion.artT(hovered, t));
+  const chatHidden = $derived(app.chat.dmChatHidden());
+  const unread = $derived(app.rooms.selected ? app.chat.dmUnread(app.rooms.selected.id) : 0);
 
   // The default share button.
-  const sharing = $derived(app.sharing);
-  const otherRoom = $derived(app.sharing_group !== (app.selected?.id ?? null));
+  const sharing = $derived(app.rooms.sharing);
+  const otherRoom = $derived(app.rooms.sharingGroup !== (app.rooms.selected?.id ?? null));
   const shareLabel = $derived(
     compact ? '' : sharing ? (otherRoom ? 'Parar (em outra sala)' : 'Parar transmissão') : 'Compartilhar tela',
   );
@@ -57,7 +57,7 @@
     onclick={(e) => hooks.openProfileCard(user.id, e.clientX, e.clientY)}
   >
     <StatusAvatar user={user.id} version={user.avatar_version} size={26} decoration={user.decoration} t={artT} status={status[1]} panel={contentSolid(p)} />
-    <div class="truncate" style="min-width:0;{nameStyle(user.name_font, 15)}font-weight:600;color:{rgb(app.nameColorFor(user.id, contentSolid(p), p.text))}">
+    <div class="truncate" style="min-width:0;{nameStyle(user.name_font, 15)}font-weight:600;color:{rgb(app.account.nameColorFor(user.id, contentSolid(p), p.text))}">
       {user.display_name}
     </div>
   </div>
@@ -93,7 +93,7 @@
       {/if}
     </Btn>
   {/if}
-  {#if app.mobile}
+  {#if app.layout.mobile}
     <MobilePanelButton side="right" />
   {:else if share}
     {@render share()}

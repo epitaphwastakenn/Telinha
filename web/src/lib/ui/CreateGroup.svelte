@@ -17,19 +17,19 @@
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const open = $derived(app.create_group_open);
-  const anim = $derived(app.create_group_anim);
+  const open = $derived(app.dialogs.createGroupOpen);
+  const anim = $derived(app.dialogs.createGroupAnim);
   const shown = $derived(open ? easeOutCubic(anim) : anim);
-  const canCreate = $derived(friends.group_name.trim() !== '' && !app.loading);
+  const canCreate = $derived(friends.group_name.trim() !== '' && !app.account.loading);
   const canJoin = $derived(friends.join_code.trim() !== '');
   const preview = $derived(friends.group_name.trim() === '' ? 'Novo grupo' : friends.group_name.trim());
 
   // The rail's "+" opens it: the keyboard goes to the name.
   $effect(() => {
-    if (app.create_group_open) untrack(() => friends.focusField('group_name'));
+    if (app.dialogs.createGroupOpen) untrack(() => friends.focusField('group_name'));
   });
 
-  const close = () => (app.create_group_open = false);
+  const close = () => (app.dialogs.createGroupOpen = false);
 </script>
 
 {#if anim > 0.01}

@@ -10,7 +10,7 @@
   const p = $derived(app.palette);
 </script>
 
-{#if app.mobile}
+{#if app.layout.mobile}
   <div
     class="back noshrink pointer"
     role="presentation"

@@ -1,6 +1,6 @@
 <!-- Configurações (`appearance_view`): the big dialog over the window under the title bar, with
      its scrim, a categorized column of pages on the left and the page on the right. It is drawn
-     while `app.settings_anim` is above 0.01 and neither the profile editor nor the share dialog is
+     while `app.dialogs.settingsAnim` is above 0.01 and neither the profile editor nor the share dialog is
      over it (priority 1200). The color picker and the dropdown lists are `ColorPicker` and
      `DropdownMenu`, drawn from the root. -->
 <script lang="ts">
@@ -40,21 +40,21 @@
   /** Pages a phone has no use for: sharing (it cannot share its screen yet) and the keyboard. */
   const PHONE_HIDDEN: Page[] = ['Streaming', 'Shortcuts'];
   const p = $derived(app.palette);
-  const user = $derived(app.user);
-  const visible = $derived(app.configured && user != null && app.settings_anim > 0.01 && !app.profile_open && !app.share_open);
+  const user = $derived(app.account.user);
+  const visible = $derived(app.info.configured && user != null && app.dialogs.settingsAnim > 0.01 && !app.dialogs.profileOpen && !app.dialogs.shareOpen);
   const editing = $derived(settingsUi.editor.editing);
   const page = $derived(settingsUi.page);
   const pageAnim = $derived(easeOutQuint(settingsUi.page_anim));
   // Held out of the way while "Segure para ver no app" is pressed.
-  const peek = $derived(easeOutCubic(app.settings_peek_anim));
-  const anim = $derived(app.settings_anim * (1 - peek));
+  const peek = $derived(easeOutCubic(app.dialogs.settingsPeekAnim));
+  const anim = $derived(app.dialogs.settingsAnim * (1 - peek));
   const heading = $derived(
     editing ? ['Editor de tema', 'Ajuste cada cor e veja o resultado no app inteiro.'] : [PAGE_INFO[page][1], PAGE_INFO[page][2]],
   );
 
   // The photo behind the glass, for the thumbnail and the miniature of the Fundo page.
   $effect(() => {
-    if (app.settings_open && page === 'Background' && !editing) settingsUi.syncPhoto();
+    if (app.dialogs.settingsOpen && page === 'Background' && !editing) settingsUi.syncPhoto();
   });
 
   // Each page keeps its own scroll, as GPUI's per-id scroll states do.
@@ -77,10 +77,10 @@
     class="backdrop"
     data-shell-backdrop
     role="presentation"
-    onpointerdown={() => app.settings_open && settingsUi.dismiss()}
-    style="top:{TITLEBAR_H}px;background:{scrimColor(anim)};pointer-events:{app.settings_open ? 'auto' : 'none'}"
+    onpointerdown={() => app.dialogs.settingsOpen && settingsUi.dismiss()}
+    style="top:{TITLEBAR_H}px;background:{scrimColor(anim)};pointer-events:{app.dialogs.settingsOpen ? 'auto' : 'none'}"
   >
-    <ShellFrame {anim} opacity={easeOutQuint(app.settings_anim) * (1 - peek)}>
+    <ShellFrame {anim} opacity={easeOutQuint(app.dialogs.settingsAnim) * (1 - peek)}>
       <ShellNav nav={settingsUi.nav}>
         <ShellNavBack onclick={() => settingsUi.dismiss()} />
         <ShellNavHeader title={user.display_name} subtitle="Editar perfil" onclick={() => hooks.openProfile()}>
@@ -90,7 +90,7 @@
         </ShellNavHeader>
         {#each NAV as [label, pages] (label)}
           <ShellNavLabel {label} />
-          {#each pages.filter((id) => !app.mobile || !PHONE_HIDDEN.includes(id)) as id (id)}
+          {#each pages.filter((id) => !app.layout.mobile || !PHONE_HIDDEN.includes(id)) as id (id)}
             <ShellNavItem
               glyph={PAGE_INFO[id][0]}
               label={PAGE_INFO[id][1]}
@@ -112,7 +112,7 @@
         />
         <ShellNavItem glyph={icons.SIGN_OUT} label="Sair" danger onclick={() => void hooks.logout()} />
         <div style="flex:1 1 0%"></div>
-        <div style="flex-shrink:0;padding:12px 8px 0;font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">Telinha {app.version}</div>
+        <div style="flex-shrink:0;padding:12px 8px 0;font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">Telinha {app.info.version}</div>
       </ShellNav>
       <div class="content shell-page">
         <ShellPageHeader title={heading[0]} description={heading[1]} onclose={() => settingsUi.dismiss()}>

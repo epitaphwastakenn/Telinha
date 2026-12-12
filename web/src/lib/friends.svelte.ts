@@ -4,7 +4,7 @@
 // in `app` (`friends`, `friends_tab`, `friend_menu`, `create_group_open`...) are changed
 // there; what has no field in `app` lives here.
 
-import { app, friendly, FRIENDS_ALERT, playSound, type Presence } from './state.svelte';
+import { app, friendly, friendsAlert, playSound, type Presence } from './state.svelte';
 import { readInvite, serverHost } from './server';
 import { invoke } from './api';
 import { animating, easeOutCubic, progress, smoothstep } from './anim.svelte';
@@ -92,25 +92,25 @@ class FriendsState {
   }
 
   /** A tab was clicked (or picked by the sidebar). */
-  setTab(tab: typeof app.friends_tab) {
-    app.friends_tab = tab;
-    if (tab === 'Pending') void invoke('notify_clear', { room: FRIENDS_ALERT }).catch(() => {});
-    if (!app.mobile) this.focusField(tab === 'Add' ? 'add_friend' : 'search');
+  setTab(tab: typeof app.friends.tab) {
+    app.friends.tab = tab;
+    if (tab === 'Pending') void invoke('notify_clear', { room: friendsAlert }).catch(() => {});
+    if (!app.layout.mobile) this.focusField(tab === 'Add' ? 'add_friend' : 'search');
     animating();
   }
 
   /** The rail's "+" (`ui/rail.rs`) and the "Criar um grupo" button. */
   openCreateGroup() {
-    app.create_group_open = true;
-    app.create_group_anim = 0;
+    app.dialogs.createGroupOpen = true;
+    app.dialogs.createGroupAnim = 0;
     this.focusField('group_name');
   }
 
   // ---------------------------------------------------------------- friends
 
   openDm(userId: string) {
-    const room = app.friend(userId)?.dm_id;
-    if (room) app.selectGroup(room);
+    const room = app.friends.friend(userId)?.dm_id;
+    if (room) app.rooms.selectGroup(room);
   }
 
   /** Sends the request typed in the add-friend tab. */
@@ -147,8 +147,8 @@ class FriendsState {
     } else {
       outcome = { ok: false, text: friendly(error ?? '') };
     }
-    if (added?.status === 'pending' && added.user) app.noteFriendRequest(added.user);
-    else app.friendsTouched();
+    if (added?.status === 'pending' && added.user) app.friends.noteRequest(added.user);
+    else app.friends.touched();
     if (fromCard) toast(outcome.ok ? 'success' : 'error', outcome.text);
     else {
       if (outcome.ok) {
@@ -157,7 +157,7 @@ class FriendsState {
       }
       this.add_friend_status = outcome;
     }
-    void app.loadFriends();
+    void app.friends.load();
   }
 
   private async friendJob(done: string, job: () => Promise<unknown>) {
@@ -168,31 +168,31 @@ class FriendsState {
     } catch (e) {
       result = { ok: false, text: friendly(String(e)) };
     }
-    app.friendsTouched();
+    app.friends.touched();
     if (result.ok) {
       if (result.text) toast('success', result.text);
     } else toast('error', result.text);
-    void app.loadFriends();
+    void app.friends.load();
   }
 
   acceptFriend(userId: string, name: string) {
-    app.friendsTouched();
-    app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
+    app.friends.touched();
+    app.friends.list = { ...app.friends.list, incoming: app.friends.list.incoming.filter((r) => r.user.id !== userId) };
     void this.friendJob(`Você e ${name} agora são amigos`, () => invoke('api_accept_friend', { user: userId }));
   }
 
   /** Declines, cancels or ends a friendship; ending one closes the private room. */
   removeFriend(userId: string, done: string) {
-    const room = app.friend(userId)?.dm_id;
-    if (room) app.forgetGroup(room);
-    const list: FriendList = app.friends;
-    app.friendsTouched();
-    app.friends = {
+    const room = app.friends.friend(userId)?.dm_id;
+    if (room) app.rooms.forgetGroup(room);
+    const list: FriendList = app.friends.list;
+    app.friends.touched();
+    app.friends.list = {
       friends: list.friends.filter((f) => f.user.id !== userId),
       incoming: list.incoming.filter((r) => r.user.id !== userId),
       outgoing: list.outgoing.filter((r) => r.user.id !== userId),
     };
-    app.friend_menu = null;
+    app.dialogs.friendMenu = null;
     this.friend_remove_confirm = false;
     void this.friendJob(done, () => invoke('api_remove_friend', { user: userId }));
   }
@@ -201,7 +201,7 @@ class FriendsState {
     const invite = readInvite(this.join_code);
     const code = invite.code;
     if (!code) return;
-    if (invite.host && app.server && invite.host !== serverHost(app.server)) {
+    if (invite.host && app.info.server && invite.host !== serverHost(app.info.server)) {
       toast('error', 'Esse convite é de outra comunidade. Troque de comunidade em Configurações → Conta.');
       return;
     }
@@ -216,46 +216,46 @@ class FriendsState {
   async acceptInvite(value: string) {
     try {
       const accepted = await invoke<{ group_id: string }>('api_accept_invite', { code: value });
-      app.pending_invites = [];
+      app.account.pendingInvites = [];
       this.join_code = '';
-      app.create_group_open = false;
-      void app.load();
-      app.selectGroup(accepted.group_id);
+      app.dialogs.createGroupOpen = false;
+      void app.account.load();
+      app.rooms.selectGroup(accepted.group_id);
     } catch (e) {
-      app.error = String(e);
+      app.account.error = String(e);
     }
   }
 
   /** `SealScreenApp::create_group` */
   async createGroup() {
-    if (!this.group_name.trim() || app.loading) return;
-    app.loading = true;
+    if (!this.group_name.trim() || app.account.loading) return;
+    app.account.loading = true;
     try {
       const group = await invoke<GroupSummary>('api_create_group', { name: this.group_name });
-      app.groups = [...app.groups, group];
+      app.account.groups = [...app.account.groups, group];
       this.group_name = '';
-      app.create_group_open = false;
-      app.selectGroup(group.id);
+      app.dialogs.createGroupOpen = false;
+      app.rooms.selectGroup(group.id);
     } catch (e) {
-      app.error = String(e);
+      app.account.error = String(e);
     } finally {
-      app.loading = false;
+      app.account.loading = false;
       animating();
     }
   }
 
   /** Opens (or switches to) the room where `userId` streams and starts watching. */
   watchFriend(userId: string, room: string) {
-    if (app.selected?.id !== room) app.selectGroup(room);
+    if (app.rooms.selected?.id !== room) app.rooms.selectGroup(room);
     hooks.watchStream(userId);
   }
 
   openFriendMenu(userId: string, x: number, y: number) {
     const [width, height, edge] = [220, 240, 8];
-    this.friend_menu_x = Math.min(Math.max(x, edge), Math.max(app.viewport_w - width - edge, edge));
-    this.friend_menu_y = Math.min(Math.max(y, edge), Math.max(app.viewport_h - height - edge, edge));
-    app.friend_menu = userId;
-    app.friend_menu_anim = 0;
+    this.friend_menu_x = Math.min(Math.max(x, edge), Math.max(app.layout.viewportW - width - edge, edge));
+    this.friend_menu_y = Math.min(Math.max(y, edge), Math.max(app.layout.viewportH - height - edge, edge));
+    app.dialogs.friendMenu = userId;
+    app.dialogs.friendMenuAnim = 0;
     this.friend_remove_confirm = false;
     profile.card = null;
   }
@@ -263,10 +263,10 @@ class FriendsState {
   /** Lets the stage of a private conversation cover its chat, or gives the chat back. The
    *  choice sticks for the next streams, until it is switched back (`toggle_dm_chat`). */
   toggleDmChat() {
-    app.chat.dm_hidden = !app.chat.dm_hidden;
+    app.chat.dmHidden = !app.chat.dmHidden;
     app.chat.picker = null;
     app.chat.stick = true;
-    app.syncChatRoom();
+    app.chat.syncRoom();
   }
 }
 
@@ -283,11 +283,11 @@ export interface Whereabouts {
 
 export function whereabouts(): Whereabouts {
   const found: Whereabouts = { live: new Map(), online: new Set() };
-  for (const group of app.groups) {
-    for (const stream of app.room_streams[group.id] ?? []) {
+  for (const group of app.account.groups) {
+    for (const stream of app.rooms.streams[group.id] ?? []) {
       if (!found.live.has(stream.user_id)) found.live.set(stream.user_id, group.id);
     }
-    for (const id of app.room_online[group.id] ?? []) found.online.add(id);
+    for (const id of app.rooms.online[group.id] ?? []) found.online.add(id);
   }
   return found;
 }
@@ -298,10 +298,10 @@ export function whereabouts(): Whereabouts {
 export function presenceIn(friend: Friend, groups: Whereabouts): Presence {
   const id = friend.user.id;
   const dm = friend.dm_id;
-  if (dm && app.room_streams[dm]?.some((s) => s.user_id === id)) return { kind: 'live', room: dm, private: true };
+  if (dm && app.rooms.streams[dm]?.some((s) => s.user_id === id)) return { kind: 'live', room: dm, private: true };
   const live = groups.live.get(id);
   if (live) return { kind: 'live', room: live, private: false };
-  const inDm = !!dm && !!app.room_online[dm]?.includes(id);
+  const inDm = !!dm && !!app.rooms.online[dm]?.includes(id);
   if (inDm || groups.online.has(id)) return { kind: 'online' };
   return { kind: 'offline' };
 }
@@ -311,13 +311,13 @@ export const presenceRank = (p: Presence) => (p.kind === 'live' ? 0 : p.kind ===
 /** Anyone we know from the friends list or a pending request (`known_user`). */
 export function knownUser(userId: string): User | undefined {
   return (
-    app.friend(userId)?.user ??
-    [...app.friends.incoming, ...app.friends.outgoing].find((r) => r.user.id === userId)?.user
+    app.friends.friend(userId)?.user ??
+    [...app.friends.list.incoming, ...app.friends.list.outgoing].find((r) => r.user.id === userId)?.user
   );
 }
 
 /** What `apply_friends` announces: new requests and accepted ones, as toasts. Call it
- *  with the old and the new list before replacing `app.friends`, once `friends_loaded`. */
+ *  with the old and the new list before replacing `app.friends.list`, once `friends_loaded`. */
 export function announceFriends(old: FriendList, list: FriendList) {
   for (const request of list.incoming) {
     if (!old.incoming.some((r) => r.user.id === request.user.id)) {
@@ -332,14 +332,14 @@ export function announceFriends(old: FriendList, list: FriendList) {
 }
 
 function friendAlert(kind: 'info' | 'success', title: string, text: string, user: User) {
-  if (app.window_active) toast(kind, text);
-  if (app.dndOn()) return;
+  if (app.window.active) toast(kind, text);
+  if (app.account.dndOn()) return;
   playSound('RecebeuMensagem.mp3', app.settings);
-  if (app.window_active) return;
+  if (app.window.active) return;
   if (app.settings.taskbar_flash) void invoke('notify_flash').catch(() => {});
   if (app.settings.desktop_alerts) {
     const avatar = user.avatar_version > 0 ? [user.id, user.avatar_version] : null;
-    void invoke('notify_show', { room: FRIENDS_ALERT, title, body: text, avatar }).catch(() => {});
+    void invoke('notify_show', { room: friendsAlert, title, body: text, avatar }).catch(() => {});
   }
 }
 

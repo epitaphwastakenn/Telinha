@@ -14,12 +14,12 @@
   import LoadingDots from '../LoadingDots.svelte';
 
   let { stream, palette = null }: { stream: StreamInfo; palette?: Palette | null } = $props();
-  useClockWhen(() => app.settings.motion !== 0 && (!app.settings.still_art || stage.hovered_stream === stream.user_id));
+  useClockWhen(() => app.settings.motion !== 0 && (!app.settings.still_art || stage.tiles.hovered === stream.user_id));
   const p = $derived(palette ?? app.palette);
   const id = $derived(stream.user_id);
-  const isMe = $derived(app.me() === id);
-  const connecting = $derived(app.watching.has(id));
-  const artT = $derived(app.artT(stage.hovered_stream === id, clock.t));
+  const isMe = $derived(app.account.me() === id);
+  const connecting = $derived(app.rooms.watching.has(id));
+  const artT = $derived(app.motion.artT(stage.tiles.hovered === id, clock.t));
 </script>
 
 <div class="idle">
@@ -34,7 +34,7 @@
     <DecoratedAvatar user={id} version={avatarVersion(id)} size={72} decoration={decorationOf(id)} t={artT} />
   </div>
   <div class="who">
-    <div style="{isMe ? `font-size:${ts(16)}px;` : nameStyle(fontOf(id), 16)}font-weight:600;color:{rgb(app.nameColorFor(id, p.elevated, p.text))};{palette ? '--name-fx-shade:0%' : ''}">
+    <div style="{isMe ? `font-size:${ts(16)}px;` : nameStyle(fontOf(id), 16)}font-weight:600;color:{rgb(app.account.nameColorFor(id, p.elevated, p.text))};{palette ? '--name-fx-shade:0%' : ''}">
       {isMe ? 'Sua transmissão' : stream.display_name}
     </div>
     <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
@@ -47,7 +47,7 @@
         <LoadingDots color={p.accent} />
         Conectando ao vídeo
       </div>
-      <Btn tone="ghost" text="Cancelar" style="height:28px" onclick={() => stage.stopWatching(id)} />
+      <Btn tone="ghost" text="Cancelar" style="height:28px" onclick={() => stage.watch.stop(id)} />
     </div>
   {:else}
     <div>
@@ -56,7 +56,7 @@
         glyph={icons.EYE}
         text={isMe ? 'Ver prévia' : 'Assistir'}
         style="height:36px;padding:0 16px"
-        onclick={() => stage.watchStream(id)}
+        onclick={() => stage.watch.start(id)}
       />
     </div>
   {/if}

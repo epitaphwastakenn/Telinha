@@ -23,7 +23,7 @@
   let autostart = $state(false);
 
   $effect(() => {
-    if (!app.mobile) void invoke<boolean>('autostart_get').then((on) => (autostart = on));
+    if (!app.layout.mobile) void invoke<boolean>('autostart_get').then((on) => (autostart = on));
   });
 
   function toggleAutostart() {
@@ -43,7 +43,7 @@
     </div>
     <Btn tone="primary" glyph={icons.SCREEN} text="Compartilhar" />
   </div>
-  {#if !app.mobile}
+  {#if !app.layout.mobile}
     <Card gap={0}>
       <ToggleRow
         title="Manter na bandeja ao fechar"
@@ -66,7 +66,7 @@
   <Card>
     <ChoiceRow
       title="Fonte do app"
-      description={app.mobile ? 'Os textos do Telinha.' : 'Os textos do Telinha. As fontes vêm com o Windows.'}
+      description={app.layout.mobile ? 'Os textos do Telinha.' : 'Os textos do Telinha. As fontes vêm com o Windows.'}
       id="app-font"
       items={APP_FONTS.map(([label]) => label)}
       selected={s.app_font}
@@ -137,7 +137,7 @@
           })}
       />
     </div>
-    {#if !app.mobile}
+    {#if !app.layout.mobile}
     <ToggleRow
       title="Barra de status"
       description="Mostra qualidade da transmissão e uso de dados no rodapé."
@@ -146,19 +146,19 @@
     />
     {/if}
     <ToggleRow
-      title={app.mobile ? 'Bordas e placas paradas' : 'Bordas e placas só no hover'}
-      description={app.mobile
+      title={app.layout.mobile ? 'Bordas e placas paradas' : 'Bordas e placas só no hover'}
+      description={app.layout.mobile
         ? 'Nas listas e no chat, bordas de avatar e placas de nome ficam paradas. Deixa o Telinha mais leve e gasta menos bateria. Cartões de perfil sempre animam.'
         : 'Nas listas e no chat, bordas de avatar e placas de nome ficam paradas e só animam com o mouse em cima. Deixa o Telinha mais leve. Cartões de perfil sempre animam.'}
       on={s.still_art}
       toggle={() => (app.settings.still_art = !app.settings.still_art)}
     />
-    {#if !app.mobile}
+    {#if !app.layout.mobile}
     <ToggleRow
       title="Painel de pessoas expandido"
       description="Também pelo atalho de teclado (veja em Atalhos) ou arrastando a borda."
-      on={app.members_open}
-      toggle={() => app.toggleMembers()}
+      on={app.layout.membersOpen}
+      toggle={() => app.layout.toggleMembers()}
     />
     {/if}
   </Card>

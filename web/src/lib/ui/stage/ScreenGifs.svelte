@@ -26,13 +26,13 @@
 
   const p = $derived(app.palette);
   const gifs = $derived<StageGif[]>(
-    !app.settings.show_stage_annotations ? [] : (overrideGifs ?? stage.stageGifs[streamId] ?? []),
+    !app.settings.show_stage_annotations ? [] : (overrideGifs ?? stage.gifs.items[streamId] ?? []),
   );
-  const placing = $derived(!overrideGifs && stage.gifPlacing?.target === streamId ? stage.gifPlacing.gif : null);
+  const placing = $derived(!overrideGifs && stage.gifs.placing?.target === streamId ? stage.gifs.placing.gif : null);
   const showLabels = $derived(app.settings.show_annotation_labels ?? true);
   const videoAspect = $derived.by(() => {
     if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) return frame.width / frame.height;
-    const dims = stage.frame_dims[streamId];
+    const dims = stage.video.dims[streamId];
     if (frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0) return dims.w / dims.h;
     return aspect > 0 ? aspect : 16 / 9;
   });
@@ -45,7 +45,7 @@
     const h = boxW / videoAspect;
     return { x: 0, y: (boxH - h) * 0.5, w: boxW, h };
   });
-  const style = $derived(stage.gifStyle());
+  const style = $derived(stage.gifs.style());
   const ghost = $derived(placing ? place(placing.width, placing.height, style.cover, aim.x, aim.y) : null);
 
   function place(width: number, height: number, cover: number, x: number, y: number): { x: number; y: number; w: number; h: number; full: boolean } {
@@ -68,7 +68,7 @@
     aimAt(e);
     if (!ghost || fit.w <= 0 || fit.h <= 0) return;
     const at = place(placing!.width, placing!.height, style.cover, aim.x, aim.y);
-    stage.placeScreenGif((at.x + at.w * 0.5) / fit.w, (at.y + at.h * 0.5) / fit.h);
+    stage.gifs.place((at.x + at.w * 0.5) / fit.w, (at.y + at.h * 0.5) / fit.h);
   }
 
   function playOnce(node: HTMLElement, gif: StageGif) {
@@ -173,7 +173,7 @@
           ondblclick={(e) => e.stopPropagation()}
           onmousedown={(e) => {
             e.stopPropagation();
-            if (e.button === 2) stage.cancelGifPlacing();
+            if (e.button === 2) stage.gifs.cancelPlacing();
           }}
           oncontextmenu={(e) => e.preventDefault()}
         >
@@ -182,9 +182,9 @@
             <canvas class:on={previewOn} use:preview={{ url: placing.url, style }}></canvas>
           </div>
           <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">
-            {app.mobile ? 'Toque onde o GIF vai cair' : 'Clique onde o GIF vai cair · Esc cancela'}{uncut ? ' · o fundo não é sólido, vai inteiro' : ''}
-            {#if app.mobile}
-              <button type="button" class="cancel" onclick={(e) => { e.stopPropagation(); stage.cancelGifPlacing(); }}>Cancelar</button>
+            {app.layout.mobile ? 'Toque onde o GIF vai cair' : 'Clique onde o GIF vai cair · Esc cancela'}{uncut ? ' · o fundo não é sólido, vai inteiro' : ''}
+            {#if app.layout.mobile}
+              <button type="button" class="cancel" onclick={(e) => { e.stopPropagation(); stage.gifs.cancelPlacing(); }}>Cancelar</button>
             {/if}
           </div>
         </div>

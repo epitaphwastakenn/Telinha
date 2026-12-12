@@ -12,14 +12,14 @@
   const wave = (x: number) => Math.sin(x) * 0.5 + 0.5;
   const still = $derived(s.still_art || s.motion === 0);
 
-  useClockWhen(() => s.ambient && !still && !app.mobile);
+  useClockWhen(() => s.ambient && !still && !app.layout.mobile);
 
   const lights = $derived.by(() => {
     const strength = [0.5, 0.5, 0.8, 1.15][Math.min(s.ambient_level, 3)];
-    const live = app.frames_live || app.sharing;
-    let t = still || app.mobile ? 0 : clock.t;
+    const live = app.rooms.framesLive || app.rooms.sharing;
+    let t = still || app.layout.mobile ? 0 : clock.t;
     if (calm()) t *= 0.5;
-    const [w, h] = [app.viewport_w, app.viewport_h];
+    const [w, h] = [app.layout.viewportW, app.layout.viewportH];
     if (!(w > 8 && h > 8)) return [];
     const z = ambilight.zones;
     const useVideo = s.ambilight && s.ambilight_bleed && z.active;
@@ -28,7 +28,7 @@
       ? [z.primary, z.secondary, z.bottom]
       : [p.accent, hsvToRgb((hue + 38) % 360, sat, val), hsvToRgb((hue + 322) % 360, sat * 0.85, val)];
     const ambiScale = useVideo ? ((s.ambilight_intensity ?? 105) / 100) * (0.45 + 0.65 * z.energy) : 1;
-    const cinemaBoost = stage.cinema_mode ? 1.28 : 1;
+    const cinemaBoost = stage.controls.cinemaMode ? 1.28 : 1;
     const boost = (live ? 1.35 : 1) * ambiScale * cinemaBoost;
     return colors.map((color, i) => {
       const x = w * (0.12 + 0.76 * wave(t * 0.045 + i * 2.1));

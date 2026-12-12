@@ -10,10 +10,10 @@
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const group = $derived(app.selected);
-  const me = $derived(app.me());
+  const group = $derived(app.rooms.selected);
+  const me = $derived(app.account.me());
   let dismissed = $state<string[]>([]);
-  const streams = $derived((group ? app.room_streams[group.id] ?? [] : []).filter((s) => s.user_id !== me && !dismissed.includes(s.session_id)));
+  const streams = $derived((group ? app.rooms.streams[group.id] ?? [] : []).filter((s) => s.user_id !== me && !dismissed.includes(s.session_id)));
   const first = $derived(streams[0]);
   const text = $derived.by(() => {
     if (!first) return '';
@@ -25,10 +25,10 @@
   function watch() {
     if (!group || !first) return;
     const channel = streamChannelOf(group, first);
-    if (channel) app.chat.stream_channel[group.id] = channel;
-    app.refreshStreams();
-    app.showStage(true);
-    stage.watchStream(first.user_id);
+    if (channel) app.rooms.streamChannel[group.id] = channel;
+    app.rooms.refreshStreams();
+    app.rooms.showStage(true);
+    stage.watch.start(first.user_id);
   }
 </script>
 
@@ -41,7 +41,7 @@
       {/each}
     </div>
     <div class="truncate grow" style="font-size:{ts(FONT)}px;font-weight:500;color:{rgb(p.text)}">{text}</div>
-    <Btn tone="primary" text="Assistir" style="height:{app.mobile ? 32 : 26}px" onclick={watch} />
+    <Btn tone="primary" text="Assistir" style="height:{app.layout.mobile ? 32 : 26}px" onclick={watch} />
     <div class="x center" role="presentation" use:tip={'Dispensar'} onclick={() => (dismissed = [...dismissed, ...streams.map((s) => s.session_id)])} style="border-radius:{rad(7)}px;--hover:{hover(p)}">
       <LineIcon name={line.X} size={14} color={rgb(p.muted)} />
     </div>

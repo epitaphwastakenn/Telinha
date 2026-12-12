@@ -109,14 +109,14 @@ export async function followWindowsTheme(): Promise<void> {
 
 /** The system's light or dark: Windows's (the window's theme), or a phone's (the page's). */
 async function systemTheme(): Promise<'light' | 'dark' | null> {
-  if (app.mobile) return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  if (app.layout.mobile) return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   return getCurrentWindow().theme();
 }
 
 /** Follows Windows's light/dark switch while the automatic theme is on; returns the stop. */
 export function watchWindowsTheme(): () => void {
   void followWindowsTheme();
-  if (app.mobile) {
+  if (app.layout.mobile) {
     const query = matchMedia('(prefers-color-scheme: light)');
     const changed = () => void followWindowsTheme();
     query.addEventListener('change', changed);

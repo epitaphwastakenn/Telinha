@@ -19,7 +19,7 @@
     <Rail />
     <Sidebar />
   </div>
-  {#if app.user}<UserCard />{/if}
+  {#if app.account.user}<UserCard />{/if}
 </div>
 
 <style>

@@ -10,7 +10,7 @@
 
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { app, isDm, MOBILE_PEEK } from '../state.svelte';
+  import { app, isDm, mobilePeek } from '../state.svelte';
   import { stage } from '../stage.svelte';
   import { contentBg, rgb } from '../theme';
   import { animating, onFrame, spring } from '../anim.svelte';
@@ -23,10 +23,10 @@
   import RoomContent from './RoomContent.svelte';
 
   const p = $derived(app.palette);
-  const leftW = $derived(app.viewport_w - MOBILE_PEEK);
-  const rightW = $derived(app.layout.right_w);
-  const hasRight = $derived(app.selected ? !!app.dmPartner() || !isDm(app.selected) : app.home);
-  const target = $derived(app.mobile_panel === 'left' ? leftW : app.mobile_panel === 'right' && hasRight ? -rightW : 0);
+  const leftW = $derived(app.layout.viewportW - mobilePeek);
+  const rightW = $derived(app.layout.columns.rightW);
+  const hasRight = $derived(app.rooms.selected ? !!app.friends.dmPartner() || !isDm(app.rooms.selected) : app.rooms.home);
+  const target = $derived(app.layout.mobilePanel === 'left' ? leftW : app.layout.mobilePanel === 'right' && hasRight ? -rightW : 0);
 
   // Where the content is (px to the right), and how fast it moves.
   let x = $state(0);
@@ -49,14 +49,14 @@
 
   // A panel sliding in puts the keyboard away (it belongs to the chat underneath).
   $effect(() => {
-    if (app.mobile_panel !== 'none') (document.activeElement as HTMLElement | null)?.blur?.();
+    if (app.layout.mobilePanel !== 'none') (document.activeElement as HTMLElement | null)?.blur?.();
   });
 
   const clampX = (v: number) => Math.min(Math.max(v, hasRight ? -rightW : 0), leftW);
 
   function begin(id: number, clientX: number, clientY: number, at: number, target: EventTarget | null) {
     // Typing and picking keep their own gestures.
-    if (app.fullscreen || stage.gestureOwned) return;
+    if (app.window.fullscreen || stage.zoom.gestureOwned) return;
     if ((target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable], .no-swipe')) return;
     drag = { id, startX: clientX, startY: clientY, from: x, moving: false, last: clientX, at, vx: 0 };
   }
@@ -104,7 +104,7 @@
     for (const s of stops) if (Math.abs(s[1] - aim) < Math.abs(best[1] - aim)) best = s;
     // A fling never skips over the content to the other panel.
     if (best[1] !== 0 && x !== 0 && Math.sign(best[1]) !== Math.sign(x)) best = ['none', 0];
-    app.mobile_panel = best[0];
+    app.layout.mobilePanel = best[0];
     animating();
   }
 
@@ -117,10 +117,10 @@
       begin(e.pointerId, e.clientX, e.clientY, e.timeStamp, e.target);
     };
     const fresh = (e: PointerEvent) => {
-      if (e.isPrimary) stage.gestureOwned = false;
+      if (e.isPrimary) stage.zoom.gestureOwned = false;
     };
     const move = (e: PointerEvent) => {
-      if (stage.gestureOwned) {
+      if (stage.zoom.gestureOwned) {
         if (drag?.moving) end();
         else drag = null;
         return;
@@ -166,18 +166,18 @@
   use:swipe
   onclickcapture={click}
 >
-  {#if x > 0.5 || app.mobile_panel === 'left'}
+  {#if x > 0.5 || app.layout.mobilePanel === 'left'}
     <div class="panel" style="left:0;width:{leftW}px;visibility:{x > 0.5 ? 'visible' : 'hidden'}">
       <LeftColumn />
     </div>
   {/if}
-  {#if x < -0.5 || (app.mobile_panel === 'right' && hasRight)}
+  {#if x < -0.5 || (app.layout.mobilePanel === 'right' && hasRight)}
     <div class="panel" style="right:0;width:{rightW}px;visibility:{x < -0.5 ? 'visible' : 'hidden'}">
-      {#if app.selected}
-        {@const partner = app.dmPartner()}
+      {#if app.rooms.selected}
+        {@const partner = app.friends.dmPartner()}
         {#if partner}<DmProfile friend={partner} />
-        {:else if !isDm(app.selected)}<Members />{/if}
-      {:else if app.home}
+        {:else if !isDm(app.rooms.selected)}<Members />{/if}
+      {:else if app.rooms.home}
         <ActiveNow />
       {/if}
     </div>
@@ -188,18 +188,18 @@
   >
     {#if Math.abs(x) > 0.5}<div class="inset0" style="background:{rgb(p.base)}"></div>{/if}
     <div class="inset0" style="background:{contentBg(p)}"></div>
-    {#if app.selected}
+    {#if app.rooms.selected}
       <RoomContent />
-    {:else if app.home}
+    {:else if app.rooms.home}
       <div class="grow" style="position:relative;height:100%;display:flex"><FriendsPage /></div>
     {/if}
     {#if Math.abs(x) > 0.5}
       <!-- The strip of content beside an open panel: a tap there slides it back. -->
-      <div class="shield" role="presentation" onclick={() => (app.mobile_panel = 'none')}></div>
+      <div class="shield" role="presentation" onclick={() => (app.layout.mobilePanel = 'none')}></div>
     {/if}
   </div>
-  {#if app.selected}<Lazy view={shareView} when={app.share_open || app.share_modal_anim > 0.01} />{/if}
-  <Lazy view={profileEditorView} when={app.profile_open || app.profile_anim > 0.01} />
+  {#if app.rooms.selected}<Lazy view={shareView} when={app.dialogs.shareOpen || app.dialogs.shareModalAnim > 0.01} />{/if}
+  <Lazy view={profileEditorView} when={app.dialogs.profileOpen || app.dialogs.profileAnim > 0.01} />
 </div>
 
 <style>

@@ -15,12 +15,12 @@
   const gif = $derived(picker?.kind === 'gif');
   const forScreen = $derived(gif && extras.gif_for?.target === 'screen');
   // On a phone: the screen's width, and as tall as fits above the composer.
-  const width = $derived(app.mobile ? app.viewport_w - 16 : gif ? 460 : 440);
-  const height = $derived(app.mobile ? Math.min(gif ? 500 : 460, app.viewport_h * 0.62) : gif ? (forScreen ? 610 : 500) : 460);
+  const width = $derived(app.layout.mobile ? app.layout.viewportW - 16 : gif ? 460 : 440);
+  const height = $derived(app.layout.mobile ? Math.min(gif ? 500 : 460, app.layout.viewportH * 0.62) : gif ? (forScreen ? 610 : 500) : 460);
 
   /** Where a picker opens: above the composer, right-aligned, or next to a message (`picker_origin`). */
   const origin = $derived.by(() => {
-    const [vw, vh] = [app.viewport_w, app.viewport_h];
+    const [vw, vh] = [app.layout.viewportW, app.layout.viewportH];
     const [ax, ay] = extras.picker_at;
     let x: number, y: number;
     if (picker?.kind === 'reaction') {
@@ -37,10 +37,10 @@
       [x, y] = b ? [b.right - width, b.top - height - 8] : [(vw - width) / 2, (vh - height) / 2];
     }
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-    const top = app.mobile ? 8 : 48;
+    const top = app.layout.mobile ? 8 : 48;
     return [clamp(x, 8, Math.max(vw - width - 8, 8)), clamp(y, top, Math.max(vh - height - 8, top))];
   });
-  const shown = $derived(easeOutCubic(app.chat.picker_anim));
+  const shown = $derived(easeOutCubic(app.chat.pickerAnim));
 </script>
 
 {#if picker}
@@ -55,7 +55,7 @@
       class="picker"
       role="presentation"
       onmousedown={(e) => e.stopPropagation()}
-      style="left:{origin[0]}px;top:{origin[1]}px;transform:translate3d(0, {(1 - shown) * 10}px, 0) scale({0.965 + 0.035 * shown});transform-origin:bottom right;width:{width}px;height:{height}px;opacity:{app.chat.picker_anim};border-radius:{rad(14)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};will-change:transform,opacity"
+      style="left:{origin[0]}px;top:{origin[1]}px;transform:translate3d(0, {(1 - shown) * 10}px, 0) scale({0.965 + 0.035 * shown});transform-origin:bottom right;width:{width}px;height:{height}px;opacity:{app.chat.pickerAnim};border-radius:{rad(14)}px;background:{rgb(p.panel)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1.2)};will-change:transform,opacity"
     >
       {#if gif}<GifPicker />{:else}<EmojiPicker />{/if}
     </div>

@@ -21,7 +21,7 @@
   const chatPicture = $derived(viewer ? isKey(viewer.image) : false);
   const natural = $derived(viewer ? (viewer.full ?? viewer.preview) : null);
   const box = $derived.by((): [number, number] => {
-    const [maxW, maxH] = [app.viewport_w * 0.9, app.viewport_h * 0.78];
+    const [maxW, maxH] = [app.layout.viewportW * 0.9, app.layout.viewportH * 0.78];
     if (!natural) return [Math.min(maxW, 480), Math.min(maxH, 320)];
     const scale = Math.min(maxW / natural.w, maxH / natural.h, viewer?.full ? 1 : 2);
     return [natural.w * scale, natural.h * scale];
@@ -56,7 +56,7 @@
   }
 
   function fromCenter(e: MouseEvent): [number, number] {
-    return [e.clientX - app.viewport_w / 2, e.clientY - app.viewport_h / 2];
+    return [e.clientX - app.layout.viewportW / 2, e.clientY - app.layout.viewportH / 2];
   }
 
   function wheel(e: WheelEvent) {
@@ -89,7 +89,7 @@
 
   function pinchShape() {
     const [a, b] = [...fingers.values()];
-    return { dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), x: (a[0] + b[0]) / 2 - app.viewport_w / 2, y: (a[1] + b[1]) / 2 - app.viewport_h / 2 };
+    return { dist: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), x: (a[0] + b[0]) / 2 - app.layout.viewportW / 2, y: (a[1] + b[1]) / 2 - app.layout.viewportH / 2 };
   }
 
   function touchDown(e: PointerEvent) {

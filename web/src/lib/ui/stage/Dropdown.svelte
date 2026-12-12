@@ -44,7 +44,7 @@
   // Opens upward when there is no room below the button.
   const height = $derived(Math.min(items.length * 34 + 10, 340));
   const up = $derived(
-    opened != null && opened.bottom + 6 + height > app.viewport_h - 8 && opened.top - 6 - height > 8,
+    opened != null && opened.bottom + 6 + height > app.layout.viewportH - 8 && opened.top - 6 - height > 8,
   );
 
   function toggle(e: MouseEvent) {
@@ -92,7 +92,7 @@
     if (opened) progress(opened.at, OPEN_SECONDS + items.length * 0.025, motionNow());
   });
 
-  const menuLeft = $derived(opened ? Math.min(Math.max(opened.left, 8), Math.max(app.viewport_w - opened.width - 8, 8)) : 0);
+  const menuLeft = $derived(opened ? Math.min(Math.max(opened.left, 8), Math.max(app.layout.viewportW - opened.width - 8, 8)) : 0);
 </script>
 
 <div style="position:relative;flex-shrink:0">
@@ -122,7 +122,7 @@
     role="listbox"
     tabindex="-1"
     style="position:fixed;z-index:1900;left:{menuLeft}px;{up
-      ? `bottom:${app.viewport_h - opened.top}px;margin-bottom:${6 - (1 - shown) * 8}px;`
+      ? `bottom:${app.layout.viewportH - opened.top}px;margin-bottom:${6 - (1 - shown) * 8}px;`
       : `top:${opened.bottom}px;margin-top:${6 - (1 - shown) * 8}px;`}width:{opened.width}px;max-height:340px;padding:4px;display:flex;flex-direction:column;gap:2px;border-radius:{rad(11)}px;background:{rgb(p.elevated)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};opacity:{shown};color:{rgb(p.text)}"
   >
     {#each items as item, i (i)}

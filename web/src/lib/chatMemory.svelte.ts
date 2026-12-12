@@ -36,7 +36,7 @@ async function eachLimited<T>(items: T[], run: (item: T) => Promise<void>) {
 }
 
 export function pingsMe(message: ChatMessage): boolean {
-  const me = app.me();
+  const me = app.account.me();
   if (!me) return false;
   return mentionsUser(message.content, me) || (message.reply_ping && message.reply?.author_id === me);
 }
@@ -57,7 +57,7 @@ class ChatMemory {
   }
 
   begin() {
-    const user = app.me();
+    const user = app.account.me();
     if (!user || user === this.user) return;
     this.user = user;
     this.seen = readStore(this.key('seen'), {});
@@ -70,7 +70,7 @@ class ChatMemory {
     addEventListener('pagehide', () => this.saveDrafts());
     $effect.root(() => {
       $effect(() => {
-        const open = app.chat.draft_room;
+        const open = app.chat.draftRoom;
         void app.chat.draft;
         void app.chat.editing;
         for (const room in app.chat.drafts) void app.chat.drafts[room];
@@ -92,7 +92,7 @@ class ChatMemory {
     if (this.draftTimer) clearTimeout(this.draftTimer);
     this.draftTimer = null;
     if (!this.user) return;
-    const open = app.chat.draft_room;
+    const open = app.chat.draftRoom;
     const drafts = { ...$state.snapshot(app.chat.drafts) };
     if (open && app.chat.draft.trim() && !app.chat.editing) drafts[open] = app.chat.draft;
     writeStore(this.key('drafts'), drafts);
@@ -125,19 +125,19 @@ class ChatMemory {
     const chat = app.chat.rooms[room];
     const latest = chat?.messages[chat.messages.length - 1]?.created_at;
     if (latest != null) this.note(room, latest);
-    else if (!chat?.loaded && app.chatRoom() !== room) this.note(room, Date.now());
+    else if (!chat?.loaded && app.chat.activeRoom() !== room) this.note(room, Date.now());
   }
 
   markUnread(room: string, id: string) {
     const messages = app.chat.rooms[room]?.messages ?? [];
     const at = messages.findIndex((m) => m.id === id);
     if (at < 0) return;
-    const me = app.me();
+    const me = app.account.me();
     const after = messages.slice(at).filter((m) => m.author_id !== me);
     const since = messages[at].created_at - 1;
     this.seen[room] = since;
     this.saveSeen();
-    app.chat.kept_unread = room;
+    app.chat.keptUnread = room;
     app.chat.unread[room] = Math.max(after.length, 1);
     const pings = after.filter(pingsMe).length;
     if (pings > 0) app.chat.mentions[room] = pings;
@@ -150,11 +150,11 @@ class ChatMemory {
   }
 
   async catchUpRoom(room: string, boot = false) {
-    const me = app.me();
+    const me = app.account.me();
     if (!me) return;
     const page = await invoke<MessagePage>('api_messages', { room, before: null });
-    const chat = app.roomChat(room);
-    if (app.me() !== me) return;
+    const chat = app.chat.roomChat(room);
+    if (app.account.me() !== me) return;
     const known = new Set(boot ? [] : chat.messages.map((m) => m.id));
     if (!chat.loading) {
       const current = new Set(chat.messages.map((m) => m.id));
@@ -162,7 +162,7 @@ class ChatMemory {
       const touches = page.messages.some((m) => current.has(m.id));
       const older = touches ? chat.messages.filter((m) => m.created_at < oldest) : [];
       chat.messages = [...older, ...page.messages];
-      chat.has_more = older.length > 0 ? chat.has_more : page.has_more;
+      chat.hasMore = older.length > 0 ? chat.hasMore : page.has_more;
       chat.loaded = true;
       chat.total = page.total;
       chat.limit = page.limit;
@@ -177,7 +177,7 @@ class ChatMemory {
     if (mine > seen) this.note(room, mine);
     const fresh = page.messages.filter((m) => m.author_id !== me && m.created_at > since && !known.has(m.id));
     if (fresh.length === 0) return;
-    if (app.chatRoom() === room && app.window_active) {
+    if (app.chat.activeRoom() === room && app.window.active) {
       app.chat.divider = { room, after: since };
       this.note(room, latest);
       return;
@@ -190,21 +190,21 @@ class ChatMemory {
   async catchUpAll() {
     const run = ++this.run;
     const groups: Group[] = [];
-    await eachLimited(app.groups.map((g) => g.id), async (id) => {
-      const group = app.group_cache[id] ?? (await invoke<Group>('api_group', { id }));
-      app.groupLoaded(group);
+    await eachLimited(app.account.groups.map((g) => g.id), async (id) => {
+      const group = app.rooms.groupCache[id] ?? (await invoke<Group>('api_group', { id }));
+      app.rooms.groupLoaded(group);
       groups.push(group);
     });
     if (run !== this.run) return;
-    const rooms = [...app.dm_rooms, ...groups.flatMap((g) => channelsOf(g, false).map((c) => `${g.id}/${c.id}`))];
+    const rooms = [...app.friends.dmRooms, ...groups.flatMap((g) => channelsOf(g, false).map((c) => `${g.id}/${c.id}`))];
     await eachLimited(rooms, (room) => this.catchUpRoom(room, true));
   }
 
   async reconnected(id: string) {
-    const group = app.group_cache[id];
+    const group = app.rooms.groupCache[id];
     const rooms = group && group.kind !== 'dm' ? channelsOf(group, false).map((c) => `${id}/${c.id}`) : [id];
     await eachLimited(rooms.filter((room) => app.chat.rooms[room]?.loaded), (room) => this.catchUpRoom(room));
-    if (group) void invoke<Group>('api_group', { id }).then((fresh) => app.groupLoaded(fresh)).catch(() => {});
+    if (group) void invoke<Group>('api_group', { id }).then((fresh) => app.rooms.groupLoaded(fresh)).catch(() => {});
   }
 }
 

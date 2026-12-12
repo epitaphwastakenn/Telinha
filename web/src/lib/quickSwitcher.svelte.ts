@@ -83,17 +83,17 @@ class QuickSwitcher {
   private items(): SwitchItem[] {
     void this.version;
     const items: SwitchItem[] = [];
-    const entry = (room: string) => ({ unread: app.chat.unread[room] ?? 0, mentions: app.chat.mentions[room] ?? 0, muted: app.isMuted(room) });
-    for (const friend of app.friends.friends) {
+    const entry = (room: string) => ({ unread: app.chat.unread[room] ?? 0, mentions: app.chat.mentions[room] ?? 0, muted: app.account.isMuted(room) });
+    for (const friend of app.friends.list.friends) {
       const room = friend.dm_id;
       if (!room) continue;
       const user = friend.user;
-      const [label] = app.presenceLabel(app.presence(friend), app.palette);
+      const [label] = app.friends.presenceLabel(app.friends.presence(friend), app.palette);
       items.push({ key: room, kind: 'dm', title: user.display_name, subtitle: `@${user.username} · ${label}`, words: [user.display_name, user.username], ...entry(room), friend, run: () => openRoom(room) });
     }
-    for (const summary of app.groups) {
-      items.push({ key: summary.id, kind: 'group', title: summary.name, subtitle: 'Grupo', words: [summary.name], unread: app.groupUnread(summary.id), mentions: app.groupMentions(summary.id), muted: app.isMuted(summary.id), group: summary, run: () => app.selectGroup(summary.id) });
-      const group: Group | undefined = app.group_cache[summary.id] ?? (app.selected?.id === summary.id ? app.selected : undefined);
+    for (const summary of app.account.groups) {
+      items.push({ key: summary.id, kind: 'group', title: summary.name, subtitle: 'Grupo', words: [summary.name], unread: app.chat.groupUnread(summary.id), mentions: app.chat.groupMentions(summary.id), muted: app.account.isMuted(summary.id), group: summary, run: () => app.rooms.selectGroup(summary.id) });
+      const group: Group | undefined = app.rooms.groupCache[summary.id] ?? (app.rooms.selected?.id === summary.id ? app.rooms.selected : undefined);
       if (!group) continue;
       for (const channel of channelsOf(group, false)) {
         const room = `${group.id}/${channel.id}`;
@@ -101,23 +101,23 @@ class QuickSwitcher {
       }
       for (const channel of channelsOf(group, true)) {
         const open = () => {
-          app.selectGroup(group.id);
-          app.chat.stream_channel[group.id] = channel.id;
-          app.refreshStreams();
-          app.showStage(true);
+          app.rooms.selectGroup(group.id);
+          app.rooms.streamChannel[group.id] = channel.id;
+          app.rooms.refreshStreams();
+          app.rooms.showStage(true);
         };
         items.push({ key: `stage:${group.id}/${channel.id}`, kind: 'stage', title: channel.name, subtitle: `Transmissões · ${summary.name}`, words: [channel.name, `${summary.name} ${channel.name}`], unread: 0, mentions: 0, muted: false, group: summary, run: open });
       }
     }
-    for (const [room, streams] of Object.entries(app.room_streams)) {
+    for (const [room, streams] of Object.entries(app.rooms.streams)) {
       for (const stream of streams) {
-        if (stream.user_id === app.me()) continue;
-        const place = app.friendByDm(room) ? 'Só para você' : app.groupName(room);
-        const friend = app.friendByDm(room);
+        if (stream.user_id === app.account.me()) continue;
+        const place = app.friends.friendByDm(room) ? 'Só para você' : app.account.groupName(room);
+        const friend = app.friends.friendByDm(room);
         const watch = () => {
-          app.selectGroup(room);
-          if (!friend) app.showStage(true);
-          stage.watchStream(stream.user_id);
+          app.rooms.selectGroup(room);
+          if (!friend) app.rooms.showStage(true);
+          stage.watch.start(stream.user_id);
         };
         items.push({ key: `live:${stream.user_id}`, kind: 'live', title: `Assistir ${stream.display_name}`, subtitle: place, words: [stream.display_name, 'assistir', 'ao vivo'], unread: 0, mentions: 0, muted: false, friend, icon: line.LIVE, run: watch });
       }
@@ -133,30 +133,30 @@ class QuickSwitcher {
       action('profile', 'Editar perfil', 'Nome, foto, borda e tema', line.USER_CHECK, () => profile.openProfile(), 'foto', 'avatar', 'borda', 'placa', 'astrolabio'),
       action('inbox', 'Caixa de entrada', 'Menções e mensagens salvas', line.INBOX, () => (inbox.open = true), 'menções', 'salvas'),
       action('friend', 'Adicionar amigo', 'Mandar um pedido de amizade', line.USER_PLUS, () => {
-        app.showFriends();
+        app.rooms.showFriends();
         friends.setTab('Add');
       }),
       action('group', 'Criar ou entrar em um grupo', 'Usar um código de convite', line.PLUS, () => friends.openCreateGroup(), 'convite'),
-      app.dndOn()
-        ? action('dnd', 'Desligar o Não perturbe', 'Os avisos voltam ao normal', line.bell, () => app.setDnd(false), 'silencio', 'notificações')
-        : action('dnd', 'Não perturbe por 1 hora', 'Sem sons nem avisos', line.moon, () => app.setDnd(60), 'silencio', 'notificações', 'silenciar')
+      app.account.dndOn()
+        ? action('dnd', 'Desligar o Não perturbe', 'Os avisos voltam ao normal', line.bell, () => app.account.setDnd(false), 'silencio', 'notificações')
+        : action('dnd', 'Não perturbe por 1 hora', 'Sem sons nem avisos', line.moon, () => app.account.setDnd(60), 'silencio', 'notificações', 'silenciar')
     ];
-    if (Object.keys(app.chat.unread).length > 0) list.push(action('read-all', 'Marcar tudo como lido', 'Limpa todos os contadores', line.CHECK, () => app.markAllRead(), 'limpar'));
-    const room = app.openChatKey();
+    if (Object.keys(app.chat.unread).length > 0) list.push(action('read-all', 'Marcar tudo como lido', 'Limpa todos os contadores', line.CHECK, () => app.chat.markAllRead(), 'limpar'));
+    const room = app.rooms.openChatKey();
     if (room) {
-      const muted = app.isMuted(room);
+      const muted = app.account.isMuted(room);
       list.push(action('chat-search', 'Buscar nesta conversa', 'Procurar nas mensagens daqui', line.SEARCH, () => chatSearch.show(room), 'procurar', 'pesquisar', 'mensagens'));
-      list.push(action('mute', muted ? 'Reativar esta conversa' : 'Silenciar esta conversa', muted ? 'Os avisos daqui voltam' : 'Até você reativar', muted ? line.bell : line.bellOff, () => (muted ? app.unmuteRoom(room) : app.muteRoom(room, null))));
+      list.push(action('mute', muted ? 'Reativar esta conversa' : 'Silenciar esta conversa', muted ? 'Os avisos daqui voltam' : 'Até você reativar', muted ? line.bell : line.bellOff, () => (muted ? app.account.unmuteRoom(room) : app.account.muteRoom(room, null))));
     }
-    if (app.selected && !app.mobile) list.push(action('share', app.sharing ? 'Parar de compartilhar a tela' : 'Compartilhar a tela', 'Nesta conversa', line.SHARE, () => stage.toggleShare(), 'transmitir'));
-    if (app.sharing && !app.mobile) {
-      list.push(action('share-adjust', 'Ajustar transmissão ao vivo', 'Trocar tela, qualidade, FPS ou áudio sem cair', line.GEAR, () => stage.openLiveShareModal(), 'resolução', 'fps', 'monitor', 'áudio'));
-      list.push(action('share-mute', stage.share_audio_muted ? 'Ativar som da transmissão' : 'Silenciar som da transmissão', 'Alterna o áudio enviado na live', line.bellOff, () => stage.toggleLiveAudioMute(), 'mutar', 'áudio'));
+    if (app.rooms.selected && !app.layout.mobile) list.push(action('share', app.rooms.sharing ? 'Parar de compartilhar a tela' : 'Compartilhar a tela', 'Nesta conversa', line.SHARE, () => stage.share.toggle(), 'transmitir'));
+    if (app.rooms.sharing && !app.layout.mobile) {
+      list.push(action('share-adjust', 'Ajustar transmissão ao vivo', 'Trocar tela, qualidade, FPS ou áudio sem cair', line.GEAR, () => stage.share.openLiveModal(), 'resolução', 'fps', 'monitor', 'áudio'));
+      list.push(action('share-mute', stage.share.audioMuted ? 'Ativar som da transmissão' : 'Silenciar som da transmissão', 'Alterna o áudio enviado na live', line.bellOff, () => stage.share.toggleLiveAudioMute(), 'mutar', 'áudio'));
     }
     for (const page of NAV.flatMap(([, pages]) => pages)) {
       const [, label, detail] = PAGE_INFO[page];
       list.push(action(`page:${page}`, `Configurações: ${label}`, detail, line.GEAR, () => {
-        if (!app.settings_open) settingsUi.toggle();
+        if (!app.dialogs.settingsOpen) settingsUi.toggle();
         settingsUi.openPage(page);
       }, label, ...(pageWords[page] ?? [])));
     }
@@ -192,7 +192,7 @@ class QuickSwitcher {
     add('Não lidas', unread);
     add('Ao vivo', all.filter((item) => item.kind === 'live'));
     const taken = new Set(unread.map((item) => item.key));
-    const open = app.openChatKey();
+    const open = app.rooms.openChatKey();
     const recent = memory.recent.filter((key) => key !== open && !taken.has(key)).map((key) => rooms.find((item) => item.key === key)).filter((item): item is SwitchItem => !!item);
     add('Recentes', recent.slice(0, recentShown));
     add('Ações', all.filter((item) => item.kind === 'action' && !item.key.startsWith('page:')));
@@ -203,10 +203,10 @@ class QuickSwitcher {
     this.query = '';
     this.chosen = 0;
     this.open = true;
-    const missing = app.groups.filter((g) => !app.group_cache[g.id]);
+    const missing = app.account.groups.filter((g) => !app.rooms.groupCache[g.id]);
     for (const group of missing) {
       void invoke<Group>('api_group', { id: group.id }).then((loaded) => {
-        app.groupLoaded(loaded);
+        app.rooms.groupLoaded(loaded);
         this.version += 1;
       }).catch(() => {});
     }

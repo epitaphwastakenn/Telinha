@@ -102,7 +102,7 @@ class ChatSearch {
     const room = this.room;
     if (!this.open || !room || !this.active) return { list: [], total: 0 };
     const { terms, author } = parseQuery(this.query);
-    const me = app.me() ?? '';
+    const me = app.account.me() ?? '';
     const live = app.chat.rooms[room]?.messages ?? [];
     const byId = new Map<string, ChatMessage>();
     for (const message of this.archive) byId.set(message.id, message);
@@ -194,7 +194,7 @@ class ChatSearch {
     const hit = this.hits.list[index];
     if (!hit) return;
     this.chosen = index;
-    app.jumpToMessage(hit.message.id);
+    app.chat.jumpToMessage(hit.message.id);
   }
 }
 
