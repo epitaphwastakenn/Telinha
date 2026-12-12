@@ -1,0 +1,94 @@
+pub(super) struct BadgeSprite {
+    pub(super) width: usize,
+    pub(super) height: usize,
+    /// Premultiplied BGRA pixels
+    pub(super) pixels: Vec<u32>,
+}
+
+#[inline]
+pub(super) fn blend_premul(dst: u32, src: u32, opacity: f32) -> u32 {
+    let sa = (((src >> 24) & 0xFF) as f32 * opacity).clamp(0.0, 255.0);
+    if sa <= 0.5 {
+        return dst;
+    }
+    let sr = ((src >> 16) & 0xFF) as f32 * opacity;
+    let sg = ((src >> 8) & 0xFF) as f32 * opacity;
+    let sb = (src & 0xFF) as f32 * opacity;
+
+    let inv = 1.0 - (sa / 255.0);
+    let da = ((dst >> 24) & 0xFF) as f32;
+    let dr = ((dst >> 16) & 0xFF) as f32;
+    let dg = ((dst >> 8) & 0xFF) as f32;
+    let db = (dst & 0xFF) as f32;
+
+    let oa = (sa + da * inv).round().clamp(0.0, 255.0) as u32;
+    let or = (sr + dr * inv).round().clamp(0.0, 255.0) as u32;
+    let og = (sg + dg * inv).round().clamp(0.0, 255.0) as u32;
+    let ob = (sb + db * inv).round().clamp(0.0, 255.0) as u32;
+    (oa << 24) | (or << 16) | (og << 8) | ob
+}
+
+pub(super) fn blit_sprite(canvas: &mut [u32], width: usize, height: usize, sprite: &BadgeSprite, x: usize, y: usize) {
+    if x + sprite.width > width || y + sprite.height > height || canvas.len() < width * height {
+        return;
+    }
+    for sy in 0..sprite.height {
+        let row = (y + sy) * width + x;
+        for sx in 0..sprite.width {
+            let src = sprite.pixels[sy * sprite.width + sx];
+            if (src >> 24) != 0 {
+                canvas[row + sx] = blend_premul(canvas[row + sx], src, 1.0);
+            }
+        }
+    }
+}
+
+/// Decodes a PNG sprite into a premultiplied BGRA `BadgeSprite` capped to `max_side`.
+pub(super) fn decode_rgba_sprite(bytes: &[u8], max_side: u32) -> Option<BadgeSprite> {
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let rgba = if w > max_side || h > max_side {
+        let ratio = (max_side as f32 / w.max(h) as f32).min(1.0);
+        let nw = ((w as f32 * ratio).round() as u32).max(1);
+        let nh = ((h as f32 * ratio).round() as u32).max(1);
+        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let (rw, rh) = rgba.dimensions();
+    let mut pixels = vec![0u32; (rw * rh) as usize];
+    for (idx, p) in rgba.pixels().enumerate() {
+        let a = p[3] as f32 / 255.0;
+        let pr = (p[0] as f32 * a).round().clamp(0.0, 255.0) as u32;
+        let pg = (p[1] as f32 * a).round().clamp(0.0, 255.0) as u32;
+        let pb = (p[2] as f32 * a).round().clamp(0.0, 255.0) as u32;
+        let pa = p[3] as u32;
+        pixels[idx] = (pa << 24) | (pr << 16) | (pg << 8) | pb;
+    }
+    Some(BadgeSprite {
+        width: rw as usize,
+        height: rh as usize,
+        pixels,
+    })
+}
+
+/// Distance from point `(px, py)` to segment `(ax, ay) -> (bx, by)`, plus normalized projection `t`.
+#[inline]
+pub(super) fn dist_and_t_to_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> (f32, f32) {
+    let vx = bx - ax;
+    let vy = by - ay;
+    let wx = px - ax;
+    let wy = py - ay;
+    let len_sq = vx * vx + vy * vy;
+    let t = if len_sq > 1e-4 {
+        ((wx * vx + wy * vy) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let cx = ax + t * vx;
+    let cy = ay + t * vy;
+    (((px - cx).powi(2) + (py - cy).powi(2)).sqrt(), t)
+}

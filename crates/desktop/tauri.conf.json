@@ -11,7 +11,33 @@
   "app": {
     "withGlobalTauri": false,
     "windows": [],
-    "security": { "csp": null }
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: http: https: telinha:",
+        "media-src": "'self' data: blob: http: https: telinha:",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http: https: telinha:",
+        "object-src": "'none'",
+        "frame-src": "'none'",
+        "base-uri": "'self'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-inline'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: http: https: telinha:",
+        "media-src": "'self' data: blob: http: https: telinha:",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http: https: ws: wss: telinha:",
+        "object-src": "'none'",
+        "frame-src": "'none'",
+        "base-uri": "'self'"
+      },
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
   },
   "bundle": {
     "active": false,

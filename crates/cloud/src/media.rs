@@ -15,6 +15,7 @@ fn agent() -> ureq::Agent {
                 .timeout_connect(Duration::from_secs(6))
                 .timeout_read(Duration::from_secs(20))
                 .user_agent(USER_AGENT)
+                .resolver(crate::guard::public_addresses)
                 .build()
         })
         .clone()

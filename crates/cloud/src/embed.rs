@@ -63,6 +63,7 @@ fn agent() -> ureq::Agent {
                 .timeout_connect(Duration::from_secs(6))
                 .timeout_read(Duration::from_secs(12))
                 .redirects(6)
+                .resolver(crate::guard::public_addresses)
                 .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; compatible; TelinhaBot/1.0) Telinha")
                 .build()
         })
