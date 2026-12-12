@@ -11,6 +11,15 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.8 · 12/12/2026
+> O servidor da comunidade responde mais rápido e o app ficou mais protegido. Nada muda no que você vê ou em como o app funciona.
+### Melhorias
+- **Chat mais rápido** — Enviar, responder, reagir, editar e abrir um grupo fazem menos da metade das consultas ao banco de dados do servidor da comunidade.
+- **Servidor mais econômico** — A sala de cada grupo guarda o que precisa na memória e mantém as conexões sem acordar o servidor a cada aviso, o que gasta menos do plano gratuito da Cloudflare.
+- **Prévias de link mais seguras** — O app só busca prévias de link e mídias em endereços públicos da internet. Links para o próprio computador ou para a rede local não são mais abertos.
+- **Proteção extra na janela** — A janela do app só carrega conteúdo das origens que o Telinha usa.
+- **Atualização do servidor** — O ganho de velocidade do chat fica no servidor da comunidade. Quem criou a comunidade atualiza em Configurações → Minha conta → Servidor da comunidade.
+
 ## 1.0.7 · 11/12/2026
 > Temas de perfil repintados, três temas novos e mais jeitos de deixar o perfil com a sua cara: estilo do nome, matiz ajustável e efeito de abertura.
 ### Novidades

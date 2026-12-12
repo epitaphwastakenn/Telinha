@@ -114,7 +114,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <RowText title="Foto ou GIF" description="Coloque uma imagem ou GIF animado atrás do vidro." />
         <div style="display:flex;align-items:center;gap:8px">
-          {#if !app.mobile}
+          {#if !app.layout.mobile}
             {#if settingsUi.backdrop_gif_loading}
               <Btn tone="secondary" style="width:88px;height:32px">
                 <LoadingDots color={p.accent} />
@@ -178,7 +178,7 @@
             frameBody,
             'height:30px;padding:0 12px;',
           )}
-          {#if !app.mobile}
+          {#if !app.layout.mobile}
             {#if settingsUi.backdrop_gif_loading}
               <Btn tone="secondary" style="width:74px;height:30px">
                 <LoadingDots color={p.accent} />
@@ -408,7 +408,7 @@
         </div>
       {/if}
 
-      {#if !app.mobile}
+      {#if !app.layout.mobile}
         <div style="height:1px;background:{rgba(p.glass_border)}"></div>
         <ToggleRow
           title="Mover com o mouse"

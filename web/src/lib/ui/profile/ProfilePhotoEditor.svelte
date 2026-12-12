@@ -74,7 +74,7 @@
           onclick={() => profile.fetchGif()}
         />
       {/if}
-      {#if app.features.gifs}<Btn glyph={icons.SEARCH} text="Buscar no Klipy" tone="secondary" style="height:38px" onclick={() => hooks.openGifPicker?.('Avatar')} />{/if}
+      {#if app.info.features.gifs}<Btn glyph={icons.SEARCH} text="Buscar no Klipy" tone="secondary" style="height:38px" onclick={() => hooks.openGifPicker?.('Avatar')} />{/if}
     </div>
   </div>
 </div>

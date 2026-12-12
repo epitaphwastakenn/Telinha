@@ -19,14 +19,14 @@
   import LineIcon from '../LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const uid = $derived(stage.filter_menu_stream);
-  const name = $derived(uid ? (app.streams.find((s) => s.user_id === uid)?.display_name ?? 'Transmissão') : '');
-  const cfg = $derived<StreamFilterConfig>(uid ? stage.filterOf(uid) : FILTER_PRESETS[0].config);
+  const uid = $derived(stage.filters.menuStream);
+  const name = $derived(uid ? (app.rooms.selectedStreams.find((s) => s.user_id === uid)?.display_name ?? 'Transmissão') : '');
+  const cfg = $derived<StreamFilterConfig>(uid ? stage.filters.of(uid) : FILTER_PRESETS[0].config);
   const modified = $derived(isFilterActive(cfg));
 
   function updateField(key: keyof Omit<StreamFilterConfig, 'preset'>, value: number) {
     if (!uid) return;
-    stage.setFilter(uid, { ...cfg, preset: 'custom', [key]: Math.round(value) });
+    stage.filters.set(uid, { ...cfg, preset: 'custom', [key]: Math.round(value) });
   }
 </script>
 
@@ -53,10 +53,10 @@
   <div
     class="backdrop"
     role="presentation"
-    onpointerdown={() => stage.closeFilterMenu()}
+    onpointerdown={() => stage.filters.closeMenu()}
     oncontextmenu={(e) => {
       e.preventDefault();
-      stage.closeFilterMenu();
+      stage.filters.closeMenu();
     }}
   >
     <div
@@ -66,7 +66,7 @@
       aria-label="Filtro de imagem da transmissão"
       tabindex="-1"
       onpointerdown={(e) => e.stopPropagation()}
-      style="left:{stage.filter_menu_x}px;top:{stage.filter_menu_y}px;border-radius:{rad(16)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};color:{rgb(p.text)};transform-origin:top center"
+      style="left:{stage.filters.menuX}px;top:{stage.filters.menuY}px;border-radius:{rad(16)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};color:{rgb(p.text)};transform-origin:top center"
     >
       <div style="display:flex;align-items:center;gap:9px">
         <Avatar user={uid} version={avatarVersion(uid)} size={28} />
@@ -78,7 +78,7 @@
           <button
             type="button"
             class="mini-btn"
-            onclick={() => stage.resetFilter(uid)}
+            onclick={() => stage.filters.reset(uid)}
             style="border-radius:{rad(7)}px;color:{rgb(p.accent)};background:{withAlpha(p.accent, 0.12)};border:1px solid {withAlpha(p.accent, 0.35)};font-size:{ts(10.5)}px"
           >
             Resetar
@@ -88,7 +88,7 @@
           type="button"
           class="close-btn"
           aria-label="Fechar"
-          onclick={() => stage.closeFilterMenu()}
+          onclick={() => stage.filters.closeMenu()}
           style="border-radius:{rad(7)}px;color:{rgb(p.muted)};--bg:{hover(p)};--fg:{rgb(p.text)}"
         >
           <Icon glyph={icons.CLOSE} size={10} />
@@ -103,7 +103,7 @@
             class="preset-chip"
             class:on
             title={preset.description}
-            onclick={() => stage.applyFilterPreset(uid, preset.id, preset.config)}
+            onclick={() => stage.filters.applyPreset(uid, preset.id, preset.config)}
             style="border-radius:{rad(9)}px;font-size:{ts(FONT_SM - 0.5)}px;font-weight:{on ? 700 : 600};color:{rgb(on ? p.accent : p.text)};background:{on ? active(p) : rgba(p.glass_elevated)};border:1px solid {on ? withAlpha(p.accent, 0.65) : rgba(p.glass_border)};--hover:{hover(p)}"
           >
             {#if preset.id.startsWith('anti-hdr')}

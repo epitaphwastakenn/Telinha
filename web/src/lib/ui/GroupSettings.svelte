@@ -1,6 +1,6 @@
 <!-- Group settings (`group_settings.rs`): icon, name and (for the owner) deleting the group,
      plus the group's roles, in the big dialog's frame. Render it in the overlay layer
-     (z-index 1250) of the window root while `app.group_settings_open`. -->
+     (z-index 1250) of the window root while `app.dialogs.groupSettingsOpen`. -->
 <script lang="ts">
   import ShellNavBack from './ShellNavBack.svelte';
   import { app } from '../state.svelte';
@@ -16,7 +16,7 @@
   import ShellNavLabel from './group/ShellNavLabel.svelte';
   import ShellPageHeader from './group/ShellPageHeader.svelte';
 
-  const group = $derived(app.selected);
+  const group = $derived(app.rooms.selected);
   const tab = $derived(groupAdmin.group_settings_tab);
   const members = $derived(group?.members.length ?? 0);
   const tabs: [SettingsTab, string, string][] = [
@@ -28,8 +28,8 @@
   );
 </script>
 
-{#if app.group_settings_anim > 0.01 && group}
-  <GroupShell anim={app.group_settings_anim} open={app.group_settings_open} onclose={() => groupAdmin.closeGroupSettings()}>
+{#if app.dialogs.groupSettingsAnim > 0.01 && group}
+  <GroupShell anim={app.dialogs.groupSettingsAnim} open={app.dialogs.groupSettingsOpen} onclose={() => groupAdmin.closeGroupSettings()}>
     <ShellNav watch={tab}>
       <ShellNavBack onclick={() => groupAdmin.closeGroupSettings()} />
       <ShellNavHeader title={group.name} subtitle={members === 1 ? '1 integrante' : `${members} integrantes`}>

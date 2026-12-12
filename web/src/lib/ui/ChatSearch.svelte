@@ -22,7 +22,7 @@
 
   $effect(() => {
     void chatSearch.focusCount;
-    if (!app.mobile) input?.focus();
+    if (!app.layout.mobile) input?.focus();
     input?.select();
   });
 
@@ -119,7 +119,7 @@
           <Avatar user={hit.message.author_id} version={hit.message.author?.avatar_version ?? 0} size={28} />
           <div class="grow" style="min-width:0">
             <div style="display:flex;align-items:baseline;gap:6px">
-              <div class="truncate" style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:600;color:{rgb(p.text)}">{hit.message.author?.display_name ?? app.displayName(hit.message.author_id)}</div>
+              <div class="truncate" style="font-size:{ts(FONT_SM + 0.5)}px;font-weight:600;color:{rgb(p.text)}">{hit.message.author?.display_name ?? app.account.displayName(hit.message.author_id)}</div>
               <div class="noshrink" style="font-size:{ts(10.5)}px;color:{rgb(p.muted)}">{when(hit.message.created_at)}</div>
             </div>
             <div class="snippet" style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">

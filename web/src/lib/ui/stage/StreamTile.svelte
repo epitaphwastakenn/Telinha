@@ -7,7 +7,7 @@
   import { FONT_SM, rad, rgb, rgba, ts, withAlpha } from '../../theme';
   import * as icons from '../../icons';
   import { line } from '../../icons';
-  import { avatarVersion, DRAW_SWATCHES, DRAW_WIDTHS, keysShown, QUICK_REACTIONS, stage, themeOf } from '../../stage.svelte';
+  import { avatarVersion, drawSwatches, drawWidths, keysShown, quickReactions, stage, themeOf } from '../../stage.svelte';
   import { themePalette } from '../../profile.svelte';
   import { findTheme } from '../../art/profileThemes';
   import { gradient } from '../../style';
@@ -49,46 +49,46 @@
 
   const p = $derived(app.palette);
   const id = $derived(stream.user_id);
-  const isMe = $derived(app.me() === id);
-  const pinned = $derived(stage.focused === id);
+  const isMe = $derived(app.account.me() === id);
+  const pinned = $derived(stage.tiles.focused === id);
   const hovered = $derived(
-    stage.stream_hover_visual === id ||
-      stage.stream_menu === id ||
-      stage.moreMenu?.stream === id ||
-      stage.filter_menu_stream === id ||
-      stage.reaction_bar_stream === id,
+    stage.tiles.hoverVisual === id ||
+      stage.volume.menu === id ||
+      stage.controls.moreMenu?.stream === id ||
+      stage.filters.menuStream === id ||
+      stage.reactions.barStream === id,
   );
-  const hoverAnim = $derived(stage.stream_hover_visual === id ? easeOutQuint(stage.stream_hover_anim) : hovered ? 1 : 0);
-  const frame = $derived(stage.frames[id] ?? null);
-  const filterCfg = $derived(stage.filterOf(id));
+  const hoverAnim = $derived(stage.tiles.hoverVisual === id ? easeOutQuint(stage.tiles.hoverAnim) : hovered ? 1 : 0);
+  const frame = $derived(stage.video.frames[id] ?? null);
+  const filterCfg = $derived(stage.filters.of(id));
   const filterSvgId = $derived(svgFilterId('main', id));
   const videoCssFilter = $derived(buildCssFilter(filterCfg, filterSvgId));
   const filterLabel = $derived(filterBadgeLabel(filterCfg));
-  const reactionBarOpen = $derived(stage.reaction_bar_stream === id);
+  const reactionBarOpen = $derived(stage.reactions.barStream === id);
   const reactionChoices = $derived(
-    [...new Set([...QUICK_REACTIONS, ...app.settings.recent_emojis])].slice(0, 9),
+    [...new Set([...quickReactions, ...app.settings.recent_emojis])].slice(0, 9),
   );
-  const viewers = $derived(stage.viewersOf(id));
-  const inPip = $derived(stage.pipUser() === id);
-  const nameColor = $derived(app.nameColorFor(id, 0, 0xffffff));
-  const dm = $derived(!!app.selected && isDm(app.selected));
-  const dmHidden = $derived(app.chat.dm_hidden);
-  const dmUnread = $derived(dmHidden && app.selected ? app.dmUnread(app.selected.id) : 0);
-  const muted = $derived(stage.isMuted(id));
-  const watching = $derived(app.watching.has(id));
-  const laserOn = $derived(stage.laser_mode === id);
-  const drawOn = $derived(stage.draw_mode === id);
-  const drawLocked = $derived(stage.isDrawLocked(id));
-  const cinema = $derived(stage.cinemaActive());
+  const viewers = $derived(stage.tiles.viewersOf(id));
+  const inPip = $derived(stage.pip.user() === id);
+  const nameColor = $derived(app.account.nameColorFor(id, 0, 0xffffff));
+  const dm = $derived(!!app.rooms.selected && isDm(app.rooms.selected));
+  const dmHidden = $derived(app.chat.dmHidden);
+  const dmUnread = $derived(dmHidden && app.rooms.selected ? app.chat.dmUnread(app.rooms.selected.id) : 0);
+  const muted = $derived(stage.volume.isMuted(id));
+  const watching = $derived(app.rooms.watching.has(id));
+  const laserOn = $derived(stage.laser.mode === id);
+  const drawOn = $derived(stage.draw.mode === id);
+  const drawLocked = $derived(stage.draw.isLocked(id));
+  const cinema = $derived(stage.controls.cinemaActive());
   const idle = $derived(
-    stage.controlsIdle && stage.stream_menu !== id && stage.moreMenu?.stream !== id && stage.filter_menu_stream !== id && stage.reaction_bar_stream !== id && stage.draw_mode !== id,
+    stage.controls.idle && stage.volume.menu !== id && stage.controls.moreMenu?.stream !== id && stage.filters.menuStream !== id && stage.reactions.barStream !== id && stage.draw.mode !== id,
   );
-  const drawCount = $derived(stage.drawingCount(id));
-  const myDrawCount = $derived(stage.ownDrawingCount(id));
-  const activeBrushColor = $derived(stage.effectiveDrawColor(id));
-  const stats = $derived(app.settings.stream_stats ? stage.stream_stats[id] : undefined);
-  const shutter = $derived(stage.shutter?.id === id ? stage.shutter.at : null);
-  const dims = $derived(stage.frame_dims[id]);
+  const drawCount = $derived(stage.draw.count(id));
+  const myDrawCount = $derived(stage.draw.ownCount(id));
+  const activeBrushColor = $derived(stage.draw.effectiveColor(id));
+  const stats = $derived(app.settings.stream_stats ? stage.video.stats[id] : undefined);
+  const shutter = $derived(stage.video.shutter?.id === id ? stage.video.shutter.at : null);
+  const dims = $derived(stage.video.dims[id]);
   const frameSize = $derived(frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0 ? { w: frame.width, h: frame.height } : frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0 ? dims : null);
   const streamAspect = $derived.by(() => {
     if (frameSize) return frameSize.w / frameSize.h;
@@ -96,7 +96,7 @@
   });
 
   const narrow = $derived(tileW > 0 && tileW < 470);
-  const zoom = $derived(stage.stream_zooms[id] ?? null);
+  const zoom = $derived(stage.zoom.zooms[id] ?? null);
   const zoomScale = $derived(zoom?.scale ?? 1);
   const isZoomed = $derived(zoomScale > 1.01);
 
@@ -138,7 +138,7 @@
     };
   });
   useClockWhen(() => entering);
-  const themeT = $derived(entering ? clock.t : hasFrame ? -1 : app.artT(stage.hovered_stream === id, clock.t));
+  const themeT = $derived(entering ? clock.t : hasFrame ? -1 : app.motion.artT(stage.tiles.hovered === id, clock.t));
 
   const edgeOnly =
     '-webkit-mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);';
@@ -152,24 +152,24 @@
   bind:this={tileEl}
   class="tile"
   role="presentation"
-  onmouseenter={() => stage.hoverTile(id, true)}
-  onmousemove={() => stage.pokeControls()}
+  onmouseenter={() => stage.tiles.hover(id, true)}
+  onmousemove={() => stage.controls.poke()}
   onmouseleave={() => {
-    stage.holdControls(false);
-    stage.hoverTile(id, false);
+    stage.controls.hold(false);
+    stage.tiles.hover(id, false);
   }}
   onclick={frame
     ? (e) => {
         // A double click on the video (disabled while drawing so quick dots don't toggle fullscreen).
         if (e.detail === 2 && !drawOn) {
-          if (!app.fullscreen) stage.focused = id;
-          void stage.toggleFullscreen();
+          if (!app.window.fullscreen) stage.tiles.focused = id;
+          void stage.tiles.toggleFullscreen();
         }
       }
     : undefined}
   onmousedown={(e) => {
     if (e.button !== 2) return;
-    stage.toggleStreamMenu(id, e.clientX, e.clientY);
+    stage.volume.toggleMenu(id, e.clientX, e.clientY);
   }}
   oncontextmenu={(e) => e.preventDefault()}
   style="background:{frame ? '#000000ff' : theme ? gradient(180, rgb(theme.top), 0, rgb(theme.bottom), 1) : rgba(p.glass_elevated)};{idle && frame && (fullscreen || bare) ? 'cursor:none;' : ''}{!fullscreen && !bare
@@ -181,8 +181,8 @@
     <FrameView
       source={frame}
       streamId={id}
-      onMeta={(w, h) => stage.setFrameDims(id, w, h)}
-      onFirstFrame={() => stage.notifyFirstFrame(id)}
+      onMeta={(w, h) => stage.video.setFrameDims(id, w, h)}
+      onFirstFrame={() => stage.watch.notifyFirstFrame(id)}
       style="{frameZoomStyle}{videoCssFilter ? `filter:${videoCssFilter};` : ''}"
     />
     <ScreenGifs streamId={id} {frame} aspect={streamAspect} frameStyle={frameZoomStyle} />
@@ -217,7 +217,7 @@
       </div>
     {/if}
     {#if viewers > 0}
-      <div class="pill viewers" use:tip={`Assistindo: ${stage.viewerNames(id).join(', ')}`} style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(10)}px;font-weight:600">
+      <div class="pill viewers" use:tip={`Assistindo: ${stage.tiles.viewerNames(id).join(', ')}`} style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(10)}px;font-weight:600">
         <Icon glyph={icons.EYE} size={10} />
         {viewers}
       </div>
@@ -231,7 +231,7 @@
         onkeydown={() => {}}
         onclick={(e) => {
           e.stopPropagation();
-          stage.resetZoom(id);
+          stage.zoom.reset(id);
         }}
         style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.88)};font-size:{ts(10)}px;font-weight:600"
       >
@@ -247,7 +247,7 @@
         onkeydown={() => {}}
         onclick={(e) => {
           e.stopPropagation();
-          stage.toggleFilterMenu(id, e.clientX, e.clientY);
+          stage.filters.toggleMenu(id, e.clientX, e.clientY);
         }}
         style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.accent, 0.84)};font-size:{ts(9.5)}px;font-weight:600"
       >
@@ -264,7 +264,7 @@
         onkeydown={() => {}}
         onclick={(e) => {
           e.stopPropagation();
-          stage.clearAllDrawings(id, true);
+          stage.draw.clearAll(id, true);
         }}
         style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(p.danger, 0.9)};font-size:{ts(10)}px;font-weight:600"
       >
@@ -290,13 +290,13 @@
         onclick={(e) => e.stopPropagation()}
       >
       <div class="draw-swatches">
-        {#each DRAW_SWATCHES as swatch (swatch)}
+        {#each drawSwatches as swatch (swatch)}
           {@const selected = activeBrushColor === swatch}
           <button
             type="button"
             class="draw-swatch"
             aria-label="Cor"
-            onclick={() => stage.setDrawColor(stage.draw_color === swatch ? null : swatch)}
+            onclick={() => stage.draw.setColor(stage.draw.color === swatch ? null : swatch)}
             style="background:{rgb(swatch)};border:2px solid {selected ? '#ffffff' : 'rgb(255 255 255 / 0.22)'};box-shadow:{selected ? '0 0 0 2px ' + rgb(swatch) : 'none'}"
           ></button>
         {/each}
@@ -306,14 +306,14 @@
 
       <div class="draw-widths">
         {#each [0, 1, 2] as w (w)}
-          {@const wOn = stage.draw_width === w}
+          {@const wOn = stage.draw.width === w}
           {@const dotPx = [5, 8, 12][w]}
           <button
             type="button"
             class="draw-tool-btn"
-            use:tip={`Espessura: ${DRAW_WIDTHS[w]}`}
-            aria-label={DRAW_WIDTHS[w]}
-            onclick={() => stage.setDrawWidth(w)}
+            use:tip={`Espessura: ${drawWidths[w]}`}
+            aria-label={drawWidths[w]}
+            onclick={() => stage.draw.setWidth(w)}
             style="background:{wOn ? withAlpha(p.accent, 0.28) : 'transparent'};border:1px solid {wOn ? withAlpha(p.accent, 0.85) : 'transparent'}"
           >
             <span
@@ -331,7 +331,7 @@
         disabled={myDrawCount === 0}
         use:tip={'Desfazer último traço (Ctrl+Z)'}
         aria-label="Desfazer"
-        onclick={() => stage.undoOwnDrawing(id)}
+        onclick={() => stage.draw.undoOwn(id)}
       >
         <LineIcon name={line.UNDO} size={14} color={myDrawCount > 0 ? '#ffffff' : 'rgb(255 255 255 / 0.32)'} />
       </button>
@@ -342,7 +342,7 @@
         disabled={isMe ? drawCount === 0 : myDrawCount === 0}
         use:tip={isMe ? 'Limpar todos os desenhos da tela (C)' : 'Apagar todos os meus desenhos (C)'}
         aria-label="Limpar desenhos"
-        onclick={() => (isMe ? stage.clearAllDrawings(id, true) : stage.clearOwnDrawings(id))}
+        onclick={() => (isMe ? stage.draw.clearAll(id, true) : stage.draw.clearOwn(id))}
       >
         <LineIcon
           name={line.ERASER}
@@ -356,7 +356,7 @@
         class="draw-tool-btn"
         use:tip={'Sair do modo desenho (Esc)'}
         aria-label="Sair do modo desenho"
-        onclick={() => stage.toggleDrawMode(id)}
+        onclick={() => stage.draw.toggleMode(id)}
       >
         <LineIcon name={line.X} size={14} color="#ffffff" />
       </button>
@@ -380,7 +380,7 @@
             type="button"
             class="react-btn"
             aria-label={`Reagir com ${emoji}`}
-            onclick={() => stage.sendReaction(id, emoji)}
+            onclick={() => stage.reactions.send(id, emoji)}
           >
             {emoji}
           </button>
@@ -391,7 +391,7 @@
           class="gif-btn"
           use:tip={drawLocked ? 'Quem está transmitindo não liberou GIFs para você' : 'Mandar um GIF na tela (G)'}
           aria-label="Mandar um GIF na tela"
-          onclick={() => stage.openGifPicker(id)}
+          onclick={() => stage.gifs.openPicker(id)}
           style="border-radius:{rad(999)}px;font-size:{ts(10.5)}px;opacity:{drawLocked ? 0.45 : 1}"
         >
           GIF
@@ -402,7 +402,7 @@
           class="draw-tool-btn"
           use:tip={'Fechar reações (Esc)'}
           aria-label="Fechar reações"
-          onclick={() => stage.toggleReactionBar(id)}
+          onclick={() => stage.reactions.toggleBar(id)}
         >
           <LineIcon name={line.X} size={13} color="#ffffff" />
         </button>
@@ -416,8 +416,8 @@
       class="controls"
       role="toolbar"
       tabindex="-1"
-      onmouseenter={() => stage.holdControls(true)}
-      onmouseleave={() => stage.holdControls(false)}
+      onmouseenter={() => stage.controls.hold(true)}
+      onmouseleave={() => stage.controls.hold(false)}
       style="top:10px;transform:translate3d(0, {(1 - hoverAnim) * -6}px, 0);opacity:{hoverAnim};pointer-events:{idle ? 'none' : 'auto'}"
     >
       {#if frame}
@@ -427,7 +427,7 @@
           tip="Reagir ao vivo (R)"
           onclick={(e) => {
             e.stopPropagation();
-            stage.toggleReactionBar(id);
+            stage.reactions.toggleBar(id);
           }}
         />
       {/if}
@@ -442,27 +442,27 @@
               : 'Desenhar na tela (D)'}
           onclick={(e) => {
             e.stopPropagation();
-            stage.toggleDrawMode(id);
+            stage.draw.toggleMode(id);
           }}
         />
       {/if}
       <OverlayBtn
         glyph={muted ? icons.MUTE : icons.VOLUME}
-        on={stage.stream_menu === id}
+        on={stage.volume.menu === id}
         tip="Volume (M silencia)"
         onclick={(e) => {
           e.stopPropagation();
-          stage.toggleStreamMenu(id, e.clientX, e.clientY);
+          stage.volume.toggleMenu(id, e.clientX, e.clientY);
         }}
       />
-      {#if watching && !app.mobile}
+      {#if watching && !app.layout.mobile}
         <OverlayBtn
           path={line.PIP}
           on={inPip}
           tip={inPip ? 'Voltar para o app (P)' : 'Destacar tela (P)'}
           onclick={(e) => {
             e.stopPropagation();
-            void stage.togglePip(id);
+            void stage.pip.toggle(id);
           }}
         />
       {/if}
@@ -473,18 +473,18 @@
           tip="Sair do Modo Cinema (T ou Esc)"
           onclick={(e) => {
             e.stopPropagation();
-            stage.toggleCinemaMode();
+            stage.controls.toggleCinemaMode();
           }}
         />
       {/if}
-      {#if app.streams.length > 1 || pinned}
+      {#if app.rooms.selectedStreams.length > 1 || pinned}
         <OverlayBtn
           glyph={pinned ? icons.UNPIN : icons.PIN}
           on={pinned}
           tip={pinned ? 'Desafixar' : 'Fixar no palco'}
           onclick={(e) => {
             e.stopPropagation();
-            stage.togglePin(id);
+            stage.tiles.togglePin(id);
           }}
         />
       {/if}
@@ -493,18 +493,18 @@
         tip={{ text: fullscreen ? 'Sair da tela cheia' : 'Tela cheia', keys: keysShown('tela-cheia') }}
         onclick={(e) => {
           e.stopPropagation();
-          stage.focused = id;
-          void stage.toggleFullscreen();
+          stage.tiles.focused = id;
+          void stage.tiles.toggleFullscreen();
         }}
       />
       <OverlayBtn
         path={line.MORE}
-        on={stage.moreMenu?.stream === id}
+        on={stage.controls.moreMenu?.stream === id}
         tip="Mais opções"
         onclick={(e) => {
           e.stopPropagation();
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          stage.toggleMoreMenu(id, r.right, r.bottom);
+          stage.controls.toggleMoreMenu(id, r.right, r.bottom);
         }}
       >
         {#if !fullscreen && dm && dmUnread > 0}
@@ -517,7 +517,7 @@
           tip="Parar de assistir"
           onclick={(e) => {
             e.stopPropagation();
-            stage.stopWatching(id);
+            stage.watch.stop(id);
           }}
         />
       {/if}

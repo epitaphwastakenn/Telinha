@@ -26,7 +26,7 @@
   });
 
   const shown = $derived(s.backdrop && settingsUi.photo && settingsUi.photo.file === s.backdrop.file ? settingsUi.photo : null);
-  const fadeIn = $derived(easeOutCubic(app.photo_fade));
+  const fadeIn = $derived(easeOutCubic(app.motion.photoFade));
 
   let fade = $state<{ key: string; path: string; degrees: number } | null>(null);
   let vignette = $state<string | null>(null);
@@ -61,7 +61,7 @@
     const room = 1 + drift * 2;
     const scale = ((Math.max(W / shown.width, H / shown.height) * Math.min(Math.max(b.zoom, 100), 250)) / 100) * room;
     const [w, h] = [shown.width * scale, shown.height * scale];
-    const [dx, dy] = b.parallax ? app.parallax : [0, 0];
+    const [dx, dy] = b.parallax ? app.motion.parallax : [0, 0];
     return {
       x: ((W - w) * Math.min(b.x, 100)) / 100 - dx * W * drift,
       y: ((H - h) * Math.min(b.y, 100)) / 100 - dy * H * drift,

@@ -14,7 +14,7 @@
 
   // Once signed in and booted: what changed since the version this user last ran.
   $effect(() => {
-    if (app.user && !app.booting && app.version) checkChangelog(app.updated_from);
+    if (app.account.user && !app.boot.booting && app.info.version) checkChangelog(app.updates.updatedFrom);
   });
 </script>
 

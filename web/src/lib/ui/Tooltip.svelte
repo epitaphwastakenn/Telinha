@@ -19,7 +19,7 @@
   });
 
   const place = $derived.by(() => {
-    const [vw, vh] = [app.viewport_w, app.viewport_h];
+    const [vw, vh] = [app.layout.viewportW, app.layout.viewportH];
     let x = tooltip.x + 1;
     let y = tooltip.y + 1;
     if (x + size.w > vw) {

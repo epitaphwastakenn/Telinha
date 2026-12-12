@@ -6,8 +6,8 @@
   import Btn from './Btn.svelte';
 
   const p = $derived(app.palette);
-  const offer = $derived(app.update_offer!);
-  const install = $derived(app.update_install);
+  const offer = $derived(app.updates.offer!);
+  const install = $derived(app.updates.install);
   const busy = $derived(install.kind === 'downloading');
 </script>
 
@@ -39,8 +39,8 @@
     {/if}
     {#if !busy}
       <div style="display:flex;gap:8px">
-        <Btn tone="primary" glyph={icons.DOWNLOAD} text={install.kind === 'idle' ? 'Atualizar' : install.kind === 'opened' ? 'Abrir de novo' : 'Tentar de novo'} onclick={() => app.installUpdate()} style="flex:1 1 0%" />
-        <Btn tone="secondary" text="Depois" onclick={() => app.dismissUpdate()} style="flex:1 1 0%" />
+        <Btn tone="primary" glyph={icons.DOWNLOAD} text={install.kind === 'idle' ? 'Atualizar' : install.kind === 'opened' ? 'Abrir de novo' : 'Tentar de novo'} onclick={() => app.updates.installUpdate()} style="flex:1 1 0%" />
+        <Btn tone="secondary" text="Depois" onclick={() => app.updates.dismiss()} style="flex:1 1 0%" />
       </div>
     {/if}
   </div>

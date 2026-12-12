@@ -10,35 +10,35 @@
   import LoadingDots from '../LoadingDots.svelte';
 
   const p = $derived(app.palette);
-  const partner = $derived(app.dmPartner()?.user.display_name ?? null);
+  const partner = $derived(app.friends.dmPartner()?.user.display_name ?? null);
   // Your stream is starting on this very stage (not in another room or channel).
   const preparing = $derived(
-    app.sharing &&
-      app.sharing_group === (app.selected?.id ?? null) &&
-      (app.sharing_channel == null || app.sharing_channel === app.stageChannelId()),
+    app.rooms.sharing &&
+      app.rooms.sharingGroup === (app.rooms.selected?.id ?? null) &&
+      (app.rooms.sharingChannel == null || app.rooms.sharingChannel === app.rooms.stageChannelId()),
   );
   const locked = $derived.by(() => {
-    const channel = app.currentStreamChannel();
-    return channel && !app.canTalk(channel) ? channel.name : null;
+    const channel = app.rooms.currentStreamChannel();
+    return channel && !app.rooms.canTalk(channel) ? channel.name : null;
   });
 
   const title = $derived(
     preparing
       ? 'Preparando sua transmissão'
-      : partner && !app.mobile
+      : partner && !app.layout.mobile
         ? `Transmita só para ${partner}`
-        : locked && !app.mobile
+        : locked && !app.layout.mobile
           ? 'Só alguns cargos transmitem aqui'
           : 'Ninguém ao vivo agora',
   );
   const text = $derived(
     preparing
       ? 'Seu vídeo aparece aqui em instantes'
-      : partner && !app.mobile
+      : partner && !app.layout.mobile
         ? `Esta conversa é privada: só ${partner} pode assistir ao que você compartilhar aqui. Se ${partner} transmitir para você, a tela aparece neste lugar.`
         : locked
           ? `Em ${locked}, só alguns cargos compartilham a tela. Quando alguém deles entrar ao vivo, você ouvirá um aviso e poderá assistir.`
-          : app.mobile
+          : app.layout.mobile
             ? 'Quando alguém entrar ao vivo, você ouvirá um aviso e poderá assistir aqui.'
             : 'Compartilhe uma tela com o grupo ou espere alguém começar. Quando alguém entrar ao vivo, você ouvirá um aviso.',
   );
@@ -63,13 +63,13 @@
   <div style="margin-top:16px;font-weight:600;font-size:{ts(18)}px;color:{rgb(p.text)}">{title}</div>
   <div style="margin-top:8px;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">{text}</div>
   <!-- A phone cannot share its screen (yet): no button, no shortcut. -->
-  {#if !app.sharing && locked == null && !app.mobile}
+  {#if !app.rooms.sharing && locked == null && !app.layout.mobile}
     <Btn
       tone="primary"
       glyph={icons.SCREEN}
       text="Compartilhar minha tela"
       style="margin-top:20px;height:36px;padding:0 16px"
-      onclick={() => stage.toggleShare()}
+      onclick={() => stage.share.toggle()}
     />
     <div style="margin-top:12px;display:flex;align-items:center;gap:4px;font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">
       ou pressione

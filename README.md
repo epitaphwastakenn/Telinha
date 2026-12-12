@@ -84,7 +84,7 @@ Contas, grupos e chat funcionam localmente. Vídeo e áudio exigem um app real d
 - `crates/desktop/`: o app Tauri. O `build.rs` empacota o Worker com o esbuild e o embute no executável.
 - `crates/cloud/`: cliente da API, escolha de comunidade (`server.rs`), instalador pela API da Cloudflare (`provision.rs`) e atualizador (`update.rs`).
 - `crates/engine/`: captura de tela, codecs e WebRTC.
-- `cloudflare/worker/`: o servidor de cada comunidade e as migrações do banco.
+- `cloudflare/worker/`: o servidor de cada comunidade e as migrações do banco. `npm run check` e `npm test` (sobe um Worker local para cada conjunto de testes).
 - `scripts/build-android.sh`: gera o APK (`--release` para o assinado).
 
 Variáveis úteis: `SEALSCREEN_API_URL` (força uma comunidade), `TELINHA_NO_UPDATE=1` (não se atualiza), `TELINHA_RELEASES_URL` (busca atualizações em outro endereço, ao rodar ou já na compilação; a assinatura continua sendo exigida), `TELINHA_TEST_SESSION=<arquivo>` (guarda a sessão num arquivo em vez do cofre do sistema).

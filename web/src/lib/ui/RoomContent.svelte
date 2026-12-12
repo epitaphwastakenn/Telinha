@@ -22,37 +22,37 @@
   import StatusBar from './StatusBar.svelte';
 
   const p = $derived(app.palette);
-  const group = $derived(app.selected!);
-  const compact = $derived(app.layout.content < 540);
-  const canInvite = $derived((group.members.find((m) => m.id === app.me())?.role ?? 'member') !== 'member');
-  const channel = $derived(app.chat.stage_view ? app.currentStreamChannel() : app.currentTextChannel());
-  const title = $derived(channel?.name ?? (app.chat.stage_view ? 'palco' : 'chat'));
-  const fullscreen = $derived(app.fullscreen);
+  const group = $derived(app.rooms.selected!);
+  const compact = $derived(app.layout.columns.content < 540);
+  const canInvite = $derived((group.members.find((m) => m.id === app.account.me())?.role ?? 'member') !== 'member');
+  const channel = $derived(app.rooms.stageView ? app.rooms.currentStreamChannel() : app.rooms.currentTextChannel());
+  const title = $derived(channel?.name ?? (app.rooms.stageView ? 'palco' : 'chat'));
+  const fullscreen = $derived(app.window.fullscreen);
   // Groups switch between the chat and the stage; a private conversation keeps its chat
   // under the stage while someone there is live, unless the stage grew over it.
-  const dmLive = $derived(stage.dmLive());
-  const stageShown = $derived(fullscreen || (!isDm(group) && app.chat.stage_view) || dmLive);
-  const cinema = $derived(stage.cinemaActive());
-  const cover = $derived(dmLive && !fullscreen ? (cinema ? 1 : easeOutCubic(app.chat.dm_hidden_anim)) : 0);
-  const chatShown = $derived(!fullscreen && !cinema && (isDm(group) ? cover < 1 : !app.chat.stage_view));
-  const chatRoom = $derived(app.chat.draft_room);
-  const sideChat = $derived(!cinema && !isDm(group) && app.chat.stage_view && app.stageChatOn());
+  const dmLive = $derived(stage.dm.live());
+  const stageShown = $derived(fullscreen || (!isDm(group) && app.rooms.stageView) || dmLive);
+  const cinema = $derived(stage.controls.cinemaActive());
+  const cover = $derived(dmLive && !fullscreen ? (cinema ? 1 : easeOutCubic(app.chat.dmHiddenAnim)) : 0);
+  const chatShown = $derived(!fullscreen && !cinema && (isDm(group) ? cover < 1 : !app.rooms.stageView));
+  const chatRoom = $derived(app.chat.draftRoom);
+  const sideChat = $derived(!cinema && !isDm(group) && app.rooms.stageView && app.chat.stageChatOn());
 </script>
 
-<div class="content rel" style="background:{cinema || (fullscreen && !app.mobile) ? '#000000' : contentBg(p)}">
+<div class="content rel" style="background:{cinema || (fullscreen && !app.layout.mobile) ? '#000000' : contentBg(p)}">
   <Ambilight behind main />
   {#if fullscreen}
     <!-- Full screen: the stage alone. -->
-  {:else if app.dmPartner()}
+  {:else if app.friends.dmPartner()}
     <div class="header-wrap" class:cinema-hide={cinema}>
-      <DmHeader friend={app.dmPartner()!}>
-        {#snippet share()}{#if !app.mobile}<ShareButton />{/if}{/snippet}
+      <DmHeader friend={app.friends.dmPartner()!}>
+        {#snippet share()}{#if !app.layout.mobile}<ShareButton />{/if}{/snippet}
       </DmHeader>
     </div>
   {:else if !isDm(group)}
     <div class="header header-wrap" class:cinema-hide={cinema} style="border-bottom:1px solid {rgba(p.glass_border)}">
       <MobilePanelButton side="left" />
-      <LineIcon name={app.chat.stage_view ? line.STAGE : line.HASH} size={18} color={rgb(p.muted)} />
+      <LineIcon name={app.rooms.stageView ? line.STAGE : line.HASH} size={18} color={rgb(p.muted)} />
       <div class="truncate" style="flex-shrink:1;min-width:40px;font-size:{ts(15)}px;font-weight:600;color:{rgb(p.text)}">{title}</div>
       {#if channel?.restricted}
         <div class="noshrink" use:tip={restrictedTip(channel)}><LineIcon name={line.LOCK} size={14} color={rgb(p.muted)} /></div>
@@ -64,17 +64,17 @@
           tone="secondary"
           tip={compact ? 'Convidar' : null}
           onclick={() => groupAdmin.toggleInvite()}
-          style="height:30px;{compact ? 'width:32px;padding:0;' : ''}{app.invite_menu_open ? `border-color:${hoverBorder(p)};background:${active(p)};` : ''}"
+          style="height:30px;{compact ? 'width:32px;padding:0;' : ''}{app.dialogs.inviteMenuOpen ? `border-color:${hoverBorder(p)};background:${active(p)};` : ''}"
         >
           <LineIcon name={line.USER_PLUS} size={15} color={rgb(p.text)} />
           {#if !compact}<span>Convidar</span>{/if}
         </Btn>
       {/if}
-      {#if !app.mobile}<ShareButton />{/if}
+      {#if !app.layout.mobile}<ShareButton />{/if}
       <MobilePanelButton side="right" />
     </div>
   {/if}
-  {#if app.mobile && !isDm(group) && !app.chat.stage_view && !fullscreen}<LiveBanner />{/if}
+  {#if app.layout.mobile && !isDm(group) && !app.rooms.stageView && !fullscreen}<LiveBanner />{/if}
   <div class="under rel" class:split={sideChat}>
     <div class="rel col grow" style="min-width:0">
       {#if stageShown}
@@ -90,7 +90,7 @@
         {:else}
           <div class="grow center"><LoadingDots color={p.accent} /></div>
         {/if}
-        {#if !stageShown && app.sharing && !fullscreen && !app.mobile}
+        {#if !stageShown && app.rooms.sharing && !fullscreen && !app.layout.mobile}
           <div style="padding:0 16px 12px"><StatusBar /></div>
         {/if}
       {/if}

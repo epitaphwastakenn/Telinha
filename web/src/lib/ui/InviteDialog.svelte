@@ -1,7 +1,7 @@
 <!-- The invite dialog, like Discord's "Convidar amigos" (`invite.rs`): the group's code in a big
      field with its copy button, how many people it lets in, and how long it lasts. Codes
      come from the server and work for 24 hours. Render it in the overlay layer (z-index
-     1100) of the window root; it shows while `app.invite_anim > 0.01`. -->
+     1100) of the window root; it shows while `app.dialogs.inviteAnim > 0.01`. -->
 <script lang="ts">
   import { snap } from '../snap';
   let snapShift = $state('0px 0px');
@@ -26,7 +26,7 @@
   // Codes count down their day: look again every second while the dialog is up.
   let now = $state(performance.now());
   $effect(() => {
-    if (!app.invite_menu_open) return;
+    if (!app.dialogs.inviteMenuOpen) return;
     now = performance.now();
     const id = setInterval(() => (now = performance.now()), 1000);
     return () => clearInterval(id);
@@ -45,10 +45,10 @@
   const v = $derived.by(() => {
     void clock.frame;
     void now;
-    const anim = app.invite_anim;
-    const open = app.invite_menu_open;
+    const anim = app.dialogs.inviteAnim;
+    const open = app.dialogs.inviteMenuOpen;
     const motion = motionSpeed(app.settings);
-    const group = app.selected;
+    const group = app.rooms.selected;
     const name = group?.name ?? '';
     const groupId = group?.id ?? '';
     const iconVersion = group?.icon_version ?? 0;
@@ -123,13 +123,13 @@
   </div>
 {/snippet}
 
-{#if app.invite_anim > 0.01 && app.selected}
+{#if app.dialogs.inviteAnim > 0.01 && app.rooms.selected}
   <div
     class="backdrop"
     role="presentation"
     data-group-dialog
     style="background:{withAlpha(0, 0.36 * v.anim)};pointer-events:{v.open ? 'auto' : 'none'}"
-    onmousedown={(e) => v.open && e.button === 0 && (app.invite_menu_open = false)}
+    onmousedown={(e) => v.open && e.button === 0 && (app.dialogs.inviteMenuOpen = false)}
   >
     <div class="slot" role="presentation" onmousedown={(e) => e.stopPropagation()} style="transform:translate3d(0, {(1 - v.shown) * 18}px, 0) scale({0.965 + 0.035 * v.shown});will-change:transform">
       <div
@@ -160,7 +160,7 @@
             class="close center"
             role="presentation"
             use:tip={{ text: 'Fechar', keys: 'Esc' }}
-            onclick={() => (app.invite_menu_open = false)}
+            onclick={() => (app.dialogs.inviteMenuOpen = false)}
             style="--hover:{hover(p)}"
           >
             <LineIcon name={line.X} size={17} color={rgb(p.muted)} />

@@ -32,7 +32,7 @@ function styled() {
 
 /** The window went to the background (`true`) or came back. */
 export function setAway(on: boolean) {
-  if (on && app.mobile) return;
+  if (on && app.layout.mobile) return;
   if (on === away) return;
   away = on;
   if (on) {

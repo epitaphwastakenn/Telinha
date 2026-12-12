@@ -48,7 +48,7 @@
 {#snippet leading(item: SwitchItem)}
   {#if item.kind === 'dm' && item.friend}
     {@const user = item.friend.user}
-    <StatusAvatar user={user.id} version={user.avatar_version} size={30} decoration={null} t={-1} status={app.presenceLabel(app.presence(item.friend), p)[1]} panel={channelSolid(p)} />
+    <StatusAvatar user={user.id} version={user.avatar_version} size={30} decoration={null} t={-1} status={app.friends.presenceLabel(app.friends.presence(item.friend), p)[1]} panel={channelSolid(p)} />
   {:else if item.kind === 'group' && item.group}
     {@const color = groupColor(item.group.name)}
     {#if item.group.icon_version > 0}

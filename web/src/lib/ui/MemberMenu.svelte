@@ -1,6 +1,6 @@
 <!-- The menu of a right click on a member (`member_role_menu`): custom roles as checkboxes,
      promote or demote an admin (the owner), and kick with a confirmation. Render it in the
-     overlay layer of the window root while `app.member_menu` is set; open it with
+     overlay layer of the window root while `app.dialogs.memberMenu` is set; open it with
      `groupAdmin.openMemberMenu(event, userId)`. -->
 <script lang="ts">
   import { app } from '../state.svelte';
@@ -16,12 +16,12 @@
   import RoleDot from './group/RoleDot.svelte';
 
   const p = $derived(app.palette);
-  const userId = $derived(app.member_menu);
-  const group = $derived(app.selected);
+  const userId = $derived(app.dialogs.memberMenu);
+  const group = $derived(app.rooms.selected);
   const member = $derived(group && userId ? group.members.find((m) => m.id === userId) ?? null : null);
-  const anim = $derived(easeOutCubic(app.member_menu_anim));
-  const myRole = $derived(app.myRole() ?? 'member');
-  const isMe = $derived(!!member && app.me() === member.id);
+  const anim = $derived(easeOutCubic(app.dialogs.memberMenuAnim));
+  const myRole = $derived(app.account.myRole() ?? 'member');
+  const isMe = $derived(!!member && app.account.me() === member.id);
   // Owners manage everyone but themselves; admins can only remove members.
   const manageable = $derived(
     !!member && !isMe && member.role !== 'owner' && (myRole === 'owner' || (myRole === 'admin' && member.role === 'member')),
@@ -30,10 +30,10 @@
   const givesRoles = $derived(myRole !== 'member' && roles.length > 0);
   const promote = $derived(member?.role === 'member');
   const confirm = $derived(groupAdmin.member_kick_confirm);
-  const isOwner = $derived(!!group && group.owner_id === app.me() && manageable);
+  const isOwner = $derived(!!group && group.owner_id === app.account.me() && manageable);
 
   function close() {
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
   }
 </script>
 
@@ -55,13 +55,13 @@
       data-group-dialog
       onmousedown={(e) => e.stopPropagation()}
       oncontextmenu={(e) => e.preventDefault()}
-      style="left:{groupAdmin.member_menu_x}px;top:{groupAdmin.member_menu_y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.member_menu_anim};padding:6px;border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};color:{rgb(p.text)};will-change:transform,opacity"
+      style="left:{groupAdmin.member_menu_x}px;top:{groupAdmin.member_menu_y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.dialogs.memberMenuAnim};padding:6px;border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};color:{rgb(p.text)};will-change:transform,opacity"
     >
       <div style="padding:4px 8px 6px;display:flex;align-items:center;gap:8px;border-bottom:1px solid {rgba(p.glass_border)}">
         <Avatar user={member.id} version={member.avatar_version} size={22} />
         <div
           class="grow truncate"
-          style="min-width:0;font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(app.nameColorFor(member.id, p.panel, p.text))}"
+          style="min-width:0;font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(app.account.nameColorFor(member.id, p.panel, p.text))}"
         >
           {member.display_name}
         </div>

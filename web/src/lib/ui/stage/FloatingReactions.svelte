@@ -18,10 +18,10 @@
   const p = $derived(app.palette);
   const shown = $derived(app.settings.show_stage_annotations && app.settings.show_floating_reactions);
   const reactions = $derived<StageReaction[]>(
-    shown ? (overrideReactions ?? stage.stage_reactions[streamId] ?? []) : [],
+    shown ? (overrideReactions ?? stage.reactions.items[streamId] ?? []) : [],
   );
   const combo = $derived<ReactionCombo | null>(
-    shown && !overrideReactions ? (stage.stage_combos[streamId] ?? null) : null,
+    shown && !overrideReactions ? (stage.reactions.combos[streamId] ?? null) : null,
   );
 </script>
 

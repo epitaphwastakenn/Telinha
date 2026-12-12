@@ -1,7 +1,12 @@
 import { Env } from "./lib";
+import { closeTracks } from "./sfu";
 
 interface Active { group_id: string; session_id?: string; mids?: string[]; at?: number }
 
+const warningBytes = 800_000_000_000;
+const blockedBytes = 900_000_000_000;
+const cacheMs = 300_000;
+const sweepMs = 60_000;
 const settleMs = 120_000;
 
 export class Usage implements DurableObject {
@@ -42,7 +47,7 @@ export class Usage implements DurableObject {
     }
     this.failed = false;
     const bytes = result.data.viewer.accounts[0]?.callsUsageAdaptiveGroups[0]?.sum.egressBytes ?? 0;
-    this.cached = { bytes, until: Date.now() + 300_000 };
+    this.cached = { bytes, until: Date.now() + cacheMs };
     return bytes;
   }
 
@@ -50,42 +55,40 @@ export class Usage implements DurableObject {
     const path = new URL(request.url).pathname;
     if (path === "/status") {
       const bytes = await this.total();
-      return Response.json({ month: this.month(), reserved_bytes: bytes, warning: bytes >= 800_000_000_000, blocked: bytes >= 900_000_000_000, metered: this.metered() && !this.failed });
+      return Response.json({ month: this.month(), reserved_bytes: bytes, warning: bytes >= warningBytes, blocked: bytes >= blockedBytes, metered: this.metered() && !this.failed });
     }
+    const { storage } = this.state;
     const input = await request.json<{ id: string; group_id: string; bitrate_bps?: number; session_id?: string; mids?: string[] }>();
-    const active = await this.state.storage.get<Record<string, Active>>("active") ?? {};
+    const active = await storage.get<Record<string, Active>>("active") ?? {};
     if (path === "/start") {
       active[input.id] = { group_id: input.group_id, at: Date.now() };
-      await this.state.storage.put("active", active);
-      await this.state.storage.setAlarm(Date.now() + 60_000);
+      await storage.put("active", active);
+      await storage.setAlarm(Date.now() + sweepMs);
     } else if (path === "/bind") {
       const entry = active[input.id];
       if (entry) {
         entry.session_id = input.session_id;
         entry.mids = input.mids;
-        await this.state.storage.put("active", active);
+        await storage.put("active", active);
       }
     } else if (path === "/stop") {
       delete active[input.id];
-      await this.state.storage.put("active", active);
+      await storage.put("active", active);
     }
     return Response.json({ reserved_bytes: 0 });
   }
 
   async alarm() {
+    const { storage } = this.state;
     const rows = await this.env.DB.prepare("SELECT id FROM realtime_subscriptions").all<{ id: string }>();
     const valid = new Set(rows.results.map(row => row.id));
     const now = Date.now();
-    const seen = await this.state.storage.get<Record<string, Active>>("active") ?? {};
+    const seen = await storage.get<Record<string, Active>>("active") ?? {};
     const gone = Object.entries(seen).filter(([id, entry]) => !valid.has(id) && now - (entry.at ?? 0) >= settleMs);
-    for (const [, entry] of gone) if (entry.session_id && entry.mids?.length) await fetch(
-      `https://rtc.live.cloudflare.com/v1/apps/${this.env.REALTIME_APP_ID}/sessions/${entry.session_id}/tracks/close`, {
-        method: "PUT", headers: { authorization: `Bearer ${this.env.REALTIME_APP_SECRET}`, "content-type": "application/json" },
-        body: JSON.stringify({ tracks: entry.mids.map(mid => ({ mid })), force: true }),
-      });
-    const active = await this.state.storage.get<Record<string, Active>>("active") ?? {};
+    for (const [, entry] of gone) if (entry.session_id) await closeTracks(this.env, entry.session_id, entry.mids ?? []);
+    const active = await storage.get<Record<string, Active>>("active") ?? {};
     for (const [id] of gone) delete active[id];
-    await this.state.storage.put("active", active);
-    if (Object.keys(active).length) await this.state.storage.setAlarm(Date.now() + 60_000);
+    await storage.put("active", active);
+    if (Object.keys(active).length) await storage.setAlarm(Date.now() + sweepMs);
   }
 }

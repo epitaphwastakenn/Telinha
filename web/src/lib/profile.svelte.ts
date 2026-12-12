@@ -1,7 +1,7 @@
 // Profiles: the card that opens when someone is clicked (`profile_card.rs`), the full
 // profile dialog (`full_profile.rs`), the themes' colors (`profile_themes.rs`) and the
 // profile editor (`profile.rs`). State and methods of `SealScreenApp` that live in those
-// files, in their own module (`app.profile_open` / `app.profile_anim` stay on `app`).
+// files, in their own module (`app.dialogs.profileOpen` / `app.dialogs.profileAnim` stay on `app`).
 
 import { bytesOf, pickFiles } from './filePick';
 import { avatarUrl, bannerUrl, invoke } from './api';
@@ -156,7 +156,7 @@ function infoOf(user: User, extra: Pick<ProfileInfo, 'role' | 'roles' | 'status'
 
 /** Custom roles of a member, as (name, color) in role order (`member_role_tags`). */
 function cardRoles(member: Member | undefined): [string, number | null][] {
-  const group = app.selected;
+  const group = app.rooms.selected;
   if (!group || group.kind === 'dm' || !member) return [];
   return [...group.roles]
     .sort((a, b) => a.position - b.position)
@@ -167,23 +167,23 @@ function cardRoles(member: Member | undefined): [string, number | null][] {
 /** Anyone we know from the friends list or a pending request (`known_user`). */
 function knownUser(userId: string): User | undefined {
   return (
-    app.friend(userId)?.user ??
-    [...app.friends.incoming, ...app.friends.outgoing].find((r) => r.user.id === userId)?.user
+    app.friends.friend(userId)?.user ??
+    [...app.friends.list.incoming, ...app.friends.list.outgoing].find((r) => r.user.id === userId)?.user
   );
 }
 
 /** What the card shows for `userId`, from the selected group, our own profile or the friends list (`profile_info`). */
 export function profileInfo(userId: string): ProfileInfo | null {
   const p = app.palette;
-  const group = app.selected;
+  const group = app.rooms.selected;
   const member = group?.members.find((m) => m.id === userId);
-  const isMe = app.me() === userId;
-  const online = isMe || (!!group && !!app.room_online[group.id]?.includes(userId));
-  const streaming = app.streams.some((s) => s.user_id === userId);
-  const friend = app.friend(userId);
+  const isMe = app.account.me() === userId;
+  const online = isMe || (!!group && !!app.rooms.online[group.id]?.includes(userId));
+  const streaming = app.rooms.selectedStreams.some((s) => s.user_id === userId);
+  const friend = app.friends.friend(userId);
   if (friend) {
     // Friends: where they are across every room, not just the open one.
-    const status = app.presenceLabel(app.presence(friend), p);
+    const status = app.friends.presenceLabel(app.friends.presence(friend), p);
     return infoOf(friend.user, {
       role: member && !(group && group.kind === 'dm') ? member.role : null,
       roles: cardRoles(member),
@@ -197,7 +197,7 @@ export function profileInfo(userId: string): ProfileInfo | null {
     // Someone from a pending friend request.
     return infoOf(known, { role: null, roles: [], status: null });
   }
-  const user = app.user?.id === userId ? app.user : null;
+  const user = app.account.user?.id === userId ? app.account.user : null;
   if (!user) return null;
   return infoOf(user, { role: null, roles: [], status });
 }
@@ -243,7 +243,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** A photo or GIF for the avatar or banner: the backend's file dialog on the PC, the
  * system's picker on the phone (`choose_profile_avatar`). */
 async function pickImage(kind: 'avatar' | 'banner'): Promise<ImageSource | null> {
-  if (!app.mobile) return invoke<ImageSource | null>('profile_pick_image', { kind });
+  if (!app.layout.mobile) return invoke<ImageSource | null>('profile_pick_image', { kind });
   const [file] = await pickFiles('image/*');
   if (!file) return null;
   return invoke<ImageSource>('profile_pick_image_bytes', await bytesOf(file), { headers: { 'x-kind': kind } });
@@ -314,7 +314,7 @@ class ProfileState {
       if (this.full.closing && this.full.anim <= 0) this.full = null;
     }
     this.stepNav(dt, m);
-    if (!app.profile_open && app.profile_anim <= 0.01 && this.owned) this.dropDrafts();
+    if (!app.dialogs.profileOpen && app.dialogs.profileAnim <= 0.01 && this.owned) this.dropDrafts();
   }
 
   /** `Slider::step` at 1100/420 (leading/trailing stiffness, damping 0.58). */
@@ -353,7 +353,7 @@ class ProfileState {
       this.card = null;
       return;
     }
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
     this.card = { user_id: userId, x, y, anim: 0, height: 0 };
     animating();
   }
@@ -367,7 +367,7 @@ class ProfileState {
   /** Opens `userId`'s full profile in place of their card. */
   openFull(userId: string) {
     this.card = null;
-    app.member_menu = null;
+    app.dialogs.memberMenu = null;
     this.full = { user_id: userId, anim: 0, closing: false };
     animating();
   }
@@ -387,43 +387,43 @@ class ProfileState {
 
   /** `open_dm`. */
   openDm(userId: string) {
-    const room = app.friend(userId)?.dm_id;
-    if (room) app.selectGroup(room);
+    const room = app.friends.friend(userId)?.dm_id;
+    if (room) app.rooms.selectGroup(room);
   }
 
   /** `accept_friend`. */
   acceptFriend(userId: string, name: string) {
-    app.friendsTouched();
-    app.friends = { ...app.friends, incoming: app.friends.incoming.filter((r) => r.user.id !== userId) };
+    app.friends.touched();
+    app.friends.list = { ...app.friends.list, incoming: app.friends.list.incoming.filter((r) => r.user.id !== userId) };
     invoke('api_accept_friend', { user: userId }).then(
       () => toast('success', `Você e ${name} agora são amigos`),
       (e) => toast('error', friendly(String(e))),
-    ).finally(() => void app.loadFriends());
+    ).finally(() => void app.friends.load());
   }
 
   /** `request_friendship(username, from_card = true)`. */
   requestFriendship(username: string) {
     invoke<{ status: string; user: User | null }>('api_add_friend', { username }).then(
       (added) => {
-        if (added.status === 'pending' && added.user) app.noteFriendRequest(added.user);
-        else app.friendsTouched();
+        if (added.status === 'pending' && added.user) app.friends.noteRequest(added.user);
+        else app.friends.touched();
         const name = added.user ? `@${added.user.username}` : 'essa pessoa';
         toast('success', added.status === 'accepted' ? `Pronto! Agora você e ${name} são amigos.` : `Pedido de amizade enviado para ${name}.`);
       },
       (e) => toast('error', friendly(String(e))),
-    ).finally(() => void app.loadFriends());
+    ).finally(() => void app.friends.load());
   }
 
   /** `watch_friend`: opens the room where they stream and starts watching. */
   watchFriend(userId: string, room: string) {
-    if (app.selected?.id !== room) app.selectGroup(room);
+    if (app.rooms.selected?.id !== room) app.rooms.selectGroup(room);
     hooks.watchStream?.(userId);
   }
 
   // ------------------------------------------------------------------ editor: open and close
 
   openProfile() {
-    const user = app.user;
+    const user = app.account.user;
     if (!user) return;
     this.dropDrafts();
     this.password = '';
@@ -440,10 +440,10 @@ class ProfileState {
     this.banner_link = '';
     this.banner_loading = false;
     this.error = null;
-    app.profile_open = true;
+    app.dialogs.profileOpen = true;
     this.card = null;
-    app.settings_open = false;
-    app.share_open = false;
+    app.dialogs.settingsOpen = false;
+    app.dialogs.shareOpen = false;
     this.openTab('Identity');
   }
 
@@ -455,7 +455,7 @@ class ProfileState {
   }
 
   closeProfile() {
-    app.profile_open = false;
+    app.dialogs.profileOpen = false;
     this.dragging = false;
     this.password = '';
     this.focus_field = null;
@@ -481,14 +481,14 @@ class ProfileState {
   /** The framed avatar as the editor shows it: the draft, else the saved one (`profile_preview`). */
   get avatarPreview(): string {
     if (this.avatar_changed && this.avatar_draft) return this.avatar_draft;
-    const user = app.user;
+    const user = app.account.user;
     return user ? avatarOf(user) : '/avatar.png';
   }
 
   /** The banner as the editor shows it (`profile_banner_preview`). */
   get bannerPreview(): string | null {
     if (this.banner_changed) return this.banner_draft;
-    const user = app.user;
+    const user = app.account.user;
     return user ? bannerOf(user) : null;
   }
 
@@ -496,7 +496,7 @@ class ProfileState {
   chooseAvatar() {
     pickImage('avatar').then(
       (source) => {
-        if (source && app.profile_open) {
+        if (source && app.dialogs.profileOpen) {
           this.gif_link = '';
           this.setSource(source);
         }
@@ -513,7 +513,7 @@ class ProfileState {
     this.error = null;
     invoke<ImageSource>('profile_fetch_gif', { kind: 'avatar', link }).then(
       (source) => {
-        if (app.profile_open) {
+        if (app.dialogs.profileOpen) {
           this.gif_link = '';
           this.setSource(source);
         }
@@ -596,7 +596,7 @@ class ProfileState {
   chooseBanner() {
     pickImage('banner').then(
       (source) => {
-        if (source && app.profile_open) {
+        if (source && app.dialogs.profileOpen) {
           this.banner_link = '';
           this.setBannerSource();
         }
@@ -612,7 +612,7 @@ class ProfileState {
     this.error = null;
     invoke<ImageSource>('profile_fetch_gif', { kind: 'banner', link }).then(
       () => {
-        if (app.profile_open) {
+        if (app.dialogs.profileOpen) {
           this.banner_link = '';
           this.setBannerSource();
         }
@@ -630,7 +630,7 @@ class ProfileState {
     this.error = null;
     invoke<ImageSource>('profile_fetch_gif', { kind: banner ? 'banner' : 'avatar', link: url }).then(
       (source) => {
-        if (!app.profile_open) return;
+        if (!app.dialogs.profileOpen) return;
         if (banner) {
           this.banner_link = '';
           this.setBannerSource();
@@ -686,7 +686,7 @@ class ProfileState {
 
   /** `draft_profile`: what the editor's card shows. */
   draft(): ProfileInfo {
-    const user = app.user!;
+    const user = app.account.user!;
     const p = app.palette;
     const name = this.name.trim();
     return {
@@ -714,7 +714,7 @@ class ProfileState {
       this.error = 'Use entre 2 e 32 caracteres no nome.';
       return;
     }
-    if (app.loading) return;
+    if (app.account.loading) return;
     const update = {
       display_name: name,
       name_color: parseColor(this.color),
@@ -728,22 +728,22 @@ class ProfileState {
     // "keep" leaves the banner, "remove" removes it, "upload" sends the chosen one.
     const banner = this.banner_changed ? (this.banner_has_source ? 'upload' : 'remove') : 'keep';
     const avatar = this.avatar_changed && this.source ? { zoom: this.crop_zoom, x: this.crop_x, y: this.crop_y } : null;
-    app.loading = true;
+    app.account.loading = true;
     this.error = null;
     invoke<User>('profile_save', { update, avatar, banner }).then(
       (user) => {
         this.applyUpdate(user);
         toast('success', 'Perfil atualizado.');
         this.avatar_changed = false;
-        app.profile_open = false;
+        app.dialogs.profileOpen = false;
       },
       (e) => (this.error = String(e)),
-    ).finally(() => (app.loading = false));
+    ).finally(() => (app.account.loading = false));
   }
 
   /** `apply_profile_update` for our own save. */
   private applyUpdate(user: User) {
-    app.applyProfileUpdate({
+    app.account.applyProfileUpdate({
       user_id: user.id,
       display_name: user.display_name,
       avatar_version: user.avatar_version,
@@ -762,7 +762,7 @@ class ProfileState {
 
   /** `renew_recovery_code`. */
   renewRecoveryCode() {
-    if (app.loading || this.recovery_pending) return;
+    if (app.account.loading || this.recovery_pending) return;
     this.recovery_pending = true;
     this.error = null;
     invoke<string>('api_renew_recovery_code', { password: this.password }).then(
@@ -778,7 +778,7 @@ class ProfileState {
 
   /** Escape and Enter as the GPUI app's `key` handles them for these dialogs. True when taken. */
   key(e: KeyboardEvent): boolean {
-    if (!app.user) return false;
+    if (!app.account.user) return false;
     if (e.key === 'Escape') {
       if (hooks.overlayOpen?.()) return false;
       if (this.fullOpen()) {
@@ -789,13 +789,13 @@ class ProfileState {
         this.card = null;
         return true;
       }
-      if (app.profile_open) {
+      if (app.dialogs.profileOpen) {
         this.closeProfile();
         return true;
       }
       return false;
     }
-    if (e.key === 'Enter' && app.profile_open && !hooks.overlayOpen?.()) {
+    if (e.key === 'Enter' && app.dialogs.profileOpen && !hooks.overlayOpen?.()) {
       const target = e.target as HTMLElement | null;
       if (target?.dataset.profileField === 'Password') this.renewRecoveryCode();
       else this.save();

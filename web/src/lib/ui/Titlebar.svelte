@@ -20,10 +20,10 @@
   const p = $derived(app.palette);
   const win = getCurrentWindow();
   const place = $derived.by(() => {
-    const group = app.selected;
+    const group = app.rooms.selected;
     if (!group || isDm(group)) return null;
-    if (app.chat.stage_view) return app.currentStreamChannel()?.name ?? null;
-    const channel = app.currentTextChannel();
+    if (app.rooms.stageView) return app.rooms.currentStreamChannel()?.name ?? null;
+    const channel = app.rooms.currentTextChannel();
     return channel ? `# ${channel.name}` : null;
   });
   const searchKeys = $derived(shown(app.settings, 'buscar'));
@@ -46,7 +46,7 @@
       <LiveBadge label="TRANSMITINDO" />
     {/if}
   </div>
-  {#if app.user && app.viewport_w >= 860}
+  {#if app.account.user && app.layout.viewportW >= 860}
     <div
       class="find"
       role="presentation"
@@ -60,7 +60,7 @@
   {/if}
   <div class="side">
     <div class="drag grow" data-tauri-drag-region></div>
-    {#if app.user}
+    {#if app.account.user}
       <button class="win inbox-button" use:tip={{ text: 'Caixa de entrada', keys: shown(app.settings, 'caixa') }} style="--fg:{rgb(inbox.open ? p.text : p.muted)};--hover-bg:{rgba(p.glass_elevated)};--hover-fg:{rgb(p.text)}" onclick={() => inbox.toggle()}>
         <LineIcon name={line.INBOX} size={17} />
         {#if inbox.unread > 0}<div class="count"><Badge count={inbox.unread} /></div>{/if}
@@ -70,7 +70,7 @@
       <Icon glyph={icons.CHROME_MIN} size={10} />
     </button>
     <button class="win" style="--fg:{rgb(p.muted)};--hover-bg:{rgba(p.glass_elevated)};--hover-fg:{rgb(p.text)}" onclick={() => win.toggleMaximize()}>
-      <Icon glyph={app.maximized ? icons.CHROME_RESTORE : icons.CHROME_MAX} size={10} />
+      <Icon glyph={app.window.maximized ? icons.CHROME_RESTORE : icons.CHROME_MAX} size={10} />
     </button>
     <button class="win" style="--fg:{rgb(p.muted)};--hover-bg:#c42b1c;--hover-fg:#ffffff" onclick={() => win.close()}>
       <Icon glyph={icons.CHROME_CLOSE} size={10} />

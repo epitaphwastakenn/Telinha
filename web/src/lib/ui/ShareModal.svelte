@@ -11,12 +11,12 @@
   import { frostCss, GLASS_BLUR } from '../shell';
   import * as icons from '../icons';
   import {
-    AUDIO_ALL_APPS,
-    AUDIO_DESKTOP,
-    AUDIO_NONE,
-    AUDIO_SELECTED,
-    RATES,
-    RES,
+    audioModeAllApps,
+    audioModeDesktop,
+    audioModeNone,
+    audioModeSelected,
+    rateLabels,
+    resolutionLabels,
     stage,
   } from '../stage.svelte';
   import Btn from './Btn.svelte';
@@ -25,16 +25,16 @@
   import Dropdown from './stage/Dropdown.svelte';
 
   const p = $derived(app.palette);
-  const anim = $derived(app.share_modal_anim);
+  const anim = $derived(app.dialogs.shareModalAnim);
   const eased = $derived(easeOutQuint(anim));
-  const selected = $derived(stage.selectedMonitor());
-  const audioCount = $derived(stage.audioCount());
-  const mode = $derived(stage.share_audio_mode);
-  const ready = $derived(stage.shareReady());
+  const selected = $derived(stage.share.selectedMonitor());
+  const audioCount = $derived(stage.share.audioCount());
+  const mode = $derived(stage.share.audioMode);
+  const ready = $derived(stage.share.ready());
   const audio = $derived(
-    mode === AUDIO_NONE
+    mode === audioModeNone
       ? 'Sem áudio'
-      : mode === AUDIO_DESKTOP
+      : mode === audioModeDesktop
         ? 'Som dos aplicativos'
         : audioCount === 0
           ? 'Nenhum app com áudio selecionado'
@@ -42,21 +42,21 @@
             ? 'Áudio de 1 app'
             : `Áudio de ${audioCount} apps`,
   );
-  const partner = $derived(app.dmPartner());
-  const liveEditing = $derived(app.sharing);
+  const partner = $derived(app.friends.dmPartner());
+  const liveEditing = $derived(app.rooms.sharing);
   const subtitle = $derived(
     liveEditing
       ? 'Troque tela, nitidez, FPS ou áudio sem derrubar sua transmissão'
       : partner
         ? `Só para ${partner.user.display_name} · ninguém mais pode assistir`
-        : `Para o grupo ${app.selected?.name ?? ''}`,
+        : `Para o grupo ${app.rooms.selected?.name ?? ''}`,
   );
-  const selectedPreview = $derived(selected ? stage.share_previews[selected[1].handle] : undefined);
+  const selectedPreview = $derived(selected ? stage.share.previews[selected[1].handle] : undefined);
   const modes: [number, string, string][] = [
-    [AUDIO_NONE, 'Sem áudio', 'Só a imagem da tela.'],
-    [AUDIO_DESKTOP, 'Todos os apps', 'Tudo que tocar no PC, menos Discord e Telinha.'],
-    [AUDIO_SELECTED, 'Escolher apps', 'Só os apps que você marcar abaixo.'],
-    [AUDIO_ALL_APPS, 'Tocando agora', 'Os apps que estavam tocando na última atualização.'],
+    [audioModeNone, 'Sem áudio', 'Só a imagem da tela.'],
+    [audioModeDesktop, 'Todos os apps', 'Tudo que tocar no PC, menos Discord e Telinha.'],
+    [audioModeSelected, 'Escolher apps', 'Só os apps que você marcar abaixo.'],
+    [audioModeAllApps, 'Tocando agora', 'Os apps que estavam tocando na última atualização.'],
   ];
   const modeTitles = modes.map(([, title]) => title);
   const resolutionHints = [
@@ -74,20 +74,20 @@
   const description = $derived(modes.find(([m]) => m === mode)?.[2] ?? '');
 
   $effect(() => {
-    if (!app.share_open) return;
+    if (!app.dialogs.shareOpen) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
-      if (!stage.shareReady()) return;
+      if (!stage.share.ready()) return;
       e.preventDefault();
       e.stopPropagation();
-      if (app.sharing) stage.applyLiveShareModal();
-      else stage.startShare();
+      if (app.rooms.sharing) stage.share.applyLiveModal();
+      else stage.share.start();
     };
     addEventListener('keydown', key, true);
     return () => removeEventListener('keydown', key, true);
   });
-  const isSelected = $derived(mode === AUDIO_SELECTED);
-  const apps = $derived(stage.share_audio_apps.filter((a) => isSelected || a.playing).sort((a, b) => Number(b.playing) - Number(a.playing) || a.name.localeCompare(b.name)));
+  const isSelected = $derived(mode === audioModeSelected);
+  const apps = $derived(stage.share.audioApps.filter((a) => isSelected || a.playing).sort((a, b) => Number(b.playing) - Number(a.playing) || a.name.localeCompare(b.name)));
 </script>
 
 {#snippet section(label: string, style: string = '')}
@@ -104,7 +104,7 @@
 {/snippet}
 
 {#if anim > 0.01}
-  <div class="wrap" role="presentation" style="pointer-events:{app.share_open ? 'auto' : 'none'}" onmousedown={(e) => app.share_open && e.button === 0 && stage.closeShare()}>
+  <div class="wrap" role="presentation" style="pointer-events:{app.dialogs.shareOpen ? 'auto' : 'none'}" onmousedown={(e) => app.dialogs.shareOpen && e.button === 0 && stage.share.close()}>
     <!-- The app behind, dimmed. -->
     <div class="scrim" style="background:{withAlpha(0, 0.36 * anim)};opacity:{eased}"></div>
     <div
@@ -123,37 +123,37 @@
         <Btn
           tone="secondary"
           glyph={icons.REFRESH}
-          text={stage.share_sources_loading ? 'Atualizando' : 'Atualizar'}
-          onclick={stage.share_sources_loading ? undefined : () => stage.refreshShareSources()}
+          text={stage.share.sourcesLoading ? 'Atualizando' : 'Atualizar'}
+          onclick={stage.share.sourcesLoading ? undefined : () => stage.share.refreshSources()}
         />
-        <Btn tone="ghost" glyph={icons.CLOSE} style="width:36px;padding:0" onclick={() => stage.closeShare()} />
+        <Btn tone="ghost" glyph={icons.CLOSE} style="width:36px;padding:0" onclick={() => stage.share.close()} />
       </div>
 
       <div class="middle">
         <div class="screens scroll-y">
           {@render section('1 · Escolha uma tela')}
           <div style="font-size:{ts(13)}px;color:{rgb(p.muted)}">Tudo que aparecer nesta tela será compartilhado.</div>
-          {#if stage.share_sources_loading}
+          {#if stage.share.sourcesLoading}
             <div style="padding:16px 0;display:flex;align-items:center;gap:12px;font-size:{ts(13)}px;color:{rgb(p.muted)}">
               <LoadingDots color={p.accent} />
               Buscando telas e aplicativos
             </div>
-          {:else if stage.share_error}
-            {@render banner(stage.share_error)}
-          {:else if stage.share_monitors.length === 0}
+          {:else if stage.share.error}
+            {@render banner(stage.share.error)}
+          {:else if stage.share.monitors.length === 0}
             {@render banner('Nenhuma tela disponível. Conecte um monitor e use Atualizar.')}
           {:else}
             <div>
               <div class="grid">
-                {#each stage.share_monitors as monitor, index (monitor.handle)}
-                  {@const on = monitor.handle === stage.share_monitor}
-                  {@const preview = stage.share_previews[monitor.handle]}
+                {#each stage.share.monitors as monitor, index (monitor.handle)}
+                  {@const on = monitor.handle === stage.share.monitor}
+                  {@const preview = stage.share.previews[monitor.handle]}
                   <div
                     class="monitor pointer"
                     role="button"
                     tabindex="-1"
                     onkeydown={() => {}}
-                    onclick={() => (stage.share_monitor = monitor.handle)}
+                    onclick={() => (stage.share.monitor = monitor.handle)}
                     style="border-radius:{rad(14)}px;border:1px solid {on ? rgb(p.accent) : rgba(p.glass_border)};background:{on ? active(p) : rgba(p.glass_elevated)};{on
                       ? `box-shadow:${ringCss(p.accent)};`
                       : ''}--hover-border:{hoverBorder(p)}"
@@ -198,19 +198,19 @@
           {@render section('2 · Configure a transmissão')}
           {@render section('Áudio', 'margin-top:16px;margin-bottom:8px;')}
           <div style="display:flex;flex-direction:column;gap:8px">
-            <Dropdown items={modeTitles} selected={modes.findIndex(([m]) => m === mode)} width={300} onpick={(i) => (stage.share_audio_mode = modes[i][0])} />
+            <Dropdown items={modeTitles} selected={modes.findIndex(([m]) => m === mode)} width={300} onpick={(i) => (stage.share.audioMode = modes[i][0])} />
             <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{description}</div>
-            {#if isSelected || mode === AUDIO_ALL_APPS}
+            {#if isSelected || mode === audioModeAllApps}
               <div class="apps scroll-y" style="border-radius:{rad(9)}px;border:1px solid {rgba(p.glass_border)}">
                 {#each apps as appInfo (appInfo.name)}
-                  {@const on = stage.share_audio_selected.includes(appInfo.name)}
+                  {@const on = stage.share.audioSelected.includes(appInfo.name)}
                   <div
                     class="app"
                     class:pick={isSelected}
                     role="button"
                     tabindex="-1"
                     onkeydown={() => {}}
-                    onclick={isSelected ? () => stage.toggleAudioApp(appInfo.name) : undefined}
+                    onclick={isSelected ? () => stage.share.toggleAudioApp(appInfo.name) : undefined}
                     style="border-radius:{rad(6)}px;--hover-bg:{hover(p)}"
                   >
                     {#if isSelected}
@@ -233,11 +233,11 @@
           </div>
           <div style="margin-top:20px;display:flex;flex-direction:column;gap:8px">
             {@render section('Nitidez')}
-            <Dropdown items={RES} selected={stage.resolution} width={300} onpick={(i) => (stage.resolution = i)} />
-            <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{resolutionHints[stage.resolution]}</div>
+            <Dropdown items={resolutionLabels} selected={stage.share.resolution} width={300} onpick={(i) => (stage.share.resolution = i)} />
+            <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{resolutionHints[stage.share.resolution]}</div>
             {@render section('Movimento', 'margin-top:8px;')}
-            <Dropdown items={RATES} selected={stage.fps} width={300} onpick={(i) => (stage.fps = i)} />
-            <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{rateHints[stage.fps]}</div>
+            <Dropdown items={rateLabels} selected={stage.share.fps} width={300} onpick={(i) => (stage.share.fps = i)} />
+            <div style="font-size:{ts(12)}px;color:{rgb(p.muted)}">{rateHints[stage.share.fps]}</div>
           </div>
         </div>
       </div>
@@ -246,18 +246,18 @@
         <div style="flex:1 1 0%;min-width:0">
           <div class="truncate" style="font-size:{ts(13)}px;font-weight:600">
             {selected
-              ? `Tela ${selected[0] + 1} · ${selected[1].name} · ${RES[stage.resolution]} · ${RATES[stage.fps]}`
+              ? `Tela ${selected[0] + 1} · ${selected[1].name} · ${resolutionLabels[stage.share.resolution]} · ${rateLabels[stage.share.fps]}`
               : 'Selecione uma tela para continuar'}
           </div>
           <div style="margin-top:4px;font-size:{ts(12)}px;color:{rgb(p.muted)}">{audio}</div>
         </div>
-        <Btn tone="ghost" text="Cancelar" onclick={() => stage.closeShare()} />
+        <Btn tone="ghost" text="Cancelar" onclick={() => stage.share.close()} />
         <Btn
           tone="primary"
           glyph={liveEditing ? icons.CHECK : icons.SCREEN}
           text={liveEditing ? 'Aplicar agora' : 'Iniciar transmissão'}
           style="height:40px;padding:0 20px;opacity:{ready ? 1 : 0.4}"
-          onclick={ready ? () => (liveEditing ? stage.applyLiveShareModal() : stage.startShare()) : undefined}
+          onclick={ready ? () => (liveEditing ? stage.share.applyLiveModal() : stage.share.start()) : undefined}
         />
       </div>
     </div>

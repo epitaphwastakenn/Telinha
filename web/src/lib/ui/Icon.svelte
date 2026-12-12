@@ -5,7 +5,7 @@
   import { ts } from '../theme';
   import { GLYPH_LUCIDE } from '../icons';
   let { glyph, size, color = undefined, style = '' }: { glyph: string; size: number; color?: string; style?: string } = $props();
-  const lucide = $derived(app.mobile ? GLYPH_LUCIDE[glyph] : undefined);
+  const lucide = $derived(app.layout.mobile ? GLYPH_LUCIDE[glyph] : undefined);
 </script>
 
 {#if lucide}

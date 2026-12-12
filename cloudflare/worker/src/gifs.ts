@@ -1,7 +1,8 @@
-import { Env, error, hex, json, sha256, User } from "./lib";
+import { Env, error, hex, json, sameText, sha256 } from "./lib";
+import { UserCall } from "./router";
 
-const KLIPY = "https://api.klipy.com/api/v1";
-const PER_PAGE = 24;
+const klipy = "https://api.klipy.com/api/v1";
+const perPage = 24;
 
 /// A GIF as the app sees it: `url` for chat, `preview` (smaller) for the picker.
 export interface Gif {
@@ -42,14 +43,14 @@ function pick(file: KlipyFile | undefined, order: string[]) {
 }
 
 /// `GET /v1/gifs?q=` — trending when `q` is empty, search otherwise (Klipy, ads removed).
-export async function searchGifs(url: URL, env: Env, user: User) {
+export async function searchGifs({ url, env, user }: UserCall) {
   if (!env.KLIPY_API_KEY) return error("os GIFs ainda não foram configurados no servidor", 503);
   const q = (url.searchParams.get("q") ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
   const page = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("page")) || 1), 1), 50);
-  const params = new URLSearchParams({ page: String(page), per_page: String(PER_PAGE),
+  const params = new URLSearchParams({ page: String(page), per_page: String(perPage),
     customer_id: (await sha256(user.id)).slice(0, 24) });
   if (q) params.set("q", q);
-  const response = await fetch(`${KLIPY}/${env.KLIPY_API_KEY}/gifs/${q ? "search" : "trending"}?${params}`);
+  const response = await fetch(`${klipy}/${env.KLIPY_API_KEY}/gifs/${q ? "search" : "trending"}?${params}`);
   if (!response.ok) {
     console.error(`Klipy ${response.status}: ${(await response.text()).slice(0, 300)}`);
     return error("o Klipy não respondeu agora", 502);
@@ -82,11 +83,11 @@ export async function verifiedGif(env: Env, value: unknown) {
   const gif = value as Partial<Gif>;
   const [width, height] = [size(gif.width), size(gif.height)];
   if (typeof gif.url !== "string" || !gif.url.startsWith("https://") || !width || !height) return null;
-  if (gif.sig !== await sign(env, gif.url, width, height)) return null;
+  if (typeof gif.sig !== "string" || !sameText(gif.sig, await sign(env, gif.url, width, height))) return null;
   return { url: gif.url, width, height, title: String(gif.title ?? "").slice(0, 120) };
 }
 
-type StoredGif = NonNullable<Awaited<ReturnType<typeof verifiedGif>>>;
+export type StoredGif = NonNullable<Awaited<ReturnType<typeof verifiedGif>>>;
 
 /// A message's GIF as sent to apps: signed again, so people can favorite it and send
 /// it themselves (it was verified when it was first sent).

@@ -10,7 +10,7 @@ import { invoke } from './api';
 import { findLinks, mentionsUser, renderMentions } from './chatText';
 import { memory, pingsMe } from './chatMemory.svelte';
 import { plainPreview } from './markup';
-import { app, FRIENDS_ALERT, playSound } from './state.svelte';
+import { app, friendsAlert, playSound } from './state.svelte';
 import { toast } from './toasts.svelte';
 import { groupAdmin } from './groupAdmin.svelte';
 import { settingsUi } from './settings.svelte';
@@ -42,13 +42,13 @@ export { pingsMe };
 
 /** The name a mention of `user` shows: theirs in the open group, among friends or in any group seen this session. */
 export function mentionName(user: string): string | null {
-  if (app.me() === user) return app.user?.display_name ?? null;
-  const groups = [...(app.selected ? [app.selected] : []), ...Object.values(app.group_cache)];
+  if (app.account.me() === user) return app.account.user?.display_name ?? null;
+  const groups = [...(app.rooms.selected ? [app.rooms.selected] : []), ...Object.values(app.rooms.groupCache)];
   for (const g of groups) {
     const member = g.members.find((m) => m.id === user);
     if (member) return member.display_name;
   }
-  const f = app.friends;
+  const f = app.friends.list;
   return (
     f.friends.find((x) => x.user.id === user)?.user.display_name ??
     [...f.incoming, ...f.outgoing].find((r) => r.user.id === user)?.user.display_name ??
@@ -58,7 +58,7 @@ export function mentionName(user: string): string | null {
 
 /** A message from someone else arrived in `room`: counts it as unread unless it is on screen, and alerts as the settings ask (always for private conversations and pings). */
 export function messageAlert(room: string, message: ChatMessage) {
-  if (app.window_active && app.chatRoom() === room && app.chat.kept_unread !== room) {
+  if (app.window.active && app.chat.activeRoom() === room && app.chat.keptUnread !== room) {
     memory.note(room, message.created_at);
     return;
   }
@@ -67,11 +67,11 @@ export function messageAlert(room: string, message: ChatMessage) {
   if (pinged) app.chat.mentions[room] = (app.chat.mentions[room] ?? 0) + 1;
   const priv = isPrivate(room);
   if (!(priv || pinged || app.settings.group_alerts === GROUP_ALERTS_ALL)) return;
-  if (app.dndOn() || (app.isMuted(room) && !pinged)) return;
+  if (app.account.dndOn() || (app.account.isMuted(room) && !pinged)) return;
   playSound('RecebeuMensagem.mp3', app.settings);
-  const hidden = app.sharing && app.settings.share_hide_previews;
+  const hidden = app.rooms.sharing && app.settings.share_hide_previews;
   const [title, body] = hidden ? ['Telinha', 'Nova mensagem'] : alertText(room, message);
-  if (app.window_active) {
+  if (app.window.active) {
     if (priv || pinged) toast('info', hidden ? body : `${title}: ${body}`);
     return;
   }
@@ -84,19 +84,19 @@ export function messageAlert(room: string, message: ChatMessage) {
 }
 
 export function streamAlert(room: string, stream: StreamInfo) {
-  if (!app.settings.live_alerts || app.dndOn() || app.isMuted(room)) return;
-  if (app.selected?.id === room && app.window_active) return;
-  const text = app.dm_rooms.has(room) ? `${stream.display_name} está transmitindo a tela só para você.` : `${stream.display_name} começou a transmitir em ${app.groupName(room)}.`;
-  if (app.window_active) toast('info', text);
+  if (!app.settings.live_alerts || app.account.dndOn() || app.account.isMuted(room)) return;
+  if (app.rooms.selected?.id === room && app.window.active) return;
+  const text = app.friends.dmRooms.has(room) ? `${stream.display_name} está transmitindo a tela só para você.` : `${stream.display_name} começou a transmitir em ${app.account.groupName(room)}.`;
+  if (app.window.active) toast('info', text);
   else void invoke('notify_show', { room, title: 'Ao vivo agora', body: text, avatar: null }).catch(() => {});
 }
 
 export function roomTitle(room: string): string {
-  const friend = app.friendByDm(room);
+  const friend = app.friends.friendByDm(room);
   if (friend) return friend.user.display_name;
   const [group, channel] = room.split('/');
-  const name = app.groupName(group);
-  const found = channel ? app.group_cache[group]?.channels.find((c) => c.id === channel) : null;
+  const name = app.account.groupName(group);
+  const found = channel ? app.rooms.groupCache[group]?.channels.find((c) => c.id === channel) : null;
   return found ? `#${found.name} · ${name}` : name;
 }
 
@@ -114,9 +114,9 @@ function alertText(room: string, message: ChatMessage): [string, string] {
   if (cut >= 0) {
     const group = room.slice(0, cut);
     const channelId = room.slice(cut + 1);
-    const g = app.group_cache[group] ?? (app.selected?.id === group ? app.selected : undefined);
+    const g = app.rooms.groupCache[group] ?? (app.rooms.selected?.id === group ? app.rooms.selected : undefined);
     const channel = g?.channels.find((c) => c.id === channelId);
-    title = `${author} (${channel ? `#${channel.name}, ` : ''}${app.groupName(group)})`;
+    title = `${author} (${channel ? `#${channel.name}, ` : ''}${app.account.groupName(group)})`;
   }
   const rendered = renderMentions(message.content, mentionName)[0].trim();
   const text = plainPreview(rendered, findLinks(rendered)).replace(/\s+/g, ' ');
@@ -126,7 +126,7 @@ function alertText(room: string, message: ChatMessage): [string, string] {
   if (!body) {
     body = message.image ? 'Enviou uma imagem' : message.gif ? 'Enviou um GIF' : 'Enviou uma mensagem';
   }
-  const me = app.me() ?? '';
+  const me = app.account.me() ?? '';
   if (message.reply_to && pingsMe(message) && !mentionsUser(message.content, me)) {
     body = `Respondeu você: ${body}`;
   }
@@ -135,11 +135,11 @@ function alertText(room: string, message: ChatMessage): [string, string] {
 
 /** The open chat was seen: its unread count goes, and its toasts leave the notification center. */
 export function markRead(room: string) {
-  if (app.chat.kept_unread === room) return;
+  if (app.chat.keptUnread === room) return;
   delete app.chat.mentions[room];
   const unread = app.chat.unread[room];
   if (unread) {
-    if (app.chatRoom() === room) {
+    if (app.chat.activeRoom() === room) {
       const messages = app.chat.rooms[room]?.messages ?? [];
       const after = memory.seenAt(room) ?? messages[messages.length - unread - 1]?.created_at ?? 0;
       app.chat.divider = { room, after };
@@ -158,7 +158,7 @@ export function alertBadge(): Badge {
   const all = app.settings.group_alerts === GROUP_ALERTS_ALL;
   const badge: Badge = { count: 0, dot: false };
   for (const [room, unread] of Object.entries(app.chat.unread)) {
-    const counted = !app.isMuted(room) && (isPrivate(room) || all) ? unread : Math.min(app.chat.mentions[room] ?? 0, unread);
+    const counted = !app.account.isMuted(room) && (isPrivate(room) || all) ? unread : Math.min(app.chat.mentions[room] ?? 0, unread);
     badge.count += counted;
     badge.dot ||= counted < unread;
   }
@@ -174,13 +174,13 @@ export function syncTaskbar() {
   const badge = alertBadge();
   const shown: Badge = app.settings.taskbar_badge ? badge : { count: 0, dot: false };
   const key = `${shown.count}/${shown.dot}`;
-  const dnd = app.dndOn();
+  const dnd = app.account.dndOn();
   const tray = `${badge.count}:${badge.dot}:${dnd}`;
-  if (!app.mobile && tray !== trayKey) {
+  if (!app.layout.mobile && tray !== trayKey) {
     trayKey = tray;
     void invoke('tray_state', { count: badge.count, dot: badge.dot, dnd }).catch(() => {});
   }
-  if (!app.mobile && key !== shownBadge) {
+  if (!app.layout.mobile && key !== shownBadge) {
     shownBadge = key;
     void invoke('taskbar_badge', { count: shown.count, dot: shown.dot }).catch(() => {});
   }
@@ -194,20 +194,20 @@ export function syncTaskbar() {
 
 /** The window came to the front or went to the back. */
 export function windowActivated(active: boolean) {
-  app.window_active = active;
-  const room = app.chatRoom();
+  app.window.active = active;
+  const room = app.chat.activeRoom();
   if (active && room) markRead(room);
 }
 
 /** A Windows toast was clicked: brings the window up on its chat. */
 export function alertClicked(room: string) {
-  if (room === FRIENDS_ALERT) {
-    if (app.user) {
+  if (room === friendsAlert) {
+    if (app.account.user) {
       closeOverlays();
-      app.showFriendRequests();
+      app.friends.showRequests();
     }
   } else openRoom(room);
-  if (app.mobile) return;
+  if (app.layout.mobile) return;
   const win = getCurrentWindow();
   void win.show().then(() => win.unminimize()).then(() => win.setFocus()).catch(() => {});
 }
@@ -216,27 +216,27 @@ export function openRoom(room: string) {
   const cut = room.indexOf('/');
   const group = cut >= 0 ? room.slice(0, cut) : room;
   const channel = cut >= 0 ? room.slice(cut + 1) : null;
-  const known = app.groups.some((g) => g.id === group) || app.dm_rooms.has(group);
-  if (app.user && known) {
+  const known = app.account.groups.some((g) => g.id === group) || app.friends.dmRooms.has(group);
+  if (app.account.user && known) {
     closeOverlays();
-    if (channel) app.chat.text_channel[group] = channel;
-    if (app.selected?.id !== group) app.selectGroup(group);
-    if (!channel && !app.dm_rooms.has(group) && (app.room_streams[group]?.length ?? 0) > 0) {
-      app.showStage(true);
-    } else if (channel && app.selected?.channels.some((c) => c.id === channel)) {
-      app.openChannel(channel);
+    if (channel) app.rooms.textChannel[group] = channel;
+    if (app.rooms.selected?.id !== group) app.rooms.selectGroup(group);
+    if (!channel && !app.friends.dmRooms.has(group) && (app.rooms.streams[group]?.length ?? 0) > 0) {
+      app.rooms.showStage(true);
+    } else if (channel && app.rooms.selected?.channels.some((c) => c.id === channel)) {
+      app.rooms.openChannel(channel);
     } else if (channel) {
       // The channel list is still on its way: the remembered channel opens.
-      app.chat.stage_view = false;
-      app.chatRoomChanged();
-    } else if (app.chat.dm_hidden) {
+      app.rooms.stageView = false;
+      app.chat.roomChanged();
+    } else if (app.chat.dmHidden) {
       // `toggle_dm_chat`.
-      app.chat.dm_hidden = false;
+      app.chat.dmHidden = false;
       app.chat.picker = null;
       app.chat.stick = true;
-      app.chatRoomChanged();
+      app.chat.roomChanged();
     }
-    if (app.mobile) app.mobile_panel = 'none';
+    if (app.layout.mobile) app.layout.mobilePanel = 'none';
   }
 }
 
@@ -244,9 +244,9 @@ export function openRoom(room: string) {
 function closeOverlays() {
   for (const close of overlayClosers) close();
   app.chat.picker = null;
-  if (app.group_settings_open) groupAdmin.closeGroupSettings();
+  if (app.dialogs.groupSettingsOpen) groupAdmin.closeGroupSettings();
   // The theme editor stays: the toast must not throw its edits away.
-  if (app.settings_open && !settingsUi.editor.editing) settingsUi.dismiss();
+  if (app.dialogs.settingsOpen && !settingsUi.editor.editing) settingsUi.dismiss();
 }
 
 /** Starts keeping the taskbar and the window title in step, and listens for clicks on Windows toasts. Returns the stop. */

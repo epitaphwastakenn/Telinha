@@ -17,7 +17,7 @@
 
   const p = $derived(app.palette);
   const menu = $derived(extras.menu);
-  const anim = $derived(easeOutCubic(app.chat.menu_anim));
+  const anim = $derived(easeOutCubic(app.chat.menuAnim));
 
   const close = () => extras.closeMessageMenu();
   const minutes = (n: number) => () => Date.now() + n * 60_000;
@@ -57,7 +57,7 @@
       class="list"
       role="presentation"
       onmousedown={(e) => e.stopPropagation()}
-      style="left:{menu.x}px;top:{menu.y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.chat.menu_anim};width:{MENU_W}px;border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
+      style="left:{menu.x}px;top:{menu.y}px;transform:translate3d(0, {(1 - anim) * -6}px, 0) scale({0.96 + 0.04 * anim});transform-origin:top left;opacity:{app.chat.menuAnim};width:{MENU_W}px;border-radius:{rad(12)}px;background:{withAlpha(p.panel, 0.985)};border:1px solid {rgba(p.glass_border)};box-shadow:{elevationCss(1)};will-change:transform,opacity"
     >
       <div class="emojis">
         {#each quick as glyph (glyph)}

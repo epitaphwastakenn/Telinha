@@ -20,8 +20,8 @@
 
   const p = $derived(app.palette);
   const t = $derived(clock.t);
-  const group = $derived(app.selected!);
-  const compact = $derived(app.layout.right === 'Rail');
+  const group = $derived(app.rooms.selected!);
+  const compact = $derived(app.layout.columns.right === 'Rail');
 
   interface Row {
     member: Member;
@@ -33,17 +33,17 @@
   }
 
   const rows = $derived.by((): Row[] => {
-    const online = new Set(app.room_online[group.id] ?? []);
-    const streams = app.room_streams[group.id] ?? [];
-    const viewers = app.room_viewers[group.id] ?? {};
-    const me = app.me();
+    const online = new Set(app.rooms.online[group.id] ?? []);
+    const streams = app.rooms.streams[group.id] ?? [];
+    const viewers = app.rooms.viewers[group.id] ?? {};
+    const me = app.account.me();
     const list = group.members.map((member) => {
       const isMe = me === member.id;
       const isOnline = isMe || online.has(member.id);
       const streaming = isOnline && streams.some((s) => s.user_id === member.id);
       let watching: string | null = null;
       if (isOnline) {
-        if (isMe && app.watching.size > 0) watching = [...app.watching][0];
+        if (isMe && app.rooms.watching.size > 0) watching = [...app.rooms.watching][0];
         else watching = viewers[member.id]?.at(-1) ?? null;
       }
       if (streaming) {
@@ -54,7 +54,7 @@
       if (watching) {
         const name =
           group.members.find((m) => m.id === watching)?.display_name ??
-          app.streams.find((s) => s.user_id === watching)?.display_name ??
+          app.rooms.selectedStreams.find((s) => s.user_id === watching)?.display_name ??
           'transmissão';
         return { member, streaming, color: p.blue, status: `Assistindo ${name}`, detail: `Assistindo ${name}`, rank: 1 };
       }
@@ -72,7 +72,7 @@
   });
   const online = $derived(rankCounts[0] + rankCounts[1]);
   const sortedRoles = $derived([...group.roles].sort((a, b) => a.position - b.position));
-  const fade = $derived(app.members_anim);
+  const fade = $derived(app.layout.membersAnim);
 
   function roleLabel(role: string) {
     return role === 'owner' ? 'Dono' : role === 'admin' ? 'Admin' : '';
@@ -87,7 +87,7 @@
   }
 
   let artHover = $state<string | null>(null);
-  const artT = (key: string) => app.artT(artHover === key, t);
+  const artT = (key: string) => app.motion.artT(artHover === key, t);
   const hasArt = $derived(rows.some((r) => !!r.member.decoration || !!r.member.nameplate));
   useClockWhen(() => app.settings.motion !== 0 && hasArt && (!app.settings.still_art || artHover != null));
 </script>
@@ -98,12 +98,12 @@
     style="width:{RAIL_W}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
   >
     <Ambilight behind />
-    <ResizeHandle right={false} active={app.resizing_members} kind="members" />
+    <ResizeHandle right={false} active={app.layout.resizingMembers} kind="members" />
     <div
       class="icon-btn"
       role="presentation"
       use:tip={{ text: 'Mostrar pessoas', keys: 'Ctrl+U' }}
-      onclick={() => app.toggleMembers()}
+      onclick={() => app.layout.toggleMembers()}
       style="width:36px;height:36px;border-radius:{rad(9)}px;color:{rgb(p.muted)};--hover:{hover(p)};--text:{rgb(p.text)}"
     >
       <Icon glyph={icons.PEOPLE} size={14} />
@@ -129,10 +129,10 @@
 {:else}
   <div
     class="panel rel noshrink"
-    style="width:{app.layout.right_w}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
+    style="width:{app.layout.columns.rightW}px;background:{channelBg(p)};border-left:1px solid {rgba(p.glass_border)}"
   >
     <Ambilight behind />
-    <ResizeHandle right={false} active={app.resizing_members} kind="members" />
+    <ResizeHandle right={false} active={app.layout.resizingMembers} kind="members" />
     <div style="height:32px;opacity:{fade};display:flex;align-items:center;gap:8px;padding-left:4px">
       <div style="font-size:{ts(FONT)}px;font-weight:600;color:{rgb(p.text)}">Pessoas</div>
       <div class="grow"></div>
@@ -140,7 +140,7 @@
         class="icon-btn"
         role="presentation"
         use:tip={{ text: 'Recolher', keys: 'Ctrl+U' }}
-        onclick={() => app.toggleMembers()}
+        onclick={() => app.layout.toggleMembers()}
         style="width:32px;height:32px;border-radius:{rad(9)}px;color:{rgb(p.muted)};--hover:{hover(p)};--text:{rgb(p.text)}"
       >
         <Icon glyph={icons.FORWARD} size={14} />
@@ -154,7 +154,7 @@
             <div style="font-weight:400;color:{rgb(p.muted)}">{rankCounts[row.rank]}</div>
           </div>
         {/if}
-        {@const isMe = app.me() === row.member.id}
+        {@const isMe = app.account.me() === row.member.id}
         {@const [role, roleColor] = roleTag(row.member)}
         {@const key = `member-${row.member.id}`}
         <div
@@ -164,7 +164,7 @@
           onpointerleave={() => artHover === key && (artHover = null)}
           onclick={(e) => profile.openCard(row.member.id, e.clientX, e.clientY)}
           oncontextmenu={(e) => groupAdmin.openMemberMenu(e, row.member.id)}
-          style="height:{dn(app.mobile ? 46 : 40)}px;border-radius:{rad(8)}px;opacity:{row.rank === 2 ? 0.5 : 1};--hover:{hover(p)}"
+          style="height:{dn(app.layout.mobile ? 46 : 40)}px;border-radius:{rad(8)}px;opacity:{row.rank === 2 ? 0.5 : 1};--hover:{hover(p)}"
         >
           <Nameplate id={row.member.nameplate} radius={8} t={artT(key)} />
           <div class="rel">
@@ -172,7 +172,7 @@
           </div>
           <div class="grow rel">
             <div style="display:flex;align-items:center;gap:4px">
-              <div class="truncate" style="{nameStyle(row.member.name_font, FONT)}font-weight:500;color:{rgb(app.nameColorFor(row.member.id, p.panel, p.text))}">
+              <div class="truncate" style="{nameStyle(row.member.name_font, FONT)}font-weight:500;color:{rgb(app.account.nameColorFor(row.member.id, p.panel, p.text))}">
                 {row.member.display_name}
               </div>
               {#if row.member.role === 'owner'}

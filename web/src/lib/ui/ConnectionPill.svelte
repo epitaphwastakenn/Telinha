@@ -9,7 +9,7 @@
   const graceMs = 2500;
   const backMs = 1800;
   const p = $derived(app.palette);
-  const offline = $derived(app.offline_rooms.length > 0);
+  const offline = $derived(app.rooms.offline.length > 0);
   let lost = $state(false);
   let back = $state(false);
 

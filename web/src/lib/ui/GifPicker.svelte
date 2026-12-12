@@ -49,7 +49,7 @@
   });
 
   const forScreen = $derived(extras.gif_for?.target === 'screen');
-  const style = $derived(stage.gifStyle());
+  const style = $derived(stage.gifs.style());
   const coverPct = $derived(Math.round(style.cover * 100));
   const plain = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
@@ -80,7 +80,7 @@
   $effect(() => {
     if (!field) return;
     // Not on a phone: the keyboard would cover the picker.
-    if (!app.mobile) field.focus();
+    if (!app.layout.mobile) field.focus();
     field.select();
   });
 </script>
@@ -196,14 +196,14 @@
   {/if}
   {#if forScreen}
     <div style="padding:5px 0;flex-shrink:0;border-top:1px solid {rgba(p.glass_border)}">
-      {@render slider('Tamanho', (coverPct - 10) / 90, coverPct >= 100 ? 'Tela inteira' : `${coverPct}%`, (at, save) => stage.setGifCover(0.1 + at * 0.9, save))}
-      {@render slider('Duração', (style.seconds - gifSeconds.min) / (gifSeconds.max - gifSeconds.min), `até ${plain(style.seconds)} s`, (at, save) => stage.setGifSeconds(gifSeconds.min + at * (gifSeconds.max - gifSeconds.min), save))}
-      {@render slider('Velocidade', (style.speed - gifSpeed.min) / (gifSpeed.max - gifSpeed.min), `${plain(style.speed)}×`, (at, save) => stage.setGifSpeed(gifSpeed.min + at * (gifSpeed.max - gifSpeed.min), save))}
+      {@render slider('Tamanho', (coverPct - 10) / 90, coverPct >= 100 ? 'Tela inteira' : `${coverPct}%`, (at, save) => stage.gifs.setCover(0.1 + at * 0.9, save))}
+      {@render slider('Duração', (style.seconds - gifSeconds.min) / (gifSeconds.max - gifSeconds.min), `até ${plain(style.seconds)} s`, (at, save) => stage.gifs.setSeconds(gifSeconds.min + at * (gifSeconds.max - gifSeconds.min), save))}
+      {@render slider('Velocidade', (style.speed - gifSpeed.min) / (gifSpeed.max - gifSpeed.min), `${plain(style.speed)}×`, (at, save) => stage.gifs.setSpeed(gifSpeed.min + at * (gifSpeed.max - gifSpeed.min), save))}
       <div
         class="cover cutout"
         role="presentation"
         use:tip={'Se o GIF tiver fundo de uma cor só (preto, branco, verde...), ele aparece recortado, sem o fundo'}
-        onclick={() => stage.toggleGifCutout()}
+        onclick={() => stage.gifs.toggleCutout()}
         style="font-size:{ts(FONT_SM)}px;color:{rgb(p.text)};--hover:{hover(p)}"
       >
         <div style="flex:1 1 0%;font-weight:600">Tirar fundo sólido</div>

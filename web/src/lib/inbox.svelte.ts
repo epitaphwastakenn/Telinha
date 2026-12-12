@@ -25,7 +25,7 @@ export interface Reminder extends InboxEntry {
 }
 
 function entryOf(room: string, message: ChatMessage): InboxEntry {
-  return { room, id: message.id, author_id: message.author_id, author_name: message.author?.display_name ?? app.displayName(message.author_id), avatar_version: message.author?.avatar_version ?? 0, text: messagePreview(message), created_at: message.created_at };
+  return { room, id: message.id, author_id: message.author_id, author_name: message.author?.display_name ?? app.account.displayName(message.author_id), avatar_version: message.author?.avatar_version ?? 0, text: messagePreview(message), created_at: message.created_at };
 }
 
 class Inbox {
@@ -37,7 +37,7 @@ class Inbox {
 
   mentions = $derived.by((): InboxEntry[] => {
     if (!this.open) return [];
-    const me = app.me();
+    const me = app.account.me();
     const found: InboxEntry[] = [];
     for (const [room, chat] of Object.entries(app.chat.rooms)) {
       for (const message of chat.messages) if (message.author_id !== me && pingsMe(message)) found.push(entryOf(room, message));
@@ -48,7 +48,7 @@ class Inbox {
   unread = $derived(Object.values(app.chat.mentions).reduce((sum, count) => sum + count, 0));
 
   begin() {
-    const user = app.me();
+    const user = app.account.me();
     if (!user || user === this.user) return;
     this.user = user;
     this.saved = readStore(`telinha.saved.${user}`, []);
@@ -84,9 +84,9 @@ class Inbox {
     this.storeReminders();
     for (const reminder of due) {
       playSound('RecebeuMensagem.mp3', app.settings);
-      const hidden = app.sharing && app.settings.share_hide_previews;
+      const hidden = app.rooms.sharing && app.settings.share_hide_previews;
       const body = hidden ? 'Você pediu para ser lembrado de uma mensagem.' : `${reminder.author_name}: ${reminder.text}`;
-      if (app.window_active) toast('info', `Lembrete · ${body}`);
+      if (app.window.active) toast('info', `Lembrete · ${body}`);
       else void invoke('notify_show', { room: reminder.room, title: 'Lembrete do Telinha', body, avatar: null }).catch(() => {});
     }
   }
@@ -127,11 +127,11 @@ class Inbox {
   jump(entry: InboxEntry) {
     this.open = false;
     openRoom(entry.room);
-    setTimeout(() => app.jumpToMessage(entry.id), jumpDelay);
+    setTimeout(() => app.chat.jumpToMessage(entry.id), jumpDelay);
   }
 
   readAll() {
-    for (const room of Object.keys(app.chat.mentions)) app.markReadNow(room);
+    for (const room of Object.keys(app.chat.mentions)) app.chat.markReadNow(room);
   }
 }
 

@@ -3,7 +3,7 @@
 // (the color picker's state), crates/app/src/ui/dropdown.rs (the open dropdown) and the parts of
 // main.rs that serve them (keys, drags, `toggle_settings`, `close_appearance`).
 //
-// `app.settings_open`, `app.settings_anim` and `app.settings_peek_anim` stay on `app`; everything
+// `app.dialogs.settingsOpen`, `app.dialogs.settingsAnim` and `app.dialogs.settingsPeekAnim` stay on `app`; everything
 // else the dialog needs lives in `settingsUi`.
 
 import { bytesOf, pickFiles } from './filePick';
@@ -95,11 +95,11 @@ export const hooks = {
       return;
     }
     // Signed out: nothing keeps sharing the screen or playing a stream (`Message::LoggedOut`).
-    await stage.stopAll().catch(() => {});
+    await stage.watch.stopAll().catch(() => {});
     location.reload();
   },
   switchCommunity: async () => {
-    await stage.stopAll().catch(() => {});
+    await stage.watch.stopAll().catch(() => {});
     askToPick();
     location.reload();
   },
@@ -219,7 +219,7 @@ class SettingsUi {
     onFrame((dt) => this.updateAnimations(dt));
     draft.paletteSource = () => this.draftPalette();
     draft.gradientSource = () =>
-      app.settings_open && this.editor.editing
+      app.dialogs.settingsOpen && this.editor.editing
         ? { gradient: this.editor.design.gradient ?? null, mode: this.editor.mode }
         : null;
     profileHooks.openColorPicker ??= (r) =>
@@ -238,15 +238,15 @@ class SettingsUi {
 
   /** `update_animations` for the settings: page 14, peek 14, picker 16. */
   private updateAnimations(dt: number) {
-    // Opened or closed by something that sets `app.settings_open` itself (the profile card's
+    // Opened or closed by something that sets `app.dialogs.settingsOpen` itself (the profile card's
     // button, the profile editor): the same bookkeeping `toggle_settings` does.
-    if (app.settings_open !== this.wasOpen) {
-      this.wasOpen = app.settings_open;
-      if (app.settings_open) {
+    if (app.dialogs.settingsOpen !== this.wasOpen) {
+      this.wasOpen = app.dialogs.settingsOpen;
+      if (app.dialogs.settingsOpen) {
         this.page_anim = 0;
         this.editor.editing = false;
-        app.member_menu = null;
-        app.invite_menu_open = false;
+        app.dialogs.memberMenu = null;
+        app.dialogs.inviteMenuOpen = false;
         this.loadThemeEditor();
       } else {
         if (this.slider_drag != null) this.finishSliderDrag();
@@ -262,7 +262,7 @@ class SettingsUi {
     }
     const m = motionSpeed(app.settings);
     this.page_anim = approach(this.page_anim, 1, 14, dt, m);
-    app.settings_peek_anim = approach(app.settings_peek_anim, this.peek && app.settings_open ? 1 : 0, 14, dt, m);
+    app.dialogs.settingsPeekAnim = approach(app.dialogs.settingsPeekAnim, this.peek && app.dialogs.settingsOpen ? 1 : 0, 14, dt, m);
     if (this.picker) this.picker.anim = approach(this.picker.anim, 1, 16, dt, m);
   }
 
@@ -270,17 +270,17 @@ class SettingsUi {
 
   /** `toggle_settings`. */
   toggle() {
-    if (app.settings_open) {
+    if (app.dialogs.settingsOpen) {
       this.close();
     } else {
-      app.settings_open = true;
+      app.dialogs.settingsOpen = true;
       this.wasOpen = true;
       this.page_anim = 0;
       this.editor.editing = false;
-      app.profile_open = false;
-      app.share_open = false;
-      app.member_menu = null;
-      app.invite_menu_open = false;
+      app.dialogs.profileOpen = false;
+      app.dialogs.shareOpen = false;
+      app.dialogs.memberMenu = null;
+      app.dialogs.inviteMenuOpen = false;
       this.loadThemeEditor();
     }
   }
@@ -295,7 +295,7 @@ class SettingsUi {
       this.page_anim = 0;
       return;
     }
-    app.settings_open = false;
+    app.dialogs.settingsOpen = false;
     this.wasOpen = false;
     this.dropdown_open = null;
     this.dropdown_menu = null;
@@ -510,7 +510,7 @@ class SettingsUi {
 
   /** The draft's palette while the theme is edited (`chosen_palette`), else null. */
   private draftPalette() {
-    if (!(app.settings_open && this.editor.editing)) return null;
+    if (!(app.dialogs.settingsOpen && this.editor.editing)) return null;
     try {
       return withGlassOpacity(paletteCustom(designColors(this.draftTheme(), this.editor.mode)), app.settings.glass_opacity);
     } catch {
@@ -792,7 +792,7 @@ class SettingsUi {
   async choosePhoto() {
     let file: string | null;
     try {
-      file = app.mobile ? await importPhoto() : await invoke<string | null>('backdrop_choose');
+      file = app.layout.mobile ? await importPhoto() : await invoke<string | null>('backdrop_choose');
     } catch (e) {
       this.toast('error', message(e));
       return;
@@ -999,9 +999,9 @@ class SettingsUi {
     s.status_bar = defaults.status_bar;
     s.still_art = defaults.still_art;
     s.sidebar_width = defaults.sidebar_width;
-    app.sidebar_width = defaults.sidebar_width;
-    app.members_width = defaults.members_width;
-    if (app.members_open) s.members_width = defaults.members_width;
+    app.layout.sidebarWidth = defaults.sidebar_width;
+    app.layout.membersWidth = defaults.members_width;
+    if (app.layout.membersOpen) s.members_width = defaults.members_width;
     app.saveSettings();
     this.toast('success', 'Interface restaurada.');
   }
@@ -1218,7 +1218,7 @@ class SettingsUi {
    * picker, the dropdown, a focused slider, naming a photo style, Esc and Enter.
    */
   private onKeyDown(e: KeyboardEvent) {
-    if (app.booting) return;
+    if (app.boot.booting) return;
     const key = shortcuts.keyOf(e);
     const consume = () => {
       e.preventDefault();
@@ -1253,7 +1253,7 @@ class SettingsUi {
       this.dropdown_open = null;
       return consume();
     }
-    if (!app.settings_open) return;
+    if (!app.dialogs.settingsOpen) return;
     const kind = this.slider_focus;
     if (kind) {
       const [min, max, step] = sliderRange(kind);
@@ -1284,8 +1284,8 @@ class SettingsUi {
       }
     }
     if (
-      key === 'escape' && !app.profile_open && !app.share_open && !app.group_settings_open && !app.create_group_open &&
-      app.friend_menu == null
+      key === 'escape' && !app.dialogs.profileOpen && !app.dialogs.shareOpen && !app.dialogs.groupSettingsOpen && !app.dialogs.createGroupOpen &&
+      app.dialogs.friendMenu == null
     ) {
       this.close();
       return consume();

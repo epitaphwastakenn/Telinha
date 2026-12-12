@@ -12,7 +12,7 @@
   import ShellRule from './ShellRule.svelte';
 
   const p = $derived(app.palette);
-  const group = $derived(app.selected!);
+  const group = $derived(app.rooms.selected!);
   const isOwner = $derived(groupAdmin.isOwner());
   const renamed = $derived(cleanName(groupAdmin.group_rename));
   const canRename = $derived(renamed !== '' && renamed !== group.name);

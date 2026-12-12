@@ -16,11 +16,11 @@ class RoomMenus {
   menu = $state<RoomMenuState | null>(null);
 
   private place(x: number, y: number) {
-    return { x: Math.min(Math.max(x, 8), Math.max(app.viewport_w - menuW - 8, 8)), y: Math.min(Math.max(y, 8), Math.max(app.viewport_h - menuH - 8, 8)) };
+    return { x: Math.min(Math.max(x, 8), Math.max(app.layout.viewportW - menuW - 8, 8)), y: Math.min(Math.max(y, 8), Math.max(app.layout.viewportH - menuH - 8, 8)) };
   }
 
   openRoom(room: string, label: string, x: number, y: number, group = false) {
-    app.friend_menu = null;
+    app.dialogs.friendMenu = null;
     this.menu = { kind: 'room', room, label, group, ...this.place(x, y) };
   }
 

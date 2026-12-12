@@ -10,24 +10,24 @@
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
-    if (kind === 'sidebar') app.resizing_sidebar = true;
-    else app.resizing_members = true;
+    if (kind === 'sidebar') app.layout.resizingSidebar = true;
+    else app.layout.resizingMembers = true;
     const move = (ev: PointerEvent) => {
       if (kind === 'sidebar') {
-        app.sidebar_width = Math.min(Math.max(ev.clientX - 72, SIDEBAR_MIN), SIDEBAR_MAX);
+        app.layout.sidebarWidth = Math.min(Math.max(ev.clientX - 72, SIDEBAR_MIN), SIDEBAR_MAX);
       } else {
-        const width = app.viewport_w - ev.clientX;
-        app.members_open = width >= MEMBERS_MIN - 50;
-        if (app.members_open) app.members_width = Math.min(Math.max(width, MEMBERS_MIN), MEMBERS_MAX);
+        const width = app.layout.viewportW - ev.clientX;
+        app.layout.membersOpen = width >= MEMBERS_MIN - 50;
+        if (app.layout.membersOpen) app.layout.membersWidth = Math.min(Math.max(width, MEMBERS_MIN), MEMBERS_MAX);
       }
     };
     const up = () => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
-      app.resizing_sidebar = false;
-      app.resizing_members = false;
-      app.settings.sidebar_width = app.sidebar_width;
-      app.settings.members_width = app.members_open ? app.members_width : 64;
+      app.layout.resizingSidebar = false;
+      app.layout.resizingMembers = false;
+      app.settings.sidebar_width = app.layout.sidebarWidth;
+      app.settings.members_width = app.layout.membersOpen ? app.layout.membersWidth : 64;
       app.saveSettings();
     };
     addEventListener('pointermove', move);
@@ -36,11 +36,11 @@
 
   function reset() {
     if (kind === 'sidebar') {
-      app.sidebar_width = 260;
+      app.layout.sidebarWidth = 260;
       app.settings.sidebar_width = 260;
     } else {
-      app.members_open = true;
-      app.members_width = 280;
+      app.layout.membersOpen = true;
+      app.layout.membersWidth = 280;
       app.settings.members_width = 280;
     }
     app.saveSettings();
@@ -48,7 +48,7 @@
 </script>
 
 <!-- A phone's panels are the screen's width: nothing to drag there. -->
-{#if !app.mobile}
+{#if !app.layout.mobile}
 <div
   class="handle"
   role="presentation"

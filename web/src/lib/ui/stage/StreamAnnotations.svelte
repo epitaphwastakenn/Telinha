@@ -17,7 +17,7 @@
     laserTrailConfigOf,
     pingDurationMsOf,
     stage,
-    STAGE_LASER_TTL_MS,
+    stageLaserTtlMs,
     strokeFadeMs,
     strokeLifetimeMs,
     type Frame,
@@ -68,7 +68,7 @@
     if (frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0) {
       return frame.width / frame.height;
     }
-    const dims = stage.frame_dims[streamId];
+    const dims = stage.video.dims[streamId];
     if (frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0) return dims.w / dims.h;
     return aspect > 0 ? aspect : 16 / 9;
   });
@@ -92,7 +92,7 @@
   const laserTrailMs = $derived(laserTrailConfigOf(app.settings.laser_trail_length).durationMs);
   const pingDurationMs = $derived(pingDurationMsOf(app.settings.ping_duration));
   const showLabels = $derived(app.settings.show_annotation_labels ?? true);
-  const zoom = $derived(stage.stream_zooms[streamId] ?? null);
+  const zoom = $derived(stage.zoom.zooms[streamId] ?? null);
   const zoomScale = $derived(zoom?.scale ?? 1);
   const zoomPanX = $derived(zoom?.panX ?? 0);
   const zoomPanY = $derived(zoom?.panY ?? 0);
@@ -106,7 +106,7 @@
       ? []
       : overridePings !== undefined
         ? overridePings
-        : (stage.stage_pings[streamId] ?? []),
+        : (stage.pings.items[streamId] ?? []),
   );
 
   const activeLasers = $derived<StageLaser[]>(
@@ -114,7 +114,7 @@
       ? []
       : overrideLasers !== undefined
         ? overrideLasers
-        : Object.entries(stage.stage_lasers)
+        : Object.entries(stage.laser.lasers)
             .filter(([k]) => k.startsWith(`${streamId}:`))
             .map(([, v]) => v),
   );
@@ -124,7 +124,7 @@
       ? []
       : overrideDrawings !== undefined
         ? overrideDrawings
-        : (stage.stage_drawings[streamId] ?? []),
+        : (stage.draw.strokes[streamId] ?? []),
   );
 
   const annotating = $derived(activePings.length > 0 || activeLasers.length > 0 || activeDrawings.length > 0);
@@ -135,8 +135,8 @@
     return performance.now();
   });
 
-  const laserModeOn = $derived(interactive && stage.laser_mode === streamId);
-  const drawModeOn = $derived(interactive && stage.draw_mode === streamId);
+  const laserModeOn = $derived(interactive && stage.laser.mode === streamId);
+  const drawModeOn = $derived(interactive && stage.draw.mode === streamId);
 
   // Pointer gesture state (distinguishes Draw mode, quick click = Ping, hold/drag = Laser or Pan when zoomed, double-click = Fullscreen)
   let downAt = 0;
@@ -222,7 +222,7 @@
     e.preventDefault();
     e.stopPropagation();
     const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;
-    stage.zoomAt(streamId, dy, f[0], f[1]);
+    stage.zoom.zoomAt(streamId, dy, f[0], f[1]);
   }
 
   const pointers = new Map<number, [number, number]>();
@@ -244,12 +244,12 @@
     clearClickTimer();
     if (drawStrokeActive) {
       drawStrokeActive = false;
-      stage.endOwnStroke(streamId);
-      if (performance.now() - strokeStartedAt < 320) stage.undoOwnDrawing(streamId);
+      stage.draw.endOwnStroke(streamId);
+      if (performance.now() - strokeStartedAt < 320) stage.draw.undoOwn(streamId);
     }
     if (holdLaserActive || laserModeOn) {
       holdLaserActive = false;
-      stage.updateOwnLaser(streamId, null);
+      stage.laser.update(streamId, null);
     }
     panActive = false;
     downPos = null;
@@ -271,7 +271,7 @@
         if (fit.w <= 0 || fit.h <= 0) return;
         dropGesture();
         pinch = pinchShape();
-        stage.gestureOwned = true;
+        stage.zoom.gestureOwned = true;
         return;
       }
     }
@@ -299,13 +299,13 @@
     holdLaserActive = false;
     panActive = false;
     clearHoldTimer();
-    if (touch && (drawModeOn || laserModeOn || isZoomed)) stage.gestureOwned = true;
+    if (touch && (drawModeOn || laserModeOn || isZoomed)) stage.zoom.gestureOwned = true;
 
     if (drawModeOn) {
       e.stopPropagation();
       drawStrokeActive = true;
       strokeStartedAt = performance.now();
-      stage.startOwnStroke(streamId, norm[0], norm[1]);
+      stage.draw.startOwnStroke(streamId, norm[0], norm[1]);
       try {
         (e.currentTarget as HTMLElement)?.setPointerCapture(e.pointerId);
       } catch {}
@@ -314,15 +314,15 @@
 
     if (touch && laserModeOn) {
       holdLaserActive = true;
-      stage.updateOwnLaser(streamId, norm);
+      stage.laser.update(streamId, norm);
     }
 
     if (!laserModeOn && !isZoomed) {
       holdTimer = setTimeout(() => {
         if (downNorm) {
           holdLaserActive = true;
-          if (touch) stage.gestureOwned = true;
-          stage.updateOwnLaser(streamId, downNorm);
+          if (touch) stage.zoom.gestureOwned = true;
+          stage.laser.update(streamId, downNorm);
         }
       }, touch ? 260 : 165);
     }
@@ -340,19 +340,19 @@
         const next = pinchShape();
         const [fx, fy] = fittedRaw(next.mx, next.my);
         const [pfx, pfy] = fittedRaw(pinch.mx, pinch.my);
-        stage.pinchZoom(streamId, next.dist / pinch.dist, fx, fy, pfx, pfy);
+        stage.zoom.pinch(streamId, next.dist / pinch.dist, fx, fy, pfx, pfy);
         pinch = next;
       }
       return;
     }
     if (drawStrokeActive) {
       const clampedNorm = toNormalized(e.clientX, e.clientY, true);
-      if (clampedNorm) stage.appendOwnStroke(streamId, clampedNorm[0], clampedNorm[1]);
+      if (clampedNorm) stage.draw.appendOwnStroke(streamId, clampedNorm[0], clampedNorm[1]);
       return;
     }
     const norm = toNormalized(e.clientX, e.clientY);
     if (laserModeOn && !downPos) {
-      if (!touch) stage.updateOwnLaser(streamId, norm);
+      if (!touch) stage.laser.update(streamId, norm);
       return;
     }
     if (!downPos) return;
@@ -368,7 +368,7 @@
         const dx = (e.clientX - lastPanPos[0]) / fit.w;
         const dy = (e.clientY - lastPanPos[1]) / fit.h;
         lastPanPos = [e.clientX, e.clientY];
-        stage.panZoom(streamId, dx, dy);
+        stage.zoom.pan(streamId, dx, dy);
       }
       return;
     }
@@ -381,7 +381,7 @@
       holdLaserActive = true;
     }
     if (holdLaserActive && norm) {
-      stage.updateOwnLaser(streamId, norm);
+      stage.laser.update(streamId, norm);
     }
   }
 
@@ -397,7 +397,7 @@
       pointers.delete(e.pointerId);
       if (pinch) {
         pinch = null;
-        stage.settleZoom(streamId);
+        stage.zoom.settle(streamId);
         const rest = [...pointers.values()][0];
         if (rest) {
           downAt = 0;
@@ -407,19 +407,19 @@
           downNorm = null;
           panActive = true;
         } else {
-          stage.gestureOwned = false;
+          stage.zoom.gestureOwned = false;
         }
         return;
       }
       if (pointers.size > 0) return;
-      stage.gestureOwned = false;
+      stage.zoom.gestureOwned = false;
     }
 
     if (drawStrokeActive && e.button === 0) {
       const clampedNorm = toNormalized(e.clientX, e.clientY, true);
-      if (clampedNorm) stage.appendOwnStroke(streamId, clampedNorm[0], clampedNorm[1]);
+      if (clampedNorm) stage.draw.appendOwnStroke(streamId, clampedNorm[0], clampedNorm[1]);
       drawStrokeActive = false;
-      stage.endOwnStroke(streamId);
+      stage.draw.endOwnStroke(streamId);
       downPos = null;
       lastPanPos = null;
       downNorm = null;
@@ -431,7 +431,7 @@
 
     if (e.button === 1) {
       if (!panActive && elapsed < 260 && dist < 6 && isZoomed) {
-        stage.resetZoom(streamId);
+        stage.zoom.reset(streamId);
       }
       panActive = false;
       downPos = null;
@@ -446,8 +446,8 @@
       panActive = false;
     } else if (holdLaserActive) {
       holdLaserActive = false;
-      if (!laserModeOn || touch) stage.updateOwnLaser(streamId, null);
-      if (touch && !laserModeOn && norm && dist < 10) stage.triggerPing(streamId, norm[0], norm[1]);
+      if (!laserModeOn || touch) stage.laser.update(streamId, null);
+      if (touch && !laserModeOn && norm && dist < 10) stage.pings.trigger(streamId, norm[0], norm[1]);
     } else if (!drawModeOn && !touch && norm && elapsed < 250 && dist < 6) {
       // Delay single-click ping slightly so a double-click (fullscreen toggle) cancels it cleanly
       if (clickTimer) {
@@ -456,7 +456,7 @@
         const [nx, ny] = norm;
         clickTimer = setTimeout(() => {
           clickTimer = null;
-          stage.triggerPing(streamId, nx, ny);
+          stage.pings.trigger(streamId, nx, ny);
         }, 180);
       }
     }
@@ -470,9 +470,9 @@
     pointers.delete(e.pointerId);
     if (pinch) {
       pinch = null;
-      stage.settleZoom(streamId);
+      stage.zoom.settle(streamId);
     }
-    if (pointers.size === 0) stage.gestureOwned = false;
+    if (pointers.size === 0) stage.zoom.gestureOwned = false;
     clearHoldTimer();
     panActive = false;
     downPos = null;
@@ -480,11 +480,11 @@
     downNorm = null;
     if (drawStrokeActive) {
       drawStrokeActive = false;
-      stage.endOwnStroke(streamId);
+      stage.draw.endOwnStroke(streamId);
     }
     if (holdLaserActive || laserModeOn) {
       holdLaserActive = false;
-      stage.updateOwnLaser(streamId, null);
+      stage.laser.update(streamId, null);
     }
   }
 
@@ -498,7 +498,7 @@
     downNorm = null;
     if (holdLaserActive || laserModeOn) {
       holdLaserActive = false;
-      stage.updateOwnLaser(streamId, null);
+      stage.laser.update(streamId, null);
     }
   }
 
@@ -743,7 +743,7 @@
       <!-- Active Laser Pointer tips & user badges -->
       {#each activeLasers as laser (laser.user_id)}
         {@const age = clock - laser.updated}
-        {@const fade = age < STAGE_LASER_TTL_MS * 0.65 ? 1 : Math.max(0, 1 - (age - STAGE_LASER_TTL_MS * 0.65) / (STAGE_LASER_TTL_MS * 0.35))}
+        {@const fade = age < stageLaserTtlMs * 0.65 ? 1 : Math.max(0, 1 - (age - stageLaserTtlMs * 0.65) / (stageLaserTtlMs * 0.35))}
         {#if fade > 0.01}
           {@const lStyle = laser.style ?? 0}
           {@const [lx, ly] = videoToFitPx(laser.x, laser.y)}

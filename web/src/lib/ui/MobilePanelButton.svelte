@@ -10,11 +10,11 @@
   const p = $derived(app.palette);
 </script>
 
-{#if app.mobile}
+{#if app.layout.mobile}
   <div
     class="button noshrink pointer"
     role="presentation"
-    onclick={() => (app.mobile_panel = app.mobile_panel === side ? 'none' : side)}
+    onclick={() => (app.layout.mobilePanel = app.layout.mobilePanel === side ? 'none' : side)}
     style="border-radius:{rad(8)}px;--hover:{hover(p)}"
   >
     <LineIcon name={side === 'left' ? line.MENU : line.USERS} size={20} color={rgb(p.muted)} />

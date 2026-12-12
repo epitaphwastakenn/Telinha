@@ -85,7 +85,7 @@
           {@render row(entry)}
         {:else}
           <div style="padding:28px 24px;text-align:center;font-size:{ts(FONT)}px;color:{rgb(p.muted)}">
-            {inbox.tab === 'mentions' ? 'Nenhuma menção por aqui. Quando alguém marcar você ou responder uma mensagem sua, aparece aqui.' : inbox.tab === 'saved' ? `Nada salvo ainda. ${app.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha Salvar mensagem.` : `Nenhum lembrete. ${app.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha quando quer ser lembrado.`}
+            {inbox.tab === 'mentions' ? 'Nenhuma menção por aqui. Quando alguém marcar você ou responder uma mensagem sua, aparece aqui.' : inbox.tab === 'saved' ? `Nada salvo ainda. ${app.layout.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha Salvar mensagem.` : `Nenhum lembrete. ${app.layout.mobile ? 'Segure o dedo' : 'Clique com o botão direito'} numa mensagem e escolha quando quer ser lembrado.`}
           </div>
         {/each}
       </div>

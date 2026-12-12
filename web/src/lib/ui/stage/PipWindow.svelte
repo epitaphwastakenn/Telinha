@@ -38,8 +38,8 @@
 
   onMount(() => {
     const resize = () => {
-      app.viewport_w = innerWidth;
-      app.viewport_h = innerHeight;
+      app.layout.viewportW = innerWidth;
+      app.layout.viewportH = innerHeight;
     };
     resize();
     addEventListener('resize', resize);

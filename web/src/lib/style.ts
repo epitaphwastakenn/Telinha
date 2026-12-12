@@ -15,7 +15,7 @@ export interface Shadow {
 
 /** A GPUI `BoxShadow` list as CSS `box-shadow`. */
 export function boxShadow(list: Shadow[]): string {
-  const cap = app.mobile ? 24 : Infinity;
+  const cap = app.layout.mobile ? 24 : Infinity;
   return list.map((s) => `${s.x}px ${s.y}px ${Math.min(s.blur * 2, cap)}px ${s.spread}px ${s.color}`).join(', ');
 }
 

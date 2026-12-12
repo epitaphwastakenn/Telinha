@@ -186,13 +186,13 @@ export function isPicture(path: string): boolean {
 
 /** The name a mention of `user` shows (`mention_name`). */
 export function mentionName(user: string): string | null {
-  if (app.me() === user) return app.user?.display_name ?? null;
-  for (const g of [app.selected, ...Object.values(app.group_cache)]) {
+  if (app.account.me() === user) return app.account.user?.display_name ?? null;
+  for (const g of [app.rooms.selected, ...Object.values(app.rooms.groupCache)]) {
     const m = g?.members.find((m) => m.id === user);
     if (m) return m.display_name;
   }
   const known =
-    app.friend(user)?.user ?? [...app.friends.incoming, ...app.friends.outgoing].find((r) => r.user.id === user)?.user;
+    app.friends.friend(user)?.user ?? [...app.friends.list.incoming, ...app.friends.list.outgoing].find((r) => r.user.id === user)?.user;
   return known?.display_name ?? null;
 }
 
@@ -267,7 +267,7 @@ class ChatExtras {
   /** The GIF picker was opened from the profile editor: the GIF goes there. */
   gif_for = $state.raw<GifFor | null>(null);
 
-  // ---- message menu (its animation is `app.chat.menu_anim`)
+  // ---- message menu (its animation is `app.chat.menuAnim`)
   menu = $state<MessageMenu | null>(null);
 
   // ---- picture viewer
@@ -304,7 +304,7 @@ class ChatExtras {
 
   openChatPicker(picker: Picker, x = 0, y = 0, into: IntoTarget | null = null) {
     // A phone's picker takes the keyboard's place.
-    if (app.mobile) (document.activeElement as HTMLElement | null)?.blur?.();
+    if (app.layout.mobile) (document.activeElement as HTMLElement | null)?.blur?.();
     const current = this.picker;
     const same = (a: Picker, b: Picker) => a.kind === b.kind && (!('id' in a && 'id' in b) || a.id === b.id);
     if (current && same(current, picker)) {
@@ -312,9 +312,9 @@ class ChatExtras {
       return;
     }
     this.picker_at = [x, y];
-    app.chat.picker_anim = 0;
+    app.chat.pickerAnim = 0;
     this.emoji_hover = null;
-    if (picker.kind === 'gif' && !app.features.gifs) {
+    if (picker.kind === 'gif' && !app.info.features.gifs) {
       toast('info', 'Esta comunidade não tem GIFs configurados.');
       return;
     }
@@ -342,8 +342,8 @@ class ChatExtras {
     }
     const profile = this.gif_for;
     this.gif_for = null;
-    if (profile && (profile.target === 'screen' || app.profile_open || app.settings_open)) return;
-    if (app.chatRoom() && !app.mobile) this.focusComposer();
+    if (profile && (profile.target === 'screen' || app.dialogs.profileOpen || app.dialogs.settingsOpen)) return;
+    if (app.chat.activeRoom() && !app.layout.mobile) this.focusComposer();
   }
 
   /** Opens the GIF picker (Klipy) to choose the avatar's or the banner's GIF. */
@@ -439,7 +439,7 @@ class ChatExtras {
 
   focusComposer() {
     // On a phone the keyboard would come up over an open picker.
-    if (app.mobile && this.picker) return;
+    if (app.layout.mobile && this.picker) return;
     void tick().then(() => composerInput()?.focus());
   }
 
@@ -453,7 +453,7 @@ class ChatExtras {
   }
 
   private async finishSend(room: string, nonce: string, call: Promise<ChatMessage>) {
-    const chat = app.roomChat(room);
+    const chat = app.chat.roomChat(room);
     try {
       const message = await call;
       chat.pending = chat.pending.filter((p) => p.nonce !== nonce);
@@ -466,11 +466,11 @@ class ChatExtras {
   }
 
   async sendGif(gif: GifResult) {
-    const room = app.chatRoom();
-    if (!room || !app.chatWritable()) return;
+    const room = app.chat.activeRoom();
+    if (!room || !app.rooms.chatWritable()) return;
     const reply = this.takeReply(room);
-    const nonce = app.nextNonce();
-    app.roomChat(room).pending.push({ nonce, content: '', gif: chatGifOf(gif), failed: null, reply_to: reply?.[0] ?? null });
+    const nonce = app.chat.nextNonce();
+    app.chat.roomChat(room).pending.push({ nonce, content: '', gif: chatGifOf(gif), failed: null, replyTo: reply?.[0] ?? null });
     app.chat.picker = null;
     this.into = null;
     app.chat.stick = true;
@@ -482,17 +482,17 @@ class ChatExtras {
 
   /** The chat on screen, or a private conversation's chat while the stage covers it. */
   drawnChatRoom(): string | null {
-    return app.chatRoom() ?? (app.dmChatHidden() ? app.chat.draft_room : null);
+    return app.chat.activeRoom() ?? (app.chat.dmChatHidden() ? app.chat.draftRoom : null);
   }
 
   /** Answers `id` from the composer (hover button, right-click menu). */
   startReply(id: string) {
-    const room = app.chatRoom();
-    if (!room || !app.chatWritable()) return;
+    const room = app.chat.activeRoom();
+    if (!room || !app.rooms.chatWritable()) return;
     const message = app.chat.rooms[room]?.messages.find((m) => m.id === id);
     if (!message) return;
     // Answering yourself pings no one, like on Discord.
-    const ping = app.me() !== message.author_id;
+    const ping = app.account.me() !== message.author_id;
     this.cancelEdit();
     app.chat.replying = { room, message: id, ping };
     app.chat.picker = null;
@@ -501,14 +501,14 @@ class ChatExtras {
   }
 
   startEdit(id: string) {
-    const room = app.chatRoom();
+    const room = app.chat.activeRoom();
     if (!room) return;
     const message = app.chat.rooms[room]?.messages.find((m) => m.id === id);
     if (!message) return;
     // Mentions are edited as the "@Name" they show, and sent back as ids.
     const content = shownText(message.content).text;
     if (!app.chat.editing) {
-      app.chat.edit_backup = app.chat.draft;
+      app.chat.editBackup = app.chat.draft;
       app.chat.draft = '';
     }
     app.chat.draft = content;
@@ -521,7 +521,7 @@ class ChatExtras {
 
   cancelEdit() {
     if (app.chat.editing) {
-      app.cancelEdit();
+      app.chat.cancelEdit();
       this.focusComposer();
     }
   }
@@ -529,14 +529,14 @@ class ChatExtras {
   deleteMessage(room: string, id: string) {
     const chat = app.chat.rooms[room];
     if (chat) chat.messages = chat.messages.filter((m) => m.id !== id);
-    app.chat.delete_armed = null;
+    app.chat.deleteArmed = null;
     this.job(invoke('api_delete_message', { room, id }));
   }
 
   toggleReaction(id: string, glyph: string) {
-    const room = app.chatRoom();
+    const room = app.chat.activeRoom();
     if (!room) return;
-    const me = app.me() ?? '';
+    const me = app.account.me() ?? '';
     const message = app.chat.rooms[room]?.messages.find((m) => m.id === id);
     if (!message) return;
     const add = !message.reactions.some((r) => r.emoji === glyph && r.users.includes(me));
@@ -565,7 +565,7 @@ class ChatExtras {
     const found = app.chat.rooms[room]?.messages.find((m) => m.id === message);
     if (!found) return;
     const content = shownText(found.content).text;
-    const canReply = app.chatRoom() === room && app.chatWritable();
+    const canReply = app.chat.activeRoom() === room && app.rooms.chatWritable();
     const selection = opts.selection ?? '';
     const link = opts.link ?? null;
     const items = (link ? 2 : 0) + (content ? 1 : 0) + (canReply ? 1 : 0) + (canEdit ? 1 : 0) + (canDelete ? 1 : 0) + 3;
@@ -574,10 +574,10 @@ class ChatExtras {
     this.menu = {
       room, message, link, selected: selection !== '', text: selection || content,
       can_reply: canReply, can_edit: canEdit, can_delete: canDelete, delete_armed: false,
-      x: clamp(at.x, 8, Math.max(app.viewport_w - MENU_W - 8, 8)),
-      y: clamp(at.y, 8, Math.max(app.viewport_h - menuH - 8, 8)),
+      x: clamp(at.x, 8, Math.max(app.layout.viewportW - MENU_W - 8, 8)),
+      y: clamp(at.y, 8, Math.max(app.layout.viewportH - menuH - 8, 8)),
     };
-    app.chat.menu_anim = 0;
+    app.chat.menuAnim = 0;
     animating();
   }
 
@@ -697,8 +697,8 @@ class ChatExtras {
 
   /** Room left for pictures in the composer, with a heads-up when it is full. */
   private attachmentRoom(): boolean {
-    if (app.chat.editing || !app.chatWritable() || !app.chatRoom()) return false;
-    if (!app.features.images) {
+    if (app.chat.editing || !app.rooms.chatWritable() || !app.chat.activeRoom()) return false;
+    if (!app.info.features.images) {
       toast('info', 'Esta comunidade não aceita imagens no chat.');
       return false;
     }
@@ -721,7 +721,7 @@ class ChatExtras {
 
   /** Opens the file picker for pictures to send. */
   async choosePictures() {
-    if (app.mobile) {
+    if (app.layout.mobile) {
       const files = await pickFiles('image/*', true);
       for (const file of files) void bytesOf(file).then((bytes) => this.attachBytes(bytes, file.name));
       return;
@@ -748,7 +748,7 @@ class ChatExtras {
   /** Attaches a pasted picture. */
   attachBytes(bytes: BinaryBody, name = 'imagem colada') {
     if (!this.attachmentRoom()) return;
-    const body = bytes instanceof Uint8Array ? encodeBinaryBody(bytes, app.mobile) : bytes;
+    const body = bytes instanceof Uint8Array ? encodeBinaryBody(bytes, app.layout.mobile) : bytes;
     this.startAttachment(name, (id) => invoke<Prepared>('image_prepare_bytes', body, { headers: { 'x-id': String(id) } }));
   }
 
@@ -801,8 +801,8 @@ class ChatExtras {
     for (const prepared of ready) {
       const content = first ?? '';
       first = null;
-      const nonce = app.nextNonce();
-      app.roomChat(room).pending.push({ nonce, content, gif: null, failed: null, reply_to: reply?.[0] ?? null });
+      const nonce = app.chat.nextNonce();
+      app.chat.roomChat(room).pending.push({ nonce, content, gif: null, failed: null, replyTo: reply?.[0] ?? null });
       this.pending_pictures[nonce] = { thumb: prepared.thumb, width: prepared.thumb_width, height: prepared.thumb_height };
       const sent = reply;
       reply = null;
@@ -840,7 +840,7 @@ class ChatExtras {
           const over = x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
           if (payload.type === 'drop') {
             this.dropping = false;
-            if (over && app.chatWritable()) this.attachFiles(payload.paths);
+            if (over && app.rooms.chatWritable()) this.attachFiles(payload.paths);
           } else this.dropping = over;
         })
         .then((un) => (this.unlistenDrop = un));
@@ -858,7 +858,7 @@ class ChatExtras {
   /** Once per frame: the menu's and viewer's transitions, and the GIF search's pause. */
   step(dt: number) {
     const m = motionSpeed(app.settings);
-    app.chat.menu_anim = approach(app.chat.menu_anim, this.menu ? 1 : 0, 20, dt, m);
+    app.chat.menuAnim = approach(app.chat.menuAnim, this.menu ? 1 : 0, 20, dt, m);
     this.viewer_anim = approach(this.viewer_anim, this.viewer ? 1 : 0, 16, dt, m);
     if (app.chat.picker?.kind === 'gif' && !this.gif_loading && this.gif_shown !== this.gif_query.trim()) {
       if (performance.now() >= this.gif_typed + GIF_SEARCH_PAUSE) this.searchGifs();

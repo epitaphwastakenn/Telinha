@@ -20,12 +20,12 @@
   useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
-  const fade = $derived(app.members_anim);
+  const fade = $derived(app.layout.membersAnim);
 
   const live = $derived.by(() => {
     const groups = whereabouts();
-    const list: { friend: (typeof app.friends.friends)[number]; room: string; private: boolean }[] = [];
-    for (const friend of app.friends.friends) {
+    const list: { friend: (typeof app.friends.list.friends)[number]; room: string; private: boolean }[] = [];
+    for (const friend of app.friends.list.friends) {
       const presence = presenceIn(friend, groups);
       if (presence.kind === 'live') list.push({ friend, room: presence.room, private: presence.private });
     }
@@ -34,10 +34,10 @@
   });
 
   let artHover = $state<string | null>(null);
-  const artT = (key: string) => app.artT(artHover === key, t);
+  const artT = (key: string) => app.motion.artT(artHover === key, t);
 </script>
 
-{#if app.layout.right === 'Rail'}
+{#if app.layout.columns.right === 'Rail'}
   <SideRail glyph={line.LIVE} label="Mostrar ativo agora" />
 {:else}
   <SidePanel>
@@ -47,7 +47,7 @@
         class="icon-btn"
         role="presentation"
         use:tip={{ text: 'Recolher', keys: shown(app.settings, 'pessoas') }}
-        onclick={() => app.toggleMembers()}
+        onclick={() => app.layout.toggleMembers()}
         style="width:32px;height:32px;border-radius:{rad(9)}px;color:{rgb(p.muted)};--hover:{hover(p)};--text:{rgb(p.text)}"
       >
         <Icon glyph={icons.FORWARD} size={14} />
@@ -63,7 +63,7 @@
       {/if}
       {#each live as { friend, room, private: isPrivate } (friend.user.id)}
         {@const user = friend.user}
-        {@const stream = (app.room_streams[room] ?? []).find((s) => s.user_id === user.id)}
+        {@const stream = (app.rooms.streams[room] ?? []).find((s) => s.user_id === user.id)}
         {@const key = `active-${user.id}`}
         <div
           class="card"
@@ -75,11 +75,11 @@
           <div style="display:flex;align-items:center;gap:8px">
             <StatusAvatar user={user.id} version={user.avatar_version} size={32} decoration={user.decoration} t={artT(key)} status={p.danger} panel={channelSolid(p)} />
             <div class="grow" style="min-width:0">
-              <div class="truncate" style="{nameStyle(user.name_font, FONT + 1)}font-weight:600;color:{rgb(app.nameColorFor(user.id, channelSolid(p), p.text))}">
+              <div class="truncate" style="{nameStyle(user.name_font, FONT + 1)}font-weight:600;color:{rgb(app.account.nameColorFor(user.id, channelSolid(p), p.text))}">
                 {user.display_name}
               </div>
               <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
-                {isPrivate ? 'Só para você' : `Em ${app.groupName(room)}`}
+                {isPrivate ? 'Só para você' : `Em ${app.account.groupName(room)}`}
               </div>
             </div>
             {#if isPrivate}<LineIcon name={line.LOCK} size={14} color={rgb(p.accent)} />{/if}

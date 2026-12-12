@@ -31,14 +31,14 @@
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const motion = $derived(motionSpeed(app.settings));
-  const tab = $derived(app.friends_tab);
-  const pending = $derived(app.friends.incoming.length + app.pending_invites.length);
+  const tab = $derived(app.friends.tab);
+  const pending = $derived(app.friends.list.incoming.length + app.account.pendingInvites.length);
   const adding = $derived(tab === 'Add');
-  const tight = $derived(app.layout.content < 700);
-  const compact = $derived(app.layout.content < 470);
+  const tight = $derived(app.layout.columns.content < 700);
+  const compact = $derived(app.layout.columns.content < 470);
 
   let artHover = $state<string | null>(null);
-  const artT = (key: string) => app.artT(artHover === key, t);
+  const artT = (key: string) => app.motion.artT(artHover === key, t);
 
   // ---- the tabs' springy highlight (`friends_tabs`) and the content slide (`friends_slide`)
   let header = $state<HTMLElement>();
@@ -81,7 +81,7 @@
   // Home's keyboard goes to the search while the page is open.
   // Not on a phone: its keyboard would cover the page as it opens.
   onMount(() => {
-    if (!app.mobile) friends.focusField(untrack(() => app.friends_tab) === 'Add' ? 'add_friend' : 'search');
+    if (!app.layout.mobile) friends.focusField(untrack(() => app.friends.tab) === 'Add' ? 'add_friend' : 'search');
   });
 
   // Before the area is built: a changed tab starts a slide.
@@ -108,7 +108,7 @@
       x,
       alpha,
       old: m.old,
-      oldStyle: `transform:translateX(${-m.dir * bodyWidth * 0.08 * e}px) scale(${1 - 0.05 * e});opacity:${1 - smoothstep(0, 0.75, tt)};${app.mobile ? '' : `filter:blur(${12 * e}px);`}`,
+      oldStyle: `transform:translateX(${-m.dir * bodyWidth * 0.08 * e}px) scale(${1 - 0.05 * e});opacity:${1 - smoothstep(0, 0.75, tt)};${app.layout.mobile ? '' : `filter:blur(${12 * e}px);`}`,
     };
   });
 
@@ -117,13 +117,13 @@
   const matches = (user: User) =>
     !query || user.display_name.toLowerCase().includes(query) || user.username.toLowerCase().includes(query);
 
-  const incoming = $derived(app.friends.incoming.filter((r) => matches(r.user)));
-  const outgoing = $derived(app.friends.outgoing.filter((r) => matches(r.user)));
+  const incoming = $derived(app.friends.list.incoming.filter((r) => matches(r.user)));
+  const outgoing = $derived(app.friends.list.outgoing.filter((r) => matches(r.user)));
 
   const rows = $derived.by(() => {
     const onlineOnly = tab === 'Online';
     const groups = whereabouts();
-    const list = app.friends.friends
+    const list = app.friends.list.friends
       .filter((f) => matches(f.user))
       .map((f) => ({ friend: f, presence: presenceIn(f, groups) }))
       .filter((r) => !onlineOnly || r.presence.kind !== 'offline')
@@ -139,7 +139,7 @@
 
   function emptyText(): [string, string, string] {
     if (query) return [line.SEARCH, 'Ninguém encontrado', `Nenhum amigo corresponde a "${friends.search.trim()}".`];
-    if (app.friends.friends.length === 0) {
+    if (app.friends.list.friends.length === 0) {
       return [
         line.USER_PLUS,
         'Você ainda não tem amigos',
@@ -154,7 +154,7 @@
   }
 
   function copyUsername() {
-    void navigator.clipboard?.writeText(`@${app.user?.username ?? ''}`);
+    void navigator.clipboard?.writeText(`@${app.account.user?.username ?? ''}`);
     toast('success', 'Nome de usuário copiado.');
   }
 </script>
@@ -196,7 +196,7 @@
   <div style="display:flex;align-items:center;gap:6px">
     <div
       class="truncate"
-      style="min-width:0;{nameStyle(user.name_font, FONT + 1)}font-weight:600;color:{rgb(app.nameColorFor(user.id, contentSolid(p), p.text))}"
+      style="min-width:0;{nameStyle(user.name_font, FONT + 1)}font-weight:600;color:{rgb(app.account.nameColorFor(user.id, contentSolid(p), p.text))}"
     >
       {user.display_name}
     </div>
@@ -207,7 +207,7 @@
 {#snippet friendRow(friend: Friend, presence: Presence)}
   {@const user = friend.user}
   {@const key = `friend-${user.id}`}
-  {@const [label, color] = app.presenceLabel(presence, p)}
+  {@const [label, color] = app.friends.presenceLabel(presence, p)}
   {@const live = presence.kind === 'live'}
   <div
     class="row rel"
@@ -289,7 +289,7 @@
     <FirstSteps />
     <FriendField field="search" bind:value={friends.search} placeholder="Buscar" glyph={icons.SEARCH} clearable />
     {#if which === 'Pending'}
-      {#if incoming.length === 0 && outgoing.length === 0 && app.pending_invites.length === 0}
+      {#if incoming.length === 0 && outgoing.length === 0 && app.account.pendingInvites.length === 0}
         {@render emptyState(line.INBOX, 'Nada pendente', 'Não há pedidos de amizade nem convites esperando por você.')}
       {:else}
         {#if incoming.length > 0}
@@ -304,9 +304,9 @@
             {@render requestRow(request.user, false)}
           {/each}
         {/if}
-        {#if app.pending_invites.length > 0}
-          {@render sectionLabel('Convites para grupos', app.pending_invites.length)}
-          {#each app.pending_invites as invite (invite.id)}
+        {#if app.account.pendingInvites.length > 0}
+          {@render sectionLabel('Convites para grupos', app.account.pendingInvites.length)}
+          {#each app.account.pendingInvites as invite (invite.id)}
             <div class="invite" style="height:{dn(62)}px;border-top:1px solid {rgba(p.glass_border)}">
               <GroupGlyph name={invite.name} size={32} />
               <div class="grow" style="min-width:0">
@@ -320,7 +320,7 @@
       {/if}
     {:else if rows.length === 0}
       {@const [glyph, title, text] = emptyText()}
-      {@render emptyState(glyph, title, text, app.friends.friends.length === 0 && !query)}
+      {@render emptyState(glyph, title, text, app.friends.list.friends.length === 0 && !query)}
     {:else}
       {@render sectionLabel(which === 'Online' ? 'Online' : 'Todos os amigos', rows.length)}
       {#each rows as row (row.friend.user.id)}
@@ -339,7 +339,7 @@
     </div>
     <div
       class="form"
-      style="flex-direction:{app.layout.content < 600 ? 'column' : 'row'};align-items:{app.layout.content >= 600 ? 'center' : 'stretch'};border-radius:{rad(12)}px;background:{withAlpha(p.base, 0.45)};border:1px solid {status ? withAlpha(status.ok ? p.green : p.danger, 0.7) : rgba(p.glass_border)}"
+      style="flex-direction:{app.layout.columns.content < 600 ? 'column' : 'row'};align-items:{app.layout.columns.content >= 600 ? 'center' : 'stretch'};border-radius:{rad(12)}px;background:{withAlpha(p.base, 0.45)};border:1px solid {status ? withAlpha(status.ok ? p.green : p.danger, 0.7) : rgba(p.glass_border)}"
     >
       <div class="grow" style="min-width:0">
         <FriendField
@@ -371,7 +371,7 @@
         style="height:40px;padding:0 12px;border-radius:{rad(10)}px;display:flex;align-items:center;gap:8px;background:{withAlpha(p.base, 0.45)};border:1px solid {rgba(p.glass_border)}"
       >
         <LineIcon name={line.AT} size={16} color={rgb(p.accent)} />
-        <div style="font-size:{ts(FONT + 2)}px;font-weight:600;color:{rgb(p.text)}">{app.user?.username ?? ''}</div>
+        <div style="font-size:{ts(FONT + 2)}px;font-weight:600;color:{rgb(p.text)}">{app.account.user?.username ?? ''}</div>
       </div>
       <Btn tone="secondary" glyph={icons.COPY} text="Copiar" onclick={copyUsername} />
     </div>

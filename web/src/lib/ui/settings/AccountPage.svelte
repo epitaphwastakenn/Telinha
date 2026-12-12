@@ -23,8 +23,8 @@
   import RowText from './RowText.svelte';
 
   const p = $derived(app.palette);
-  const user = $derived(app.user!);
-  const usage = $derived(app.usage);
+  const user = $derived(app.account.user!);
+  const usage = $derived(app.account.usage);
   const used = $derived(usage ? usage.reserved_bytes / 1_000_000_000 : 0);
   const surface = $derived(mix(contentSolid(p), p.elevated, 0.45));
   const banner = $derived(user.banner_version > 0 ? bannerUrl(user.id, user.banner_version) : null);
@@ -35,14 +35,14 @@
 
   onMount(() => {
     void loadAdmin();
-    void app.loadUsage();
+    void app.account.loadUsage();
     return () => clearTimeout(copiedTimer);
   });
 
   async function copyAddress() {
-    if (!app.server) return;
+    if (!app.info.server) return;
     try {
-      await navigator.clipboard.writeText(serverHost(app.server));
+      await navigator.clipboard.writeText(serverHost(app.info.server));
     } catch {
       return;
     }
@@ -82,7 +82,7 @@
       <div style="flex:1 1 0%;min-width:0;padding-bottom:6px">
         <div
           class="truncate"
-          style="{nameStyle(user.name_font, 19)}font-weight:600;color:{rgb(app.nameColorFor(user.id, surface, p.text))}"
+          style="{nameStyle(user.name_font, 19)}font-weight:600;color:{rgb(app.account.nameColorFor(user.id, surface, p.text))}"
         >
           {user.display_name}
         </div>
@@ -97,7 +97,7 @@
     >
       {@render fact('Nome de exibição', user.display_name)}
       {@render fact('Usuário de login', `@${user.username}`)}
-      {@render fact('Grupos', String(app.groups.length))}
+      {@render fact('Grupos', String(app.account.groups.length))}
     </div>
   </div>
   <ShellBlock
@@ -114,7 +114,7 @@
     </div>
     <!-- Pictures live in storage, not in the streams' traffic: shown here so everything the app
          spends is in one place. -->
-    {#if usage && app.features.images}
+    {#if usage && app.info.features.images}
       <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
         Imagens do chat: {usage.images_count} guardadas · {(usage.images_bytes / 1_000_000).toFixed(1)} MB de {(usage.images_cap > 0 ? usage.images_cap / 1e9 : 3).toFixed(0)} GB (passando disso, as mais antigas são apagadas; não gastam o tráfego das transmissões)
       </div>
@@ -138,12 +138,12 @@
   {/snippet}
   {@render action('Novidades', 'Veja o que mudou nas últimas versões do Telinha.', changelog)}
   {#snippet community()}
-    {#if app.server}
+    {#if app.info.server}
       <Btn tone="ghost" glyph={copied ? icons.CHECK : icons.COPY} text={copied ? 'Copiado' : 'Copiar endereço'} onclick={() => void copyAddress()} />
     {/if}
     <Btn tone="secondary" glyph={icons.PEOPLE} text="Trocar" onclick={() => void hooks.switchCommunity()} />
   {/snippet}
-  {@render action('Comunidade', app.server ? `Você está em ${serverHost(app.server)}. Para entrar com esta conta em outro aparelho, escolha Já tenho uma conta e use este endereço.` : 'Entre em outra comunidade com um convite.', community)}
+  {@render action('Comunidade', app.info.server ? `Você está em ${serverHost(app.info.server)}. Para entrar com esta conta em outro aparelho, escolha Já tenho uma conta e use este endereço.` : 'Entre em outra comunidade com um convite.', community)}
   {#if admin.known}
     <ShellRule />
     <Section label="Servidor da comunidade" />
@@ -193,6 +193,6 @@
   <ShellRule />
   <div style="display:flex;align-items:center;gap:8px;font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
     <img src="/brand.png" alt="" draggable="false" style="width:18px;height:18px;flex-shrink:0;object-fit:contain" />
-    Telinha {app.version} · WebRTC via Cloudflare Realtime · H.264 + Opus
+    Telinha {app.info.version} · WebRTC via Cloudflare Realtime · H.264 + Opus
   </div>
 </div>

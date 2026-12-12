@@ -65,9 +65,9 @@
   {@const cp = cardPalette(info, p)}
   {@const surface = theme ? cp.panel : contentSolid(p)}
   <!-- Under the title bar, which dims along with the rest. -->
-  {@const top = app.fullscreen ? 0 : TITLEBAR_H}
-  {@const w = Math.max(Math.min(MAX_W, app.viewport_w - 32), 360)}
-  {@const h = Math.max(Math.min(MAX_H, app.viewport_h - top - 32), 380)}
+  {@const top = app.window.fullscreen ? 0 : TITLEBAR_H}
+  {@const w = Math.max(Math.min(MAX_W, app.layout.viewportW - 32), 360)}
+  {@const h = Math.max(Math.min(MAX_H, app.layout.viewportH - top - 32), 380)}
   {@const bannerH = Math.min(Math.max(h * 0.33, 120), BANNER_MAX)}
   {@const radius = rad(18)}
   <!-- The cutout around the avatar matches the dialog right under the banner. -->
@@ -78,7 +78,7 @@
   {@const ring = size + RING * 2}
   {@const center = EDGE + RING + AVATAR / 2}
   {@const userId = full.user_id}
-  {@const friend = app.friend(userId)}
+  {@const friend = app.friends.friend(userId)}
   {@const role = roleLabel(info.role)}
   <!-- Text and sections come in a beat after the dialog. -->
   {@const content = smoothstep(0.3, 1, anim)}
@@ -118,7 +118,7 @@
         class="rel noshrink"
         style="height:{AVATAR / 2 + RING + 6}px;padding:14px {EDGE}px 0 {EDGE + AVATAR + RING * 2 + 16}px;display:flex;justify-content:flex-end;align-items:flex-start;gap:8px"
       >
-        {#if app.me() === userId}
+        {#if app.account.me() === userId}
           <ThemedBtn
             glyph={icons.EDIT}
             text="Editar perfil"
@@ -130,7 +130,7 @@
             }}
           />
         {:else if friend}
-          {@const presence = app.presence(friend)}
+          {@const presence = app.friends.presence(friend)}
           {#if presence.kind === 'live'}
             <ThemedBtn
               tone="secondary"
@@ -155,8 +155,8 @@
             <LineIcon name={line.MESSAGE} size={15} color={rgb(readableName(0xffffff, cp.accent))} />
             Mensagem
           </ThemedBtn>
-        {:else if app.friends.incoming.find((r) => r.user.id === userId)}
-          {@const request = app.friends.incoming.find((r) => r.user.id === userId)!}
+        {:else if app.friends.list.incoming.find((r) => r.user.id === userId)}
+          {@const request = app.friends.list.incoming.find((r) => r.user.id === userId)!}
           <ThemedBtn
             glyph={icons.CHECK}
             text="Aceitar pedido de amizade"
@@ -164,7 +164,7 @@
             palette={cp}
             onclick={() => profile.acceptFriend(userId, request.user.display_name)}
           />
-        {:else if app.friends.outgoing.some((r) => r.user.id === userId)}
+        {:else if app.friends.list.outgoing.some((r) => r.user.id === userId)}
           <ThemedBtn text="Pedido enviado" tone="secondary" palette={cp} style="opacity:0.7" />
         {:else}
           <ThemedBtn tone="secondary" palette={cp} onclick={() => profile.requestFriendship(info.username)}>
@@ -243,14 +243,14 @@
                         class="group"
                         role="presentation"
                         onclick={() => {
-                          if (app.groups.some((g) => g.id === group.id)) {
+                          if (app.account.groups.some((g) => g.id === group.id)) {
                             profile.closeFull();
-                            app.selectGroup(group.id);
+                            app.rooms.selectGroup(group.id);
                           }
                         }}
                         style="height:40px;padding:0 8px;margin:0 -8px;border-radius:{rad(8)}px;--hover:{hover(cp)}"
                       >
-                        <GroupAvatar name={group.name} group={group.id} version={app.groups.find((g) => g.id === group.id)?.icon_version ?? 0} size={28} />
+                        <GroupAvatar name={group.name} group={group.id} version={app.account.groups.find((g) => g.id === group.id)?.icon_version ?? 0} size={28} />
                         <div class="truncate" style="flex:1 1 0%;min-width:0;font-size:{ts(FONT)}px">{group.name}</div>
                         <div style="color:{rgb(cp.muted)}"><Icon glyph={icons.FORWARD} size={10} /></div>
                       </div>

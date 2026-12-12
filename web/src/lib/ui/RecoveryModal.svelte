@@ -13,7 +13,7 @@
 
   const p = $derived(app.palette);
   const code = $derived(auth.recoveryCode ?? '');
-  const username = $derived(app.user?.username ?? auth.username.trim());
+  const username = $derived(app.account.user?.username ?? auth.username.trim());
 
   async function copy() {
     try {
@@ -21,7 +21,7 @@
     } catch (e) {
       console.error('clipboard', e);
     }
-    if (app.user) toast('success', 'Código copiado.');
+    if (app.account.user) toast('success', 'Código copiado.');
   }
 
   // Keys do nothing while it is up (`if self.recovery_code.is_some() { return }`).

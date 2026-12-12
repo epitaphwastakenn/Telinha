@@ -21,8 +21,8 @@
   import ConnectionPill from './ConnectionPill.svelte';
 
   const p = $derived(app.palette);
-  const cinema = $derived(stage.cinemaActive());
-  const full = $derived(app.fullscreen && !!app.selected);
+  const cinema = $derived(stage.controls.cinemaActive());
+  const full = $derived(app.window.fullscreen && !!app.rooms.selected);
 </script>
 
 <div class="layout">
@@ -30,22 +30,22 @@
     <LeftColumn />
   </div>
   <div class="main">
-    {#if app.selected}
+    {#if app.rooms.selected}
       <RoomContent />
-      {#if !cinema && !full && app.layout.right !== 'Hidden' && !(app.chat.stage_view && !isDm(app.selected) && app.stageChatOn())}
-        {@const partner = app.dmPartner()}
+      {#if !cinema && !full && app.layout.columns.right !== 'Hidden' && !(app.rooms.stageView && !isDm(app.rooms.selected) && app.chat.stageChatOn())}
+        {@const partner = app.friends.dmPartner()}
         {#if partner}<div class="panel"><DmProfile friend={partner} /></div>
-        {:else if !isDm(app.selected)}<div class="panel"><Members /></div>{/if}
+        {:else if !isDm(app.rooms.selected)}<div class="panel"><Members /></div>{/if}
       {/if}
-    {:else if app.home}
+    {:else if app.rooms.home}
       <div class="grow" style="position:relative;height:100%;display:flex;background:{contentBg(p)}"><FriendsPage /></div>
-      {#if app.layout.right !== 'Hidden'}<div class="panel"><ActiveNow /></div>{/if}
+      {#if app.layout.columns.right !== 'Hidden'}<div class="panel"><ActiveNow /></div>{/if}
     {:else}
       <div class="grow" style="height:100%;background:{contentBg(p)}"></div>
     {/if}
   </div>
-  {#if app.selected}<Lazy view={shareView} when={app.share_open || app.share_modal_anim > 0.01} />{/if}
-  <Lazy view={profileEditorView} when={app.profile_open || app.profile_anim > 0.01} />
+  {#if app.rooms.selected}<Lazy view={shareView} when={app.dialogs.shareOpen || app.dialogs.shareModalAnim > 0.01} />{/if}
+  <Lazy view={profileEditorView} when={app.dialogs.profileOpen || app.dialogs.profileAnim > 0.01} />
   {#if !full}<ConnectionPill />{/if}
 </div>
 

@@ -65,7 +65,7 @@
     {:else}
       <Btn glyph={icons.DOWNLOAD} text="Usar GIF" tone="secondary" style="height:38px" onclick={() => profile.fetchBannerGif()} />
     {/if}
-    {#if app.features.gifs}<Btn glyph={icons.SEARCH} text="Buscar no Klipy" tone="secondary" style="height:38px" onclick={() => hooks.openGifPicker?.('Banner')} />{/if}
+    {#if app.info.features.gifs}<Btn glyph={icons.SEARCH} text="Buscar no Klipy" tone="secondary" style="height:38px" onclick={() => hooks.openGifPicker?.('Banner')} />{/if}
   </div>
 </div>
 

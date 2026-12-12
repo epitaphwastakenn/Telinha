@@ -15,13 +15,13 @@
   import { friends } from '../friends.svelte';
   import { roomMenus } from '../roomMenu.svelte';
 
-  const TILE = $derived(app.mobile ? 44 : 36);
+  const TILE = $derived(app.layout.mobile ? 44 : 36);
   const p = $derived(app.palette);
   const t = $derived(clock.t);
 
   /** Size of a rail tile relative to normal: the one just picked squashes and springs back. */
   function popScale(key: string): number {
-    const pop = app.rail_pop;
+    const pop = app.motion.railPop;
     if (!pop || pop.key !== key) return 1;
     void clock.frame;
     const e = elapsed(pop.at, motionSpeed(app.settings));
@@ -29,19 +29,19 @@
     return 1 - 0.2 * Math.exp(-e * 9) * Math.cos(e * 26);
   }
 
-  const selected = $derived(app.selected?.id ?? null);
-  const homeOn = $derived(app.home);
-  const alerts = $derived(app.friends.incoming.length + app.pending_invites.length);
+  const selected = $derived(app.rooms.selected?.id ?? null);
+  const homeOn = $derived(app.rooms.home);
+  const alerts = $derived(app.friends.list.incoming.length + app.account.pendingInvites.length);
 
   /** Friends streaming to you or with unread messages get a shortcut, like DMs on Discord. */
   const dmShortcuts = $derived.by(() => {
     const out = [];
-    for (const friend of app.friends.friends) {
+    for (const friend of app.friends.list.friends) {
       const room = friend.dm_id;
       if (!room) continue;
-      const presence = app.presence(friend);
+      const presence = app.friends.presence(friend);
       const live = presence.kind === 'live' && presence.private;
-      const unread = app.isMuted(room) ? (app.chat.mentions[room] ?? 0) : app.dmUnread(room);
+      const unread = app.account.isMuted(room) ? (app.chat.mentions[room] ?? 0) : app.chat.dmUnread(room);
       if ((!live && unread === 0) || selected === room) continue;
       out.push({ friend, room, live, unread });
     }
@@ -53,25 +53,25 @@
   let justDragged = false;
 
   function slotDown(e: PointerEvent, id: string) {
-    if (e.button !== 0 || app.mobile) return;
+    if (e.button !== 0 || app.layout.mobile) return;
     const startY = e.clientY;
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientY - startY) < 6) return;
       moved = true;
       dragged = id;
-      const over = app.groups.findIndex((g) => {
+      const over = app.account.groups.findIndex((g) => {
         const box = slots[g.id]?.getBoundingClientRect();
         return !!box && ev.clientY >= box.top && ev.clientY < box.bottom;
       });
-      if (over >= 0) app.moveGroup(id, over);
+      if (over >= 0) app.account.moveGroup(id, over);
     };
     const up = () => {
       removeEventListener('pointermove', move);
       removeEventListener('pointerup', up);
       dragged = null;
       if (!moved) return;
-      app.saveGroupOrder();
+      app.account.saveGroupOrder();
       justDragged = true;
       setTimeout(() => (justDragged = false));
     };
@@ -80,7 +80,7 @@
   }
 
   function openGroup(id: string) {
-    if (!justDragged) app.selectGroup(id);
+    if (!justDragged) app.rooms.selectGroup(id);
   }
   let homeSlot = $state<HTMLDivElement>();
   let slots: Record<string, HTMLDivElement> = $state({});
@@ -88,13 +88,13 @@
   // The tall pill follows the selected slot (`rail_slider`, sprung in `App`).
   $effect(() => {
     const on = homeOn ? homeSlot : selected && !isDmRoom(selected) ? slots[selected] : undefined;
-    void app.groups.map((g) => g.id).join();
+    void app.account.groups.map((g) => g.id).join();
     void dmShortcuts.length;
     if (!on || !list) {
-      app.setRailTarget(null);
+      app.motion.setRailTarget(null);
       return;
     }
-    const measure = () => app.setRailTarget({ top: on.offsetTop, bottom: on.offsetTop + on.offsetHeight });
+    const measure = () => app.motion.setRailTarget({ top: on.offsetTop, bottom: on.offsetTop + on.offsetHeight });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(list);
@@ -102,7 +102,7 @@
   });
 
   function isDmRoom(id: string) {
-    return app.dm_rooms.has(id) || (app.selected != null && isDm(app.selected) && app.selected.id === id);
+    return app.friends.dmRooms.has(id) || (app.rooms.selected != null && isDm(app.rooms.selected) && app.rooms.selected.id === id);
   }
 
   function openCreate() {
@@ -130,13 +130,13 @@
 
 <div class="rail-col" style="width:{SERVER_RAIL_W}px">
   <div class="rail scroll-y" bind:this={list} style="--tile:{TILE}px">
-    {#if app.rail_pill}
+    {#if app.motion.railPill}
       <div
         class="abs"
-        style="left:0;top:0;transform:translate3d(0, {app.rail_pill.top}px, 0);height:{Math.max(app.rail_pill.bottom - app.rail_pill.top, 0)}px;width:3px;border-radius:0 2px 2px 0;background:{rgb(p.accent)}"
+        style="left:0;top:0;transform:translate3d(0, {app.motion.railPill.top}px, 0);height:{Math.max(app.motion.railPill.bottom - app.motion.railPill.top, 0)}px;width:3px;border-radius:0 2px 2px 0;background:{rgb(p.accent)}"
       ></div>
     {/if}
-      <div use:tip={'Mensagens diretas e amigos'} class="slot home" bind:this={homeSlot} onclick={() => (app.mobile ? app.goHomeMobile() : app.goHome())} role="presentation" style="--hover-border:{hoverBorder(p)}">
+      <div use:tip={'Mensagens diretas e amigos'} class="slot home" bind:this={homeSlot} onclick={() => (app.layout.mobile ? app.rooms.goHomeMobile() : app.rooms.goHome())} role="presentation" style="--hover-border:{hoverBorder(p)}">
         {@render pill(homeOn, false)}
         <div
           class="home-tile rel center"
@@ -148,7 +148,7 @@
         </div>
       </div>
     {#each dmShortcuts as { friend, room, live, unread } (room)}
-        <div use:tip={live ? `${friend.user.display_name} está transmitindo para você` : `${friend.user.display_name} · mensagens novas`} class="slot" onclick={() => app.selectGroup(room)} role="presentation">
+        <div use:tip={live ? `${friend.user.display_name} está transmitindo para você` : `${friend.user.display_name} · mensagens novas`} class="slot" onclick={() => app.rooms.selectGroup(room)} role="presentation">
           {@render pill(false, unread > 0)}
           <div class="rel">
             <DecoratedAvatar user={friend.user.id} version={friend.user.avatar_version} size={TILE} decoration={null} t={t} />
@@ -158,17 +158,17 @@
         </div>
     {/each}
     <div class="noshrink" style="width:20px;height:1px;background:{rgba(p.glass_border)}"></div>
-    {#each app.groups as group (group.id)}
+    {#each app.account.groups as group (group.id)}
       {@const on = !homeOn && selected === group.id}
-      {@const online = app.room_online[group.id]?.length ?? 0}
-      {@const live = app.room_streams[group.id]?.length ?? 0}
-      {@const mentions = app.groupMentions(group.id)}
+      {@const online = app.rooms.online[group.id]?.length ?? 0}
+      {@const live = app.rooms.streams[group.id]?.length ?? 0}
+      {@const mentions = app.chat.groupMentions(group.id)}
       {@const scale = popScale(group.id)}
       {@const color = groupColor(group.name)}
         <div use:tip={`${group.name} · ${online} online${live > 0 ? ` · ${live} ao vivo` : ''}`} class="slot" class:dragged={dragged === group.id} bind:this={slots[group.id]} onpointerdown={(e) => slotDown(e, group.id)} onclick={() => openGroup(group.id)} oncontextmenu={(e) => { e.preventDefault(); roomMenus.openRoom(group.id, group.name, e.clientX, e.clientY, true); }} role="presentation">
-          {@render pill(on, app.groupUnread(group.id) > 0)}
+          {@render pill(on, app.chat.groupUnread(group.id) > 0)}
           <div class="rel">
-            <div class="tile center" class:dim={!on && live === 0} style="--dim:{app.isMuted(group.id) && !on ? 0.45 : on || live > 0 ? 1 : 0.75};width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;transform:scale({scale})">
+            <div class="tile center" class:dim={!on && live === 0} style="--dim:{app.account.isMuted(group.id) && !on ? 0.45 : on || live > 0 ? 1 : 0.75};width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;transform:scale({scale})">
               {#if group.icon_version > 0}
                 <img src={iconUrl(group.id, group.icon_version)} alt="" style="width:{TILE}px;height:{TILE}px;object-fit:cover" />
               {:else}
@@ -183,10 +183,10 @@
       <div use:tip={'Criar ou entrar em um grupo'} class="slot add" onclick={openCreate} role="presentation" style="--hover-border:{hoverBorder(p)};--text:{rgb(p.text)}">
         <div
           class="add-tile center"
-          class:on={app.create_group_open}
-          style="width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;border:1px dashed {app.create_group_open ? hoverBorder(p) : rgba(p.glass_border)};background:{app.create_group_open ? active(p) : 'transparent'}"
+          class:on={app.dialogs.createGroupOpen}
+          style="width:{TILE}px;height:{TILE}px;border-radius:{rad(8)}px;border:1px dashed {app.dialogs.createGroupOpen ? hoverBorder(p) : rgba(p.glass_border)};background:{app.dialogs.createGroupOpen ? active(p) : 'transparent'}"
         >
-          <div class="plus" style="color:{rgb(app.create_group_open ? p.text : p.muted)}">
+          <div class="plus" style="color:{rgb(app.dialogs.createGroupOpen ? p.text : p.muted)}">
             <LineIcon name={line.PLUS} size={16} />
           </div>
         </div>

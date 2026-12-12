@@ -83,7 +83,7 @@
     <FrameView
       source={frame}
       streamId={user}
-      onMeta={(w, h) => stage.setFrameDims(user, w, h)}
+      onMeta={(w, h) => stage.video.setFrameDims(user, w, h)}
       {onFirstFrame}
       style={videoCssFilter ? `filter:${videoCssFilter};` : ''}
     />

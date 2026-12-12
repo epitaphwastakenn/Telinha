@@ -8,9 +8,9 @@
   import LineIcon from './LineIcon.svelte';
 
   const p = $derived(app.palette);
-  const hasFriend = $derived(app.friends.friends.length > 0);
-  const hasGroup = $derived(app.groups.length > 0);
-  const hasPhoto = $derived((app.user?.avatar_version ?? 0) > 0);
+  const hasFriend = $derived(app.friends.list.friends.length > 0);
+  const hasGroup = $derived(app.account.groups.length > 0);
+  const hasPhoto = $derived((app.account.user?.avatar_version ?? 0) > 0);
   const steps = $derived([
     { label: 'Adicione um amigo', detail: 'Cada amigo ganha uma conversa privada só de vocês.', done: hasFriend, icon: line.USER_PLUS, run: () => friends.setTab('Add') },
     { label: 'Crie ou entre em um grupo', detail: 'Grupos têm canais de texto e palcos para transmitir.', done: hasGroup, icon: line.USERS, run: () => friends.openCreateGroup() },

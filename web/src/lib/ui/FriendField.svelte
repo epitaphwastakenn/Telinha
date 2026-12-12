@@ -38,7 +38,7 @@
   $effect(() => {
     const request = friends.focus;
     // On a phone only when asked for: the keyboard would cover the page as it opens.
-    if (app.mobile && request.n <= shownAt) return;
+    if (app.layout.mobile && request.n <= shownAt) return;
     if (request.field === field && input) input.focus();
   });
 </script>

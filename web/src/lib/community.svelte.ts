@@ -70,8 +70,8 @@ export function stageProgress(): [number, number] {
 }
 
 export function goStage(stage: Stage) {
-  if (app.loading || setup.working) return;
-  app.error = null;
+  if (app.account.loading || setup.working) return;
+  app.account.error = null;
   if (stage !== 'confirm') setup.account = null;
   setup.stage = stage;
   if (stage === 'token') focusField('token');
@@ -99,9 +99,9 @@ export function resetSetup() {
 }
 
 export async function inspectToken() {
-  if (app.loading || !setup.token.trim()) return;
-  app.loading = true;
-  app.error = null;
+  if (app.account.loading || !setup.token.trim()) return;
+  app.account.loading = true;
+  app.account.error = null;
   try {
     const account = await invoke<Account>('community_inspect', { token: setup.token });
     setup.account = account;
@@ -109,33 +109,33 @@ export async function inspectToken() {
     setup.stage = 'confirm';
     if (!account.subdomain) focusField('subdomain');
   } catch (e) {
-    app.error = String(e);
+    app.account.error = String(e);
   } finally {
-    app.loading = false;
+    app.account.loading = false;
   }
 }
 
 export async function deployCommunity() {
   const account = setup.account;
-  if (app.loading || !account) return;
+  if (app.account.loading || !account) return;
   const subdomain = setup.subdomain.trim().toLowerCase();
   if (!account.subdomain && !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/.test(subdomain)) {
-    app.error = 'Escolha um nome para o endereço: de 3 a 63 letras minúsculas, números ou hífens.';
+    app.account.error = 'Escolha um nome para o endereço: de 3 a 63 letras minúsculas, números ou hífens.';
     return;
   }
-  app.loading = true;
-  app.error = null;
+  app.account.loading = true;
+  app.account.error = null;
   setup.working = true;
   setup.step = 'account';
   try {
     const options = { token: setup.token, subdomain: account.subdomain ? null : subdomain, storage: setup.storage, klipy_key: setup.klipy.trim() || null };
     const deployed = await invoke<Deployed>('community_deploy', { options, onStep: watch() });
     const info = await invoke<{ servers: string[] }>('app_info');
-    app.server = deployed.server;
-    app.servers = info.servers;
-    app.configured = true;
-    app.picking = false;
-    app.features = deployed.features;
+    app.info.server = deployed.server;
+    app.info.servers = info.servers;
+    app.info.configured = true;
+    app.info.picking = false;
+    app.info.features = deployed.features;
     setup.token = '';
     setup.klipy = '';
     resetSetup();
@@ -144,11 +144,11 @@ export async function deployCommunity() {
     auth.mode = deployed.claimed ? 'Login' : 'Bootstrap';
     focusField('username');
   } catch (e) {
-    app.error = String(e);
+    app.account.error = String(e);
     setup.working = false;
     setup.step = null;
   } finally {
-    app.loading = false;
+    app.account.loading = false;
   }
 }
 
@@ -188,7 +188,7 @@ export async function updateCommunity(change: { storage?: boolean; klipyKey?: st
     admin.features = deployed.features;
     admin.outdated = false;
     admin.klipy = '';
-    app.features = deployed.features;
+    app.info.features = deployed.features;
   } catch (e) {
     admin.error = String(e);
   } finally {

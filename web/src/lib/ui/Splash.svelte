@@ -24,27 +24,27 @@
     'Em Configurações → Interface dá para mudar o tamanho do texto.',
   ];
   const seed = Math.floor((performance.timeOrigin * 1000) % 1_000_000_000);
-  const tips = $derived(app.mobile ? phoneTips : TIPS);
+  const tips = $derived(app.layout.mobile ? phoneTips : TIPS);
   const tip = $derived(tips[seed % tips.length]);
 
   useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
-  const fade = $derived(easeOutCubic(app.splash_anim));
+  const fade = $derived(easeOutCubic(app.boot.splashAnim));
   const slow = $derived(t > 6);
   // While an update downloads or installs (`updater::Status`).
   const update = $derived(
-    app.update_status.kind === 'downloading'
-      ? { label: `Atualizando para v${app.update_status.version}`, fraction: app.update_status.fraction }
-      : app.update_status.kind === 'installing'
-        ? { label: `Instalando v${app.update_status.version}`, fraction: 1 }
+    app.updates.status.kind === 'downloading'
+      ? { label: `Atualizando para v${app.updates.status.version}`, fraction: app.updates.status.fraction }
+      : app.updates.status.kind === 'installing'
+        ? { label: `Instalando v${app.updates.status.version}`, fraction: 1 }
         : null,
   );
 </script>
 
 <div
   class="splash"
-  style="opacity:{fade};background:{rgba(p.glass_base)};pointer-events:{app.splash_anim > 0.01 ? 'auto' : 'none'}"
+  style="opacity:{fade};background:{rgba(p.glass_base)};pointer-events:{app.boot.splashAnim > 0.01 ? 'auto' : 'none'}"
 >
   <div class="rel center" style="width:120px;height:120px;margin-top:{(1 - fade) * -12}px">
     {#each [0, 1, 2] as i (i)}

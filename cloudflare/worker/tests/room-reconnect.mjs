@@ -17,6 +17,7 @@ class Socket {
 }
 globalThis.WebSocket = Socket;
 globalThis.WebSocketPair = class { constructor() { this[0] = new Socket(); this[1] = new Socket(); } };
+globalThis.WebSocketRequestResponsePair = class { constructor(request, response) { this.request = request; this.response = response; } };
 const NativeResponse = Response;
 globalThis.Response = class extends NativeResponse {
   constructor(body, init) {
@@ -31,19 +32,26 @@ function fixture() {
   let alarm = null;
   const writes = [];
   const storage = {
-    get: async key => structuredClone(data.get(key)),
+    get: async key => Array.isArray(key)
+      ? new Map(key.filter(k => data.has(k)).map(k => [k, structuredClone(data.get(k))]))
+      : structuredClone(data.get(key)),
     put: async (key, value) => {
       for (const [k, v] of typeof key === "string" ? [[key, value]] : Object.entries(key))
         data.set(k, structuredClone(v));
     },
+    delete: async key => { for (const k of [key].flat()) data.delete(k); },
+    deleteAll: async () => data.clear(),
     getAlarm: async () => alarm, setAlarm: async value => { alarm = value; },
   };
+  const answered = new Map();
   const state = { storage, getWebSockets: user => sockets.filter(s => !user || s.attachment.user_id === user),
-    acceptWebSocket: socket => sockets.push(socket) };
+    acceptWebSocket: socket => sockets.push(socket),
+    setWebSocketAutoResponse: pair => { state.autoResponse = pair; },
+    getWebSocketAutoResponseTimestamp: socket => answered.get(socket) ?? null };
   const DB = { prepare: query => ({ bind: (...args) => ({ query, args,
     all: async () => ({ results: [] }), first: async () => null }) }),
     batch: async statements => { writes.push(...statements); } };
-  return { room: new Room(state, { DB }), data, sockets, writes, alarm: () => alarm };
+  return { room: new Room(state, { DB }), data, sockets, writes, alarm: () => alarm, state, answered };
 }
 async function connect(room, user, resume = true) {
   return room.fetch(new Request("https://room/live", { headers: {
@@ -106,4 +114,27 @@ await pointer.room.webSocketMessage(pointer.sockets[1], JSON.stringify({ type: "
 assert.deepEqual(pointer.sockets[0].messages.at(-1), { type: "stage.laser", user_id: "viewer", target: "publisher", x: 0.5, y: 0.5 });
 await pointer.room.webSocketMessage(pointer.sockets[1], JSON.stringify({ type: "stage.laser", target: "publisher", x: null, y: null }));
 assert.deepEqual(pointer.sockets[0].messages.at(-1), { type: "stage.laser", user_id: "viewer", target: "publisher" });
-console.log("Room reconnect passed: publisher/viewer resume, joining/cleanup during grace, duplicate close, heartbeat cleanup, explicit stop and stage pointers.");
+const answering = fixture();
+assert.deepEqual({ ...answering.state.autoResponse }, { request: "ping", response: "pong" });
+answering.sockets[0].attachment.last_seen = now - 60_001;
+answering.answered.set(answering.sockets[0], new Date(now - 15_000));
+await answering.room.alarm();
+assert.deepEqual(answering.data.get("pending") ?? {}, {});
+assert.equal(answering.sockets[0].readyState, 1);
+
+const locked = fixture();
+await locked.room.webSocketMessage(locked.sockets[0], JSON.stringify({ type: "stage.draw.lock", target: "publisher", draw_locked: true, allowed: ["friend"] }));
+assert.deepEqual(locked.data.get("draw_allowed"), { publisher: ["friend"] });
+await locked.room.webSocketMessage(locked.sockets[1], JSON.stringify({ type: "stage.draw", target: "publisher", stroke_id: "s1", pts: [[0.1, 0.2]] }));
+assert.ok(!locked.sockets[0].messages.some(m => m.type === "stage.draw"));
+const state = locked.state;
+const woken = new Room(state, { DB: {} });
+await woken.fetch(new Request("https://room/live", { headers: { "x-user-id": "friend", "x-group-id": "group", "x-display-name": "friend", "x-resume": "1" } }));
+assert.deepEqual(locked.sockets.at(-1).messages.find(m => m.type === "stage.draw.lock"),
+  { type: "stage.draw.lock", user_id: "publisher", target: "publisher", draw_locked: true, allowed: ["friend"] });
+await woken.webSocketMessage(locked.sockets[1], JSON.stringify({ type: "stage.draw", target: "publisher", stroke_id: "s2", pts: [[0.1, 0.2]] }));
+assert.ok(!locked.sockets[0].messages.some(m => m.type === "stage.draw"));
+await woken.webSocketMessage(locked.sockets[0], JSON.stringify({ type: "stage.draw.lock", target: "publisher", draw_locked: false }));
+assert.deepEqual(locked.data.get("draw_allowed"), {});
+
+console.log("Room reconnect passed: publisher/viewer resume, joining/cleanup during grace, duplicate close, heartbeat cleanup, explicit stop, stage pointers, answered pings as heartbeat and the draw lock surviving a wake-up.");

@@ -14,12 +14,12 @@
   import ThemeCard from './ThemeCard.svelte';
 
   const busy = $derived(settingsUi.editor.pending);
-  const columns = $derived(app.viewport_w < 820 ? 2 : app.viewport_w < 1040 ? 3 : 4);
+  const columns = $derived(app.layout.viewportW < 820 ? 2 : app.layout.viewportW < 1040 ? 3 : 4);
   const presets = PRESET_NAMES.map((_, index) => preset(index));
 </script>
 
 <div style="display:flex;flex-direction:column;gap:24px">
-  <ShellBlock title="Modo" description={app.mobile ? 'Claro, escuro, preto absoluto para telas OLED, ou o mesmo que o celular.' : 'Claro, escuro, preto absoluto para telas OLED, ou o mesmo que o Windows.'}>
+  <ShellBlock title="Modo" description={app.layout.mobile ? 'Claro, escuro, preto absoluto para telas OLED, ou o mesmo que o celular.' : 'Claro, escuro, preto absoluto para telas OLED, ou o mesmo que o Windows.'}>
     <ModePicker />
   </ShellBlock>
   <ShellRule />

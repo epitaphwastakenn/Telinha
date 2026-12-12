@@ -13,19 +13,19 @@
   import Switch from './stage/Switch.svelte';
 
   const p = $derived(app.palette);
-  const uid = $derived(stage.stream_menu);
-  const menuAnim = $derived(stage.stream_menu_anim);
+  const uid = $derived(stage.volume.menu);
+  const menuAnim = $derived(stage.volume.menuAnim);
   const shown = $derived(uid != null ? easeOutCubic(menuAnim) : menuAnim);
-  const vol = $derived(uid ? stage.volumeOf(uid) : 100);
-  const muted = $derived(uid ? stage.isMuted(uid) : false);
+  const vol = $derived(uid ? stage.volume.of(uid) : 100);
+  const muted = $derived(uid ? stage.volume.isMuted(uid) : false);
   const fill = $derived(muted ? p.muted : vol > 100 ? 0xf5b942 : p.accent);
-  const name = $derived(app.streams.find((s) => s.user_id === uid)?.display_name ?? '');
+  const name = $derived(app.rooms.selectedStreams.find((s) => s.user_id === uid)?.display_name ?? '');
   const position = $derived(vol / 200);
   const levels = [0, 50, 100, 150, 200];
 
   function pick(user: string, level: number) {
-    if (stage.isMuted(user)) stage.toggleStreamMute(user);
-    stage.setStreamVolume(user, level);
+    if (stage.volume.isMuted(user)) stage.volume.toggleMute(user);
+    stage.volume.set(user, level);
   }
 </script>
 
@@ -33,12 +33,12 @@
   <div
     class="backdrop"
     role="presentation"
-    onmousedown={() => stage.closeStreamMenu()}
+    onmousedown={() => stage.volume.closeMenu()}
     oncontextmenu={(e) => e.preventDefault()}
   ></div>
 {/if}
 {#if uid && menuAnim > 0.01}
-  <div style="position:fixed;left:{stage.stream_menu_x}px;top:{stage.stream_menu_y}px;z-index:1000;pointer-events:{uid ? 'auto' : 'none'}">
+  <div style="position:fixed;left:{stage.volume.menuX}px;top:{stage.volume.menuY}px;z-index:1000;pointer-events:{uid ? 'auto' : 'none'}">
     <div
       class="menu"
       role="presentation"
@@ -55,7 +55,7 @@
           role="button"
           tabindex="-1"
           onkeydown={() => {}}
-          onclick={() => stage.closeStreamMenu()}
+          onclick={() => stage.volume.closeMenu()}
           style="border-radius:{rad(7)}px;color:{rgb(p.muted)};--fg:{rgb(p.text)};--bg:{hover(p)}"
         >
           <Icon glyph={icons.CLOSE} size={10} />
@@ -67,7 +67,7 @@
         role="button"
         tabindex="-1"
         onkeydown={() => {}}
-        onclick={() => stage.toggleStreamMute(uid)}
+        onclick={() => stage.volume.toggleMute(uid)}
         style="border-radius:{rad(10)}px;background:{rgba(p.glass_elevated)};--bg:{hover(p)}"
       >
         <div style="color:{rgb(muted ? p.danger : p.muted)}"><Icon glyph={muted ? icons.MUTE : icons.VOLUME} size={14} /></div>
@@ -89,16 +89,16 @@
         aria-valuenow={vol}
         onkeydown={() => {}}
         onpointerdown={(e) => {
-          if (e.button === 0) stage.beginVolumeDrag(uid, e);
+          if (e.button === 0) stage.volume.beginDrag(uid, e);
         }}
       >
         <div style="position:absolute;top:11px;left:0;right:0;height:6px;border-radius:9999px;background:{rgba(p.glass_border)}"></div>
         <div style="position:absolute;top:4px;left:50%;width:2px;height:20px;border-radius:9999px;background:{withAlpha(p.muted, 0.4)}"></div>
         <div
-          style="position:absolute;top:11px;left:0;height:6px;width:{position * 100}%;border-radius:9999px;background:{rgb(fill)};{stage.volume_dragging == null ? 'transition:width 0.16s var(--ease);' : ''}"
+          style="position:absolute;top:11px;left:0;height:6px;width:{position * 100}%;border-radius:9999px;background:{rgb(fill)};{stage.volume.dragging == null ? 'transition:width 0.16s var(--ease);' : ''}"
         ></div>
         <div
-          style="position:absolute;top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(fill)};box-shadow:{stage.volume_dragging != null ? ringCss(fill) : elevationCss(0.5)};{stage.volume_dragging == null ? 'transition:left 0.16s var(--ease),box-shadow 0.16s var(--ease);' : ''}"
+          style="position:absolute;top:5px;left:{position * 100}%;margin-left:-9px;width:18px;height:18px;border-radius:9999px;background:#ffffff;border:2px solid {rgb(fill)};box-shadow:{stage.volume.dragging != null ? ringCss(fill) : elevationCss(0.5)};{stage.volume.dragging == null ? 'transition:left 0.16s var(--ease),box-shadow 0.16s var(--ease);' : ''}"
         ></div>
       </div>
 

@@ -15,7 +15,7 @@ export function shellOpened() {
 
 // After the item's own click (bubbling to the window comes last).
 addEventListener('click', (e) => {
-  if (!app.mobile) return;
+  if (!app.layout.mobile) return;
   const item = (e.target as Element | null)?.closest?.('[data-nav-item]');
   if (item?.closest('.shell-nav')) mobileShell.page = true;
 });

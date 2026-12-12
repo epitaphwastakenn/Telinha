@@ -13,9 +13,9 @@
 
   const p = $derived(app.palette);
   const height = 112;
-  const aspect = $derived(Math.min(Math.max(app.viewport_w / Math.max(app.viewport_h, 1), 1), 2.4));
+  const aspect = $derived(Math.min(Math.max(app.layout.viewportW / Math.max(app.layout.viewportH, 1), 1), 2.4));
   const width = $derived(height * aspect);
-  const scale = $derived(height / Math.max(app.viewport_h, 1));
+  const scale = $derived(height / Math.max(app.layout.viewportH, 1));
   const glass = $derived(app.settings.glass_opacity);
   const glassLabel = $derived(glass >= 100 ? 'Sólido' : `${glass}%`);
 </script>
@@ -66,13 +66,13 @@
           <div style="flex:1 1 0%"></div>
           <div style="height:9px;flex-shrink:0;border-radius:3px;background:{withAlpha(p.elevated, 0.85)}"></div>
         </div>
-        {#if app.members_open}
+        {#if app.layout.membersOpen}
           {#snippet membersColumn()}
             {@render bar(0.6, p.muted)}
             {@render bar(0.45, p.muted)}
             {@render bar(0.5, p.muted)}
           {/snippet}
-          {@render column(app.members_width, channelBg(p), false, membersColumn)}
+          {@render column(app.layout.membersWidth, channelBg(p), false, membersColumn)}
         {/if}
       </div>
     </div>

@@ -31,13 +31,13 @@
 <div
   class="inset0"
   role="presentation"
-  onmousedown={(e) => app.profile_open && e.button === 0 && onclose()}
-  style="background:{withAlpha(0, 0.36 * anim)};display:flex;align-items:center;justify-content:center;pointer-events:{app.profile_open ? 'auto' : 'none'}"
+  onmousedown={(e) => app.dialogs.profileOpen && e.button === 0 && onclose()}
+  style="background:{withAlpha(0, 0.36 * anim)};display:flex;align-items:center;justify-content:center;pointer-events:{app.dialogs.profileOpen ? 'auto' : 'none'}"
 >
   <!-- `shell::frame` -->
   <div
     class="rel shell-frame"
-    class:mobile={app.mobile}
+    class:mobile={app.layout.mobile}
     class:page={mobileShell.page}
     use:snap={{ moves: eased, set: (t) => (snapShift = t) }}
     role="presentation"

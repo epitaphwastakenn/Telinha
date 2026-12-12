@@ -21,8 +21,8 @@ export interface GifStyle {
 export const gifSeconds = { min: 0.5, max: 5, fallback: 5 };
 export const gifSpeed = { min: 0.25, max: 3, fallback: 1 };
 
-const clipPixelBudget = () => (app.mobile ? 3_500_000 : 12_000_000);
-const clipsKept = () => (app.mobile ? 2 : 4);
+const clipPixelBudget = () => (app.layout.mobile ? 3_500_000 : 12_000_000);
+const clipsKept = () => (app.layout.mobile ? 2 : 4);
 const clips = new Map<string, Promise<GifClip | null>>();
 
 export function clipLimit(style: GifStyle): number {

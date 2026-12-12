@@ -26,16 +26,16 @@
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const user = $derived(friend.user);
-  const presence = $derived(app.presence(friend));
-  const status = $derived(app.presenceLabel(presence, p));
-  const fade = $derived(app.members_anim);
+  const presence = $derived(app.friends.presence(friend));
+  const status = $derived(app.friends.presenceLabel(presence, p));
+  const fade = $derived(app.layout.membersAnim);
   const confirm = $derived(friends.friend_remove_confirm);
   const avatarSize = 80;
   const bannerH = 110;
 
   let railHover = $state(false);
   let scrollHover = $state(false);
-  const artT = (hovered: boolean) => app.artT(hovered, t);
+  const artT = (hovered: boolean) => app.motion.artT(hovered, t);
 
   function remove() {
     if (friends.friend_remove_confirm) {
@@ -50,7 +50,7 @@
   <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">{text}{#if count !== undefined}<span style="margin-left:6px;opacity:0.7">{count}</span>{/if}</div>
 {/snippet}
 
-{#if app.layout.right === 'Rail'}
+{#if app.layout.columns.right === 'Rail'}
   <SideRail glyph={line.USERS} label="Mostrar perfil">
     <div
       class="pointer"
@@ -84,7 +84,7 @@
       </div>
       <div class="info" style="padding-top:{avatarSize / 2 + 16}px">
         <div>
-          <div style="{nameStyle(user.name_font, 20)}font-weight:600;color:{rgb(app.nameColorFor(user.id, channelSolid(p), p.text))}">
+          <div style="{nameStyle(user.name_font, 20)}font-weight:600;color:{rgb(app.account.nameColorFor(user.id, channelSolid(p), p.text))}">
             {user.display_name}
           </div>
           <div style="font-size:{ts(FONT_SM + 0.5)}px;color:{rgb(p.muted)}">@{user.username}</div>
@@ -119,10 +119,10 @@
                   role="presentation"
                   style="border-radius:{rad(8)}px;--hover:{hover(p)}"
                   onclick={() => {
-                    if (app.groups.some((g) => g.id === group.id)) app.selectGroup(group.id);
+                    if (app.account.groups.some((g) => g.id === group.id)) app.rooms.selectGroup(group.id);
                   }}
                 >
-                  <GroupAvatar name={group.name} group={group.id} version={app.groups.find((g) => g.id === group.id)?.icon_version ?? 0} size={24} />
+                  <GroupAvatar name={group.name} group={group.id} version={app.account.groups.find((g) => g.id === group.id)?.icon_version ?? 0} size={24} />
                   <div class="truncate grow" style="min-width:0;font-size:{ts(FONT)}px;color:{rgb(p.text)}">{group.name}</div>
                 </div>
               {/each}
@@ -146,7 +146,7 @@
         class="collapse center"
         role="presentation"
         use:tip={{ text: 'Ocultar perfil', keys: shown(app.settings, 'pessoas') }}
-        onclick={() => app.toggleMembers()}
+        onclick={() => app.layout.toggleMembers()}
       >
         <Icon glyph={icons.FORWARD} size={11} color="#ffffff" />
       </div>

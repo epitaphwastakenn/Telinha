@@ -18,17 +18,17 @@ import { roomMenus } from './roomMenu.svelte';
 /** What is open, to tell whether an Escape closed something. */
 function opened(): string {
   return JSON.stringify([
-    app.settings_open, app.profile_open, app.group_settings_open, app.invite_menu_open, app.member_menu,
-    app.create_group_open, app.share_open, app.friend_menu, !!profile.card, profile.fullOpen(),
-    !!app.chat.picker, !!app.chat.replying, app.chat.menu_anim > 0.01, !!groupAdmin.channel_editor,
-    !!roomMenus.menu, inbox.open, quickSwitcher.open, chatSearch.open, !!extras.viewer, app.fullscreen,
-    !!stage.moreMenu, stage.stream_menu, stage.filter_menu_stream, !!stage.gifPlacing, stage.reaction_bar_stream,
-    stage.draw_mode, stage.laser_mode,
+    app.dialogs.settingsOpen, app.dialogs.profileOpen, app.dialogs.groupSettingsOpen, app.dialogs.inviteMenuOpen, app.dialogs.memberMenu,
+    app.dialogs.createGroupOpen, app.dialogs.shareOpen, app.dialogs.friendMenu, !!profile.card, profile.fullOpen(),
+    !!app.chat.picker, !!app.chat.replying, app.chat.menuAnim > 0.01, !!groupAdmin.channel_editor,
+    !!roomMenus.menu, inbox.open, quickSwitcher.open, chatSearch.open, !!extras.viewer, app.window.fullscreen,
+    !!stage.controls.moreMenu, stage.volume.menu, stage.filters.menuStream, !!stage.gifs.placing, stage.reactions.barStream,
+    stage.draw.mode, stage.laser.mode,
   ]);
 }
 
 function back() {
-  const dialog = app.settings_open || app.profile_open || app.group_settings_open;
+  const dialog = app.dialogs.settingsOpen || app.dialogs.profileOpen || app.dialogs.groupSettingsOpen;
   if (dialog && mobileShell.page) {
     mobileShell.page = false;
     return;
@@ -38,11 +38,11 @@ function back() {
   const escape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
   const untouched = (document.activeElement ?? document.body).dispatchEvent(escape);
   if (!untouched || opened() !== before) return;
-  if (app.settings_open) settingsUi.dismiss();
-  else if (app.profile_open) profile.closeProfile();
-  else if (app.group_settings_open) groupAdmin.closeGroupSettings();
-  else if (app.mobile_panel === 'right') app.mobile_panel = 'none';
-  else if (app.mobile_panel === 'none' && app.user) app.mobile_panel = 'left';
+  if (app.dialogs.settingsOpen) settingsUi.dismiss();
+  else if (app.dialogs.profileOpen) profile.closeProfile();
+  else if (app.dialogs.groupSettingsOpen) groupAdmin.closeGroupSettings();
+  else if (app.layout.mobilePanel === 'right') app.layout.mobilePanel = 'none';
+  else if (app.layout.mobilePanel === 'none' && app.account.user) app.layout.mobilePanel = 'left';
   else void exit(0);
 }
 
