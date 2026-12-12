@@ -37,3 +37,8 @@ fi
 
 cd crates/desktop
 ../../web/node_modules/.bin/tauri android build --apk --target aarch64 $mode
+
+if [ -z "$mode" ] && [ ! -f gen/android/app/proguard-tauri.pro ]; then
+  echo "gen/android/app/proguard-tauri.pro is missing: R8 strips TauriActivity.getPluginManager and this APK crashes on launch. Rebuild with a target directory of its own so Tauri's build script runs again." >&2
+  exit 1
+fi
