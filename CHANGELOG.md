@@ -11,6 +11,15 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.9 · 12/12/2026
+> Câmera no computador e no celular: sozinha no palco ou numa bolha sobre a tela compartilhada.
+### Novidades
+- **Câmera** — Ligue a webcam pelo botão de câmera no topo do grupo ou da conversa. Sem tela compartilhada, a câmera aparece no palco como uma transmissão.
+- **Bolha sobre a tela** — Quem compartilha a tela e liga a câmera aparece numa bolha por cima da transmissão. Cada pessoa arrasta, redimensiona ou recolhe a bolha, e isso vale só para o app dela.
+- **Câmera no celular** — No Android dá para ligar a câmera, virar entre a frontal e a traseira e assistir às câmeras dos outros. Se você sair do app, a câmera volta sozinha quando retornar em até um minuto.
+### Melhorias
+- **Atualização do servidor** — A câmera depende do servidor da comunidade. Quem criou a comunidade atualiza em Configurações → Minha conta → Servidor da comunidade, e o botão de câmera aparece para todos depois disso.
+
 ## 1.0.8 · 12/12/2026
 > O servidor da comunidade responde mais rápido e o app ficou mais protegido. Nada muda no que você vê ou em como o app funciona.
 ### Melhorias

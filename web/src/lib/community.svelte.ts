@@ -29,6 +29,7 @@ interface Features {
   images: boolean;
   gifs: boolean;
   streams: boolean;
+  camera?: boolean;
 }
 
 interface Deployed {

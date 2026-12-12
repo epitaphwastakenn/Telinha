@@ -10,6 +10,7 @@ const suites = [
   { file: "room-viewers.mjs" },
   { file: "usage-alarm.mjs" },
   { file: "channels.mjs", vars: { BOOTSTRAP_TOKEN: "channels-test" }, persistence: true },
+  { file: "camera.mjs", vars: { BOOTSTRAP_TOKEN: "camera-test", REALTIME_APP_ID: "app", REALTIME_APP_SECRET: "secret", REALTIME_API: "http://127.0.0.1:8799" }, persistence: true },
   { file: "chat.mjs", vars: { BOOTSTRAP_TOKEN: "chat-test", KLIPY_API_KEY: "chat-test-key" }, persistence: true },
   { file: "customization.mjs", vars: { BOOTSTRAP_TOKEN: "customization-test" } },
   { file: "friends.mjs", vars: { BOOTSTRAP_TOKEN: "friends-test" } },

@@ -603,6 +603,33 @@ Content-Type: application/octet-stream").as_bytes());
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_camera(
+        &self,
+        group_id: &str,
+        session_id: &str,
+        description: SessionDescription,
+        mid: &str,
+        track_name: &str,
+        width: u32,
+        height: u32,
+        channel_id: Option<&str>,
+    ) -> Result<RealtimeAnswer> {
+        self.post(
+            &format!("/v1/groups/{group_id}/realtime/camera"),
+            &serde_json::json!({ "session_id": session_id, "session_description": description, "mid": mid, "track_name": track_name, "width": width, "height": height, "channel_id": channel_id }),
+        )
+    }
+
+    pub fn close_camera(&self, group_id: &str, session_id: &str, mid: &str) -> Result<serde_json::Value> {
+        self.send_json(agent().request("DELETE", &format!("{}/v1/groups/{group_id}/realtime/sessions/{session_id}/tracks", self.base)),
+            &serde_json::json!({ "tracks": [{ "mid": mid }], "camera": true }))
+    }
+
+    pub fn subscribe_camera(&self, group_id: &str, session_id: &str, publisher_id: &str) -> Result<RealtimeAnswer> {
+        self.post(&format!("/v1/groups/{group_id}/realtime/subscribe/camera"), &serde_json::json!({ "session_id": session_id, "publisher_id": publisher_id }))
+    }
+
     pub fn renegotiate(
         &self,
         group_id: &str,

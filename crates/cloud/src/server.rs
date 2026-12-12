@@ -12,6 +12,8 @@ pub struct Features {
     pub gifs: bool,
     #[serde(default)]
     pub streams: bool,
+    #[serde(default)]
+    pub camera: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

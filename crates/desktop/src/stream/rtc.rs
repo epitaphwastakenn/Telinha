@@ -65,6 +65,65 @@ pub async fn rtc_subscribe_audio(
 }
 
 #[tauri::command]
+pub async fn rtc_subscribe_camera(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    publisher_id: String,
+) -> Result<Option<RtcSubscribeResult>, String> {
+    let api = state.api();
+    let (r, s, p) = (room.clone(), session_id.clone(), publisher_id.clone());
+    let offer = blocking(move || api.subscribe_camera(&r, &s, &p)).await?;
+    let result = subscribe_result(offer)?;
+    if let Some(result) = &result {
+        remember(&streams, session_id, room, publisher_id, "camera".into(), result);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn rtc_camera_start(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    sdp: String,
+    mid: String,
+    track_name: String,
+    width: u32,
+    height: u32,
+    channel_id: Option<String>,
+) -> Result<String, String> {
+    let api = state.api();
+    let description = sealscreen_cloud::SessionDescription { sdp, kind: "offer".into() };
+    let (r, s, m) = (room.clone(), session_id.clone(), mid.clone());
+    let answer = blocking(move || api.publish_camera(&r, &s, description, &m, &track_name, width, height, channel_id.as_deref())).await?;
+    let description = answer.session_description.ok_or("o servidor não respondeu à câmera")?;
+    *streams.camera.lock().unwrap() = Some(CameraSession { room, session_id, mid });
+    Ok(description.sdp)
+}
+
+#[tauri::command]
+pub async fn rtc_camera_stop(
+    state: tauri::State<'_, State>,
+    streams: tauri::State<'_, Arc<Streams>>,
+    room: String,
+    session_id: String,
+    mid: String,
+) -> Result<(), String> {
+    {
+        let mut camera = streams.camera.lock().unwrap();
+        if camera.as_ref().is_some_and(|c| c.session_id == session_id) {
+            *camera = None;
+        }
+    }
+    let api = state.api();
+    blocking(move || api.close_camera(&room, &session_id, &mid)).await.map(|_| ())
+}
+
+#[tauri::command]
 pub async fn rtc_renegotiate(state: tauri::State<'_, State>, room: String, session_id: String, sdp: String) -> Result<(), String> {
     let api = state.api();
     let description = sealscreen_cloud::SessionDescription { sdp, kind: "answer".into() };

@@ -122,6 +122,11 @@ pub fn share_start(
                 fps,
                 bitrate_kbps: bitrate(width, height, fps, quality),
                 channel_id,
+                camera_only: false,
+                camera_session_id: None,
+                camera_track: None,
+                camera_width: None,
+                camera_height: None,
             };
             let (audio_stop_tx, audio_stop_rx) = bounded::<()>(1);
             let pub_audio = publisher.clone();

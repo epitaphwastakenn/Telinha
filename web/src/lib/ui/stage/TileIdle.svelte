@@ -35,10 +35,10 @@
   </div>
   <div class="who">
     <div style="{isMe ? `font-size:${ts(16)}px;` : nameStyle(fontOf(id), 16)}font-weight:600;color:{rgb(app.account.nameColorFor(id, p.elevated, p.text))};{palette ? '--name-fx-shade:0%' : ''}">
-      {isMe ? 'Sua transmissão' : stream.display_name}
+      {isMe ? (stream.camera_only ? 'Sua câmera' : 'Sua transmissão') : stream.display_name}
     </div>
     <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
-      {stream.height}p · {stream.fps} FPS{stream.audio_track != null ? ' · com áudio' : ''}
+      {stream.camera_only ? 'Câmera ao vivo' : `${stream.height}p · ${stream.fps} FPS${stream.audio_track != null ? ' · com áudio' : ''}`}
     </div>
   </div>
   {#if connecting}

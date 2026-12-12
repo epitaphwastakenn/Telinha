@@ -329,6 +329,16 @@ pub struct StreamInfo {
     /// Stream channel it is live in (none in a private conversation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camera_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_track: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera_height: Option<u32>,
 }
 
 /// A GIF attached to a chat message.

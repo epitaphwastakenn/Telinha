@@ -214,11 +214,15 @@ pub fn streams_stop_all(state: tauri::State<'_, State>, streams: tauri::State<'_
     }
     streams.web_announced.lock().unwrap().clear();
     let sessions: Vec<(String, WebSession)> = streams.web_sessions.lock().unwrap().drain().collect();
-    if !sessions.is_empty() {
+    let camera = streams.camera.lock().unwrap().take();
+    if !sessions.is_empty() || camera.is_some() {
         let api = state.api();
         thread::spawn(move || {
             for (session_id, session) in sessions {
                 let _ = api.close_subscriber(&session.room, &session_id, &session.mids, &session.subscription_id, &session.publisher_id);
+            }
+            if let Some(camera) = camera {
+                let _ = api.close_camera(&camera.room, &camera.session_id, &camera.mid);
             }
         });
     }

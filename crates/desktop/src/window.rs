@@ -98,11 +98,37 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     if let Ok(hwnd) = window.hwnd() {
         decorate(hwnd.0 as isize);
     }
+    #[cfg(windows)]
+    allow_camera(&window);
     if !std::env::args().any(|arg| arg == "--tray") {
         window.show()?;
         let _ = window.set_focus();
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn allow_camera(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_STATE_ALLOW};
+    use webview2_com::{take_pwstr, PermissionRequestedEventHandler};
+    let _ = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+            args.PermissionKind(&mut kind)?;
+            let mut uri = windows::core::PWSTR::null();
+            args.Uri(&mut uri)?;
+            let uri = take_pwstr(uri);
+            let ours = uri.starts_with("http://tauri.localhost/") || uri.starts_with("https://tauri.localhost/");
+            if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA && ours {
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_PermissionRequested(&handler, &mut token);
+    });
 }
 
 /// DWM clips the acrylic backdrop and content together. Windows 10 ignores these

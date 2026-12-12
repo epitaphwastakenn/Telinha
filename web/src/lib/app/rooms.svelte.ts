@@ -166,6 +166,7 @@ export class RoomStore {
     const { account, chat, friends } = this.app;
     // Our own share in it ends; the streams we watch there end with its list of streams.
     if (this.sharingGroup === id) void invoke('share_stop').catch(() => {});
+    hooks.stageRoomGone?.(id);
     const wasDm = friends.dmRooms.has(id);
     hooks.groupForgotten?.(id);
     this.watched.delete(id);
@@ -201,6 +202,18 @@ export class RoomStore {
       }
     }
     for (const key of Object.keys(chat.drafts)) if (mine(key)) delete chat.drafts[key];
+  }
+
+  putStream(room: string, stream: StreamInfo) {
+    const list = this.streams[room] ?? [];
+    const at = list.findIndex((s) => s.user_id === stream.user_id);
+    this.streams[room] = at < 0 ? [...list, stream] : list.map((s, i) => (i === at ? stream : s));
+    if (this.selected?.id === room) this.refreshStreams();
+  }
+
+  dropStream(room: string, user: string) {
+    this.streams[room] = (this.streams[room] ?? []).filter((s) => s.user_id !== user);
+    if (this.selected?.id === room) this.refreshStreams();
   }
 
   refreshStreams() {
@@ -326,14 +339,17 @@ export class RoomStore {
         hooks.stageRoomEvent?.(id, event);
         break;
       case 'stream.started':
+      case 'stream.updated':
         if (event.stream) {
           const stream = event.stream;
-          const alreadyLive = (this.streams[id] ?? []).some((s) => s.user_id === stream.user_id);
+          const before = (this.streams[id] ?? []).find((s) => s.user_id === stream.user_id);
+          if (!before && event.type === 'stream.updated') break;
           const set = new Set(this.online[id] ?? []);
           set.add(stream.user_id);
           this.online[id] = [...set];
-          this.streams[id] = [...(this.streams[id] ?? []).filter((s) => s.user_id !== stream.user_id), stream];
-          if (!alreadyLive && me !== stream.user_id) {
+          this.putStream(id, stream);
+          if (before) hooks.streamChanged?.(id, before, stream);
+          else if (me !== stream.user_id) {
             playSound('ScreenShareStarted.mp3', settings);
             hooks.streamAlert?.(id, stream);
           }

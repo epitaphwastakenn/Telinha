@@ -45,6 +45,8 @@ export function installStage(): () => void {
   }
 
   hooks.watchStream = (id) => stage.watch.start(id);
+  appHooks.streamChanged = (room, before, stream) => stage.watch.streamChanged(room, before, stream);
+  appHooks.stageRoomGone = (room) => stage.camera.groupForgotten(room);
   hooks.toggleShare = () => stage.share.toggle();
 
   // The engine's news: our stream (`Message::Stream`, `StreamStopped`) and the streams we watch.

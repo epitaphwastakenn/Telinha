@@ -15,6 +15,7 @@
   import { stage } from '../stage.svelte';
   import { easeOutCubic } from '../anim.svelte';
   import Ambilight from './Ambilight.svelte';
+  import CameraButton from './CameraButton.svelte';
   import ChatTools from './ChatTools.svelte';
   import LiveBanner from './LiveBanner.svelte';
   import ShareButton from './ShareButton.svelte';
@@ -46,7 +47,7 @@
   {:else if app.friends.dmPartner()}
     <div class="header-wrap" class:cinema-hide={cinema}>
       <DmHeader friend={app.friends.dmPartner()!}>
-        {#snippet share()}{#if !app.layout.mobile}<ShareButton />{/if}{/snippet}
+        {#snippet share()}<CameraButton />{#if !app.layout.mobile}<ShareButton />{/if}{/snippet}
       </DmHeader>
     </div>
   {:else if !isDm(group)}
@@ -70,6 +71,7 @@
           {#if !compact}<span>Convidar</span>{/if}
         </Btn>
       {/if}
+      <CameraButton />
       {#if !app.layout.mobile}<ShareButton />{/if}
       <MobilePanelButton side="right" />
     </div>

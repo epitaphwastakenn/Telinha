@@ -82,8 +82,15 @@ pub struct Streams {
     share_quality: AtomicU8,
     web_sessions: Mutex<HashMap<String, WebSession>>,
     web_announced: Mutex<HashSet<(String, String)>>,
+    camera: Mutex<Option<CameraSession>>,
     #[cfg(windows)]
     self_preview: Mutex<Option<SelfPreview>>,
+}
+
+struct CameraSession {
+    room: String,
+    session_id: String,
+    mid: String,
 }
 
 struct WebSession {

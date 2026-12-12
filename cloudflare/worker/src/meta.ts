@@ -14,6 +14,7 @@ export async function meta(env: Env) {
     images: !!env.DOWNLOADS,
     gifs: !!env.KLIPY_API_KEY,
     streams: !!(env.REALTIME_APP_ID && env.REALTIME_APP_SECRET),
+    camera: !!(env.REALTIME_APP_ID && env.REALTIME_APP_SECRET),
   } };
 }
 

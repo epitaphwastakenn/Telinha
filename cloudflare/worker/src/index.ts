@@ -8,7 +8,7 @@ import { getImage } from "./images";
 import { currentUser, Env, error, json, Refusal } from "./lib";
 import { invitePage, meta } from "./meta";
 import { appearance, avatar, banner, me, removeBanner, saveAppearance, setAvatar, setBanner, updateProfile } from "./profile";
-import { activate, closeTracks, newSession, publish, ready, renegotiate, subscribe, subscribeAudio, usage } from "./realtime";
+import { activate, camera, closeTracks, newSession, publish, ready, renegotiate, subscribe, subscribeAudio, subscribeCamera, usage } from "./realtime";
 import { Call, Router, UserCall } from "./router";
 export { Room } from "./room";
 export { Usage } from "./usage";
@@ -66,6 +66,8 @@ const signed = new Router<UserCall>()
   .on("POST", "/v1/groups/:group/realtime/activate", activate)
   .on("POST", "/v1/groups/:group/realtime/subscribe", subscribe)
   .on("POST", "/v1/groups/:group/realtime/subscribe/audio", subscribeAudio)
+  .on("POST", "/v1/groups/:group/realtime/subscribe/camera", subscribeCamera)
+  .on("POST", "/v1/groups/:group/realtime/camera", camera)
   .on("PUT", "/v1/groups/:group/realtime/renegotiate", renegotiate)
   .on("DELETE", "/v1/groups/:group/realtime/sessions/:session/tracks", closeTracks);
 

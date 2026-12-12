@@ -1,6 +1,6 @@
 import { Env } from "./lib";
 
-const base = (env: Env) => `https://rtc.live.cloudflare.com/v1/apps/${env.REALTIME_APP_ID}`;
+const base = (env: Env) => `${env.REALTIME_API ?? "https://rtc.live.cloudflare.com/v1"}/apps/${env.REALTIME_APP_ID}`;
 
 export async function sfu(env: Env, path: string, method: string, value?: unknown) {
   if (!env.REALTIME_APP_ID || !env.REALTIME_APP_SECRET)

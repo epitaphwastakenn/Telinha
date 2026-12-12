@@ -39,7 +39,7 @@ interface Link {
   mids: string[];
 }
 
-const iceConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
+export const iceConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
 const firstFrameMs = 6000;
 const connectWindowMs = 60_000;
 const resumeEveryMs = 3000;
@@ -92,6 +92,59 @@ async function answerOffer(pc: RTCPeerConnection, sdp: string, room: string, ses
   const local = pc.localDescription?.sdp;
   if (!local) throw new Error('resposta WebRTC ausente');
   await invoke<void>('rtc_renegotiate', { room, sessionId, sdp: local });
+}
+
+export function watchCamera(room: string, user: string, onStream: (stream: MediaStream | null) => void): () => void {
+  let stopped = false;
+  let link: Link | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const close = () => {
+    const old = link;
+    link = null;
+    if (!old) return;
+    try {
+      old.pc.close();
+    } catch {}
+    void invoke<void>('rtc_close_subscriber', { room, sessionId: old.sessionId, mids: old.mids, subscriptionId: old.subscriptionId, publisherId: user, paused: true }).catch(() => {});
+  };
+  const retry = (attempt: number) => {
+    close();
+    if (stopped) return;
+    onStream(null);
+    if (attempt > 4) return;
+    timer = setTimeout(() => void connect(attempt), 1200 * attempt);
+  };
+  const connect = async (attempt: number) => {
+    timer = null;
+    try {
+      const sessionId = await invoke<string>('rtc_session', { room });
+      const offer = await invoke<RtcSubscribeResult | null>('rtc_subscribe_camera', { room, sessionId, publisherId: user });
+      if (!offer) throw new Error('câmera indisponível');
+      const pc = new RTCPeerConnection(iceConfig);
+      const mine: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids };
+      link = mine;
+      if (stopped) {
+        close();
+        return;
+      }
+      pc.ontrack = (e) => {
+        if (!stopped && link === mine && e.track.kind === 'video') onStream(e.streams[0] ?? new MediaStream([e.track]));
+      };
+      pc.onconnectionstatechange = () => {
+        if (!stopped && link === mine && pc.connectionState === 'failed') retry(attempt + 1);
+      };
+      await answerOffer(pc, offer.sdp, room, sessionId);
+      if (stopped) close();
+    } catch {
+      if (!stopped) retry(attempt + 1);
+    }
+  };
+  void connect(1);
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    close();
+  };
 }
 
 export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {

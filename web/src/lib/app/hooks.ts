@@ -25,4 +25,6 @@ export const hooks: {
   roomVisited?: (room: string) => void;
   openGifSearch?: (query: string) => void;
   streamAlert?: (room: string, stream: StreamInfo) => void;
+  streamChanged?: (room: string, before: StreamInfo, stream: StreamInfo) => void;
+  stageRoomGone?: (room: string) => void;
 } = {};

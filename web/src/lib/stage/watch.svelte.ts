@@ -1,11 +1,13 @@
 import { invoke } from '../api';
 import { createRtcViewer, type RtcViewer } from '../rtcViewer';
 import { app, isDm, playSound } from '../state.svelte';
+import type { StreamInfo } from '../types';
 import { frameRates, inPipBit, onStageBit, watchingEveryMs } from './constants';
 import type { Stage } from './stage.svelte';
 
 export class WatchStore {
   viewers: Record<string, RtcViewer> = {};
+  away = $state(false);
   private visibleBits: Record<string, number> = {};
   private sayTimer: ReturnType<typeof setInterval> | null = null;
   private said = new Set<string>();
@@ -30,6 +32,7 @@ export class WatchStore {
   start(userId: string) {
     if (app.rooms.watching.has(userId)) return;
     this.stage.tiles.showStreamChannel(userId);
+    if (this.stage.camera.watchSelf(userId)) return;
     if (app.rooms.sharing && app.account.me() === userId) {
       this.startSelf(userId);
       return;
@@ -135,6 +138,18 @@ export class WatchStore {
     app.account.loading = false;
   }
 
+  streamChanged(room: string, before: StreamInfo, stream: StreamInfo) {
+    const user = stream.user_id;
+    if (before.session_id === stream.session_id && before.video_track === stream.video_track) return;
+    if (!this.viewers[user] || app.rooms.watchRooms[user] !== room) return;
+    this.dropViewer(user, true);
+    this.stage.video.removeFrame(user);
+    delete this.stage.video.dims[user];
+    delete this.stage.zoom.zooms[user];
+    this.setWatching(user, false);
+    this.start(user);
+  }
+
   private dropViewer(user: string, paused: boolean) {
     const viewer = this.viewers[user];
     if (!viewer) return false;
@@ -148,7 +163,9 @@ export class WatchStore {
   /** The main window was minimized, hidden to the tray or put in the background (and back). */
   setWindowHidden(hidden: boolean, immediate = false) {
     if (this.windowHidden === hidden && !immediate) return;
+    if (this.windowHidden !== hidden) this.stage.camera.windowHidden(hidden);
     this.windowHidden = hidden;
+    this.away = hidden;
     this.updateVisibility(immediate);
   }
 
@@ -196,7 +213,7 @@ export class WatchStore {
 
   stop(userId: string) {
     const { video, pings, laser, draw, zoom, tiles, volume, controls, pip } = this.stage;
-    if (!this.dropViewer(userId, false)) void invoke('watch_stop', { user: userId }).catch(() => {});
+    if (!this.stage.camera.unwatchSelf(userId) && !this.dropViewer(userId, false)) void invoke('watch_stop', { user: userId }).catch(() => {});
     this.setWatching(userId, false);
     delete app.rooms.watchRooms[userId];
     video.dropDecoder(userId);
@@ -225,6 +242,7 @@ export class WatchStore {
    *  (waited for a moment, so the capture is released before the page starts over). */
   async stopAll() {
     const share = this.stage.share;
+    this.stage.camera.loggedOut();
     this.stage.pip.close();
     for (const user of Object.keys(this.viewers)) this.dropViewer(user, false);
     for (const user of [...app.rooms.watching]) this.stop(user);

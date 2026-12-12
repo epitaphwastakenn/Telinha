@@ -8,6 +8,7 @@ export interface Env {
   CF_ACCOUNT_ID?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
+  REALTIME_API?: string;
   /// Klipy GIF API key (secret); without it the GIF picker reports it is not set up.
   KLIPY_API_KEY?: string;
   /// Bytes the chat pictures may take before the oldest are deleted (3 GB when unset;
