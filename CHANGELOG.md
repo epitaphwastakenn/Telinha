@@ -11,6 +11,12 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.0.10 · 12/12/2026
+> Correções da câmera no celular: o botão agora aparece na conversa privada.
+### Correções
+- **Câmera na conversa privada** — No celular, o botão de câmera não aparecia no topo da conversa privada. Agora aparece, como nos grupos.
+- **Telinha no Android** — O primeiro arquivo da 1.0.9 para Android fechava ao abrir. Se o seu ficou assim, baixe o APK desta versão e instale por cima; a conta continua conectada.
+
 ## 1.0.9 · 12/12/2026
 > Câmera no computador e no celular: sozinha no palco ou numa bolha sobre a tela compartilhada.
 ### Novidades

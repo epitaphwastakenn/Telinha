@@ -94,6 +94,7 @@
     </Btn>
   {/if}
   {#if app.layout.mobile}
+    {#if share}{@render share()}{/if}
     <MobilePanelButton side="right" />
   {:else if share}
     {@render share()}
