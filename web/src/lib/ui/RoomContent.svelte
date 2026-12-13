@@ -47,7 +47,7 @@
   {:else if app.friends.dmPartner()}
     <div class="header-wrap" class:cinema-hide={cinema}>
       <DmHeader friend={app.friends.dmPartner()!}>
-        {#snippet share()}<CameraButton />{#if !app.layout.mobile}<ShareButton />{/if}{/snippet}
+        {#snippet share()}<CameraButton /><ShareButton />{/snippet}
       </DmHeader>
     </div>
   {:else if !isDm(group)}
@@ -72,7 +72,7 @@
         </Btn>
       {/if}
       <CameraButton />
-      {#if !app.layout.mobile}<ShareButton />{/if}
+      <ShareButton />
       <MobilePanelButton side="right" />
     </div>
   {/if}

@@ -48,7 +48,7 @@
     <div style="flex:1 1 0%"></div>
 
     <!-- Live controls: change sound, resolution, FPS, screen pings or monitor without dropping -->
-    <div style="display:flex;align-items:center;gap:6px">
+    <div style="display:{app.layout.mobile ? 'none' : 'flex'};align-items:center;gap:6px">
       <div
         class="ctrl-pill pointer"
         role="button"

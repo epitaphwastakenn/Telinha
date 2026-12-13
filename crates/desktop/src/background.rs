@@ -67,6 +67,33 @@ pub fn background_opened(app: AppHandle) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Projection {
+    pub width: u32,
+    pub height: u32,
+}
+
+#[cfg(target_os = "android")]
+pub fn projection(app: &AppHandle, height: u32, fps: u32, kbps: u32) -> Result<Projection, String> {
+    android::call(app, "projection", serde_json::json!({ "height": height, "fps": fps, "kbps": kbps }))
+}
+
+#[cfg(target_os = "android")]
+pub fn projection_key(app: &AppHandle) {
+    let _ = android::call::<()>(app, "projectionKey", ());
+}
+
+#[cfg(target_os = "android")]
+pub fn projection_stop(app: &AppHandle) {
+    let _ = android::call::<()>(app, "projectionStop", ());
+}
+
+#[cfg(target_os = "android")]
+pub fn app() -> Option<AppHandle> {
+    android::APP.get().cloned()
+}
+
 #[cfg(not(windows))]
 pub fn listening() -> bool {
     #[cfg(target_os = "android")]

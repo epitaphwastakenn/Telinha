@@ -1,6 +1,9 @@
 package app.telinha.desktop
 
 import android.app.Activity
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +24,13 @@ class DutyArgs {
   var camera: Boolean = false
   var watching: Boolean = false
   var sharing: Boolean = false
+}
+
+@InvokeArg
+class ProjectionArgs {
+  var height: Int = 720
+  var fps: Int = 30
+  var kbps: Int = 2500
 }
 
 @TauriPlugin
@@ -59,6 +69,56 @@ class LivePlugin(private val activity: Activity) : Plugin(activity) {
     } catch (ex: Exception) {
       invoke.reject(ex.message)
     }
+  }
+
+  private var wanted = ProjectionArgs()
+
+  private fun fitted(short: Int): Pair<Int, Int> {
+    val metrics = android.util.DisplayMetrics()
+    @Suppress("DEPRECATION")
+    activity.windowManager.defaultDisplay.getRealMetrics(metrics)
+    val (wide, tall) = Pair(metrics.widthPixels, metrics.heightPixels)
+    val scale = minOf(1.0, short.toDouble() / minOf(wide, tall))
+    val even = { value: Double -> maxOf(16, Math.round(value / 16).toInt() * 16) }
+    return Pair(even(wide * scale), even(tall * scale))
+  }
+
+  @Command
+  fun projection(invoke: Invoke) {
+    wanted = invoke.parseArgs(ProjectionArgs::class.java)
+    try {
+      val manager = activity.getSystemService(MediaProjectionManager::class.java)
+      startActivityForResult(invoke, manager.createScreenCaptureIntent(), "projectionAnswer")
+    } catch (ex: Exception) {
+      invoke.reject(ex.message)
+    }
+  }
+
+  @ActivityCallback
+  fun projectionAnswer(invoke: Invoke, answer: ActivityResult) {
+    val consent = answer.data
+    if (answer.resultCode != Activity.RESULT_OK || consent == null) {
+      invoke.reject("Você não autorizou o compartilhamento da tela.")
+      return
+    }
+    val (width, height) = fitted(wanted.height)
+    LiveService.project(activity, consent, ScreenSpec(width, height, wanted.fps, wanted.kbps))
+    val result = JSObject()
+    result.put("width", width)
+    result.put("height", height)
+    invoke.resolve(result)
+  }
+
+  @Command
+  fun projectionKey(invoke: Invoke) {
+    LiveService.keyframe()
+    invoke.resolve()
+  }
+
+  @Command
+  fun projectionStop(invoke: Invoke) {
+    LiveService.unproject(activity)
+    invoke.resolve()
   }
 
   @Command

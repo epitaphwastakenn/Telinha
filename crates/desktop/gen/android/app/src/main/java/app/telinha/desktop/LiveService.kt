@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
@@ -35,13 +36,37 @@ class LiveService : Service(), AlertSink {
     @Volatile var duty = Duty()
     @Volatile var visible = false
     @Volatile var pendingRoom: String? = null
+    @Volatile private var grant: Intent? = null
+    @Volatile private var spec: ScreenSpec? = null
+    @Volatile private var capture: ScreenCapture? = null
+
+    fun project(context: Context, consent: Intent, wanted: ScreenSpec) {
+      grant = consent
+      spec = wanted
+      duty = Duty(duty.keep, duty.camera, duty.watching, true)
+      apply(context)
+    }
+
+    fun keyframe() {
+      capture?.refresh()
+    }
+
+    fun unproject(context: Context) {
+      grant = null
+      spec = null
+      capture?.stop()
+      capture = null
+      if (!duty.sharing) return
+      duty = Duty(duty.keep, duty.camera, duty.watching, false)
+      apply(context)
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences("telinha", Context.MODE_PRIVATE)
 
     fun kept(context: Context) = prefs(context).getBoolean("keep", false)
 
     fun set(context: Context, next: Duty) {
-      duty = next
+      duty = Duty(next.keep, next.camera, next.watching, duty.sharing)
       prefs(context).edit().putBoolean("keep", next.keep).apply()
       apply(context)
     }
@@ -101,16 +126,35 @@ class LiveService : Service(), AlertSink {
     try {
       ServiceCompat.startForeground(this, statusId, status(), types())
     } catch (_: Exception) {
+      if (duty.sharing) ScreenShare.ended()
       stopSelf()
       return START_NOT_STICKY
     }
     if (intent?.action == pokeAction && listening) Sentinel.poke()
+    project()
     listen(duty.keep && !visible)
     return if (duty.keep) START_STICKY else START_NOT_STICKY
   }
 
+  private fun project() {
+    val consent = grant ?: return
+    val wanted = spec ?: return
+    if (capture != null) return
+    grant = null
+    try {
+      val projection = getSystemService(MediaProjectionManager::class.java).getMediaProjection(android.app.Activity.RESULT_OK, consent) ?: throw IllegalStateException()
+      val started = ScreenCapture(this, projection, wanted)
+      capture = started
+      started.start()
+    } catch (_: Exception) {
+      ScreenShare.ended()
+    }
+  }
+
   override fun onTaskRemoved(rootIntent: Intent?) {
     visible = false
+    if (capture != null) ScreenShare.ended()
+    unproject(this)
     duty = Duty(keep = duty.keep)
     if (duty.keep) {
       try {
@@ -122,6 +166,8 @@ class LiveService : Service(), AlertSink {
   }
 
   override fun onDestroy() {
+    capture?.stop()
+    capture = null
     listen(false)
     super.onDestroy()
   }
@@ -130,6 +176,7 @@ class LiveService : Service(), AlertSink {
     if (Build.VERSION.SDK_INT < 29) return 0
     var types = 0
     if (duty.watching) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+    if (duty.sharing) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
     if (duty.camera && Build.VERSION.SDK_INT >= 30 && checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
     if (Build.VERSION.SDK_INT >= 34 && (duty.keep || types == 0)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
     if (types == 0) types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK

@@ -557,7 +557,7 @@
       <div class="who" style="bottom:10px;transform:translate3d(0, {(1 - hoverAnim) * 6}px, 0);opacity:{hoverAnim};border-radius:{rad(8)}px;background:{withAlpha(0, 0.55)}">
         <Avatar user={id} version={avatarVersion(id)} size={18} />
         <div style="font-size:{ts(FONT_SM)}px;font-weight:600;color:{rgb(nameColor)}">{stream.display_name}</div>
-        <div style="font-size:{ts(10.5)}px;color:{rgb(0xc8ccd4)}">{stream.camera_only ? 'câmera' : `${stream.height}p${stream.fps}`}</div>
+        <div style="font-size:{ts(10.5)}px;color:{rgb(0xc8ccd4)}">{stream.camera_only ? 'câmera' : `${Math.min(stream.width, stream.height)}p${stream.fps}`}</div>
       </div>
     {/if}
   {/if}
