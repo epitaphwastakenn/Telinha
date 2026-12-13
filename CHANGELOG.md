@@ -11,6 +11,16 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.1.0 · 13/12/2026
+> Compartilhe a tela pelo celular, receba avisos com o app fechado e assista em uma qualidade que se ajusta à sua internet.
+### Novidades
+- **Tela pelo celular** — No Android, o botão de compartilhar no topo do grupo transmite a tela do aparelho. A transmissão continua com o Telinha em segundo plano. Por enquanto ela vai sem o som do aparelho.
+- **Avisos com o app fechado** — No Android, ligue "Avisar com o app fechado" em Configurações → Notificações para receber as mensagens mesmo com o Telinha fechado. O Android mostra um aviso fixo e discreto enquanto isso.
+- **Qualidade que se ajusta** — Quem compartilha a tela pelo computador envia também uma versão mais leve. Quem assiste passa para ela sozinho quando a internet piora e volta quando melhora. No menu da transmissão, em Qualidade, dá para escolher Automática, Original ou Econômica.
+- **Efeitos de abertura novos** — Cada um dos 21 temas de perfil ganhou uma cena própria ao abrir o cartão, o perfil completo e o quadro de quem transmite.
+### Melhorias
+- **Atualização do servidor** — Os avisos com o app fechado e a qualidade que se ajusta dependem do servidor da comunidade. Quem criou a comunidade atualiza em Configurações → Minha conta → Servidor da comunidade.
+
 ## 1.0.10 · 12/12/2026
 > Correções da câmera no celular: o botão agora aparece na conversa privada.
 ### Correções
