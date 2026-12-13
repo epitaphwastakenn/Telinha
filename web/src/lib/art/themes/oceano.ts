@@ -1,5 +1,5 @@
 import { Pen, PI, bezier, grad, hash, linear, polar, solid, wave, type Pt, type Shape } from '../pen';
-import { bloom, burst, cardEdge, cardUnit, each, edgeFlash, glitter, plate, ridge, ripple, starfield, sweep } from '../kit';
+import { cardEdge, cardUnit, each, plate, ridge, starfield } from '../kit';
 
 const mint = 0x63ffe6;
 const ice = 0xc6ffff;
@@ -222,18 +222,4 @@ export function frame(p: Pen, radius: number, t: number) {
   });
 }
 
-export function entrance(p: Pen, r: number, k: number) {
-  const { w, h } = p;
-  const u = cardUnit(p);
-  const reach = Math.max(w, h);
-  sweep(p, r, k, mint, 0.4);
-  bloom(p, w * 0.59, 0, reach * 0.8, k, 0x05ffe4, 0.4);
-  ripple(p, w * 0.59, h * 0.14, reach * 0.9, k, [ice, mint, violet]);
-  burst(k, () => each(36, 97, 0, 1, (life, i, seed) => {
-    const x = w * hash(seed, 2) + u * 9 * Math.sin(life * 7 + i);
-    const y = h * (1.06 - life * (0.5 + hash(seed, 3) * 0.65));
-    bubble(p, x, y, u * (1.6 + hash(seed, 5) * 4.6), Math.sin(life * PI));
-  }));
-  glitter(p, k, 12, 53, 11 * u, [ice, mint, violet]);
-  edgeFlash(p, r, k, mint);
-}
+export { entrance, entranceTime } from './oceano_entrada';

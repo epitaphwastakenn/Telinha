@@ -1,5 +1,5 @@
 import { Pen, TAU, cycle, grad, hash, linear, polar, solid, wave, type Pt } from '../pen';
-import { cardEdge, cardUnit, each, edgeFlash, glowRing, plate, shade, spark, zigzag } from '../kit';
+import { cardEdge, cardUnit, each, glowRing, plate, shade, spark, zigzag } from '../kit';
 
 const night = 0x070d26;
 const violet = 0x956aff;
@@ -171,6 +171,4 @@ export function frame(p: Pen, radius: number) {
   cardEdge(p, 'tempestade-aro', radius, grad(140, violet, 0.94, blue, 0.65), blue);
 }
 
-export function entrance(p: Pen, r: number, k: number) {
-  edgeFlash(p, r, k, violet, 0.52);
-}
+export { entrance, entranceTime } from './tempestade_entrada';

@@ -1,5 +1,5 @@
 import { Pen, PI, TAU, bezier, clamp, cssAngle, hash, linear, mix, polar, radial, solid, wave, type Pt, type Shape } from '../pen';
-import { bloom, bucket, burst, cardEdge, cardUnit, each, edgeFlash, glitter, plate, ridge, ripple, shade, starfield, sweep } from '../kit';
+import { bucket, cardEdge, cardUnit, each, plate, ridge, shade, starfield } from '../kit';
 
 const crimson = 0xe0244a;
 const blush = 0xffd9cc;
@@ -246,18 +246,4 @@ export function frame(p: Pen, radius: number, t: number) {
   });
 }
 
-export function entrance(p: Pen, r: number, k: number) {
-  const { w, h } = p;
-  const u = cardUnit(p);
-  const reach = Math.max(w, h);
-  sweep(p, r, k, pink, 0.4);
-  bloom(p, w * 0.64, h * 0.08, reach * 0.8, k, 0xff4d6d, 0.4);
-  ripple(p, w * 0.64, h * 0.08, reach * 0.9, k, [blush, pink, crimson]);
-  burst(k, () => each(40, 111, 0, 1, (life, i, seed) => {
-    const x = w * hash(seed, 1) * 1.1 - life * w * 0.1 + Math.sin(life * 6 + i) * 20 * u;
-    const y = -12 * u + life * (h + 24 * u) * (0.5 + hash(seed, 4) * 0.6);
-    petal(p, x, y, u * (8 + hash(seed, 2) * 9), life * (3 + hash(seed, 3) * 4) + i, Math.sin(life * PI));
-  }), 0.35);
-  glitter(p, k, 12, 53, 11 * u, [blush, pink, 0xffffff]);
-  edgeFlash(p, r, k, pink);
-}
+export { entrance, entranceTime } from './rosas_entrada';

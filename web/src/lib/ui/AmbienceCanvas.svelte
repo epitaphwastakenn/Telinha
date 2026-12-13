@@ -1,7 +1,7 @@
 <!-- A themed card's animated layer (`ProfileTheme::ambience` / `paint_ambience`): two slow lights
      and the theme's own scene, painted over the whole box (`radius` rounds its corners). -->
 <script lang="ts">
-  import { artTime } from '../anim.svelte';
+  import { animating, artTime, clock, seconds } from '../anim.svelte';
   import { Pen, mix } from '../art/pen';
   import { findTheme } from '../art/profileThemes';
   import { byTheme } from '../art/registry';
@@ -12,7 +12,9 @@
   let { id, radius = 0, t, front = false, enter = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean; style?: string } = $props();
 
   const entranceTime = 1.9;
-  let born = -1;
+  const longestStep = 0.05;
+  let age = 0;
+  let seenAt = 0;
   let bornFor: string | null = null;
 
   let canvas = $state<HTMLCanvasElement>();
@@ -56,12 +58,20 @@
       const art = byTheme(themeId);
       art?.frame?.(pen, r, at);
       if (enter && art?.entrance && t >= 0 && app.settings.motion !== 0) {
+        const now = seconds();
         if (bornFor !== baseOf(themeId)) {
           bornFor = baseOf(themeId);
-          born = t;
+          age = 0;
+          seenAt = now;
         }
-        const k = (t - born) / entranceTime;
-        if (k >= 0 && k < 1) art.entrance(pen, r, k);
+        age += Math.min(now - seenAt, longestStep);
+        seenAt = now;
+        const k = age / (art.entranceTime ?? entranceTime);
+        if (k < 1) {
+          void clock.frame;
+          animating();
+          art.entrance(pen, r, k);
+        }
       }
       return;
     }

@@ -1,6 +1,5 @@
 import { Pen, bezier, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { bucket, cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
-import { bloom, burst, cardUnit, edgeFlash } from '../kit';
 
 function heart(p: Pen, x: number, y: number, size: number, rot: number, alpha = 1): void {
   if (!(size > 0.5)) return;
@@ -111,10 +110,4 @@ export function frame(p: Pen, radius: number, t: number): void {
   p.placed(w - 21 * u, h - 20 * u, 1 + 0.1 * pulse, 0.2, (q) => heart(q, 0, 0, 24 * u, 0));
 }
 
-export function entrance(p: Pen, r: number, k: number): void {
-  const [w, h, u] = [p.w, p.h, cardUnit(p)];
-  bloom(p, w * 0.5, h * 0.5, Math.max(w, h) * 0.75, k, 0xf43f5e, 0.4);
-  bloom(p, w * 0.5, h * 0.5, Math.max(w, h) * 0.6, k - 0.18, 0xfb7185, 0.3);
-  burst(k, () => floaters(p, 37, 87, 0, (seed) => w * hash(seed, 1), h * 1.06, h * 1.2, 15 * u, () => 1));
-  edgeFlash(p, r, k, 0xfda4af);
-}
+export { entrance, entranceTime } from './coracoes_entrada';
