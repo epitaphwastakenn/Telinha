@@ -135,6 +135,7 @@ export interface Sprite {
 const sprites = new Map<string, Sprite>();
 const spriteLimit = 220;
 const spriteBudget = 9_000_000;
+const sheetBudget = 1_200_000;
 let spritePixels = 0;
 
 /** Linear gradient between two translucent colors. `angle` follows CSS. */
@@ -465,6 +466,11 @@ export class Pen {
       sprites.delete(oldest);
     }
     return made;
+  }
+
+  sheet(key: string, w: number, h: number, draw: (p: Pen) => void, quality = 1): Sprite | undefined {
+    const k = this.pixels();
+    return this.sprite(key, w, h, draw, Math.min(quality, Math.sqrt(sheetBudget / Math.max(w * h * k * k, 1))));
   }
 
   stamp(sprite: Sprite | undefined, x: number, y: number, alpha = 1) {

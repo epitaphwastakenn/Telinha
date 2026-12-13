@@ -246,3 +246,25 @@ export function glitter(p: Pen, k: number, count: number, salt: number, size: nu
     p.glint(w * (0.04 + hash(seed, 1) * 0.92), h * (0.04 + hash(seed, 2) * 0.92), size * (0.5 + hash(seed, 3) * 0.7) * a, colors[i % colors.length], a, (life - 0.4) * 0.8);
   }), 0.6);
 }
+
+export function span(x: number, from: number, to: number): number {
+  return clamp((x - from) / (to - from), 0, 1);
+}
+
+export function curve(points: Pt[], closed: boolean, steps: number): Pt[] {
+  const n = points.length;
+  if (n < 3) return points.slice();
+  const at = (i: number) => points[closed ? ((i % n) + n) % n : clamp(i, 0, n - 1)];
+  const out: Pt[] = [];
+  const count = closed ? n : n - 1;
+  for (let i = 0; i < count; i++) {
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps;
+      const [t2, t3] = [t * t, t * t * t];
+      out.push([0.5 * (2 * b[0] + (c[0] - a[0]) * t + (2 * a[0] - 5 * b[0] + 4 * c[0] - d[0]) * t2 + (3 * b[0] - a[0] - 3 * c[0] + d[0]) * t3), 0.5 * (2 * b[1] + (c[1] - a[1]) * t + (2 * a[1] - 5 * b[1] + 4 * c[1] - d[1]) * t2 + (3 * b[1] - a[1] - 3 * c[1] + d[1]) * t3)]);
+    }
+  }
+  if (!closed) out.push(points[n - 1]);
+  return out;
+}

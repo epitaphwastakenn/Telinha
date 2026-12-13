@@ -11,6 +11,7 @@ export interface Art {
   ambience: (p: Pen, r: number, t: number) => void;
   frame?: (p: Pen, r: number, t: number) => void;
   entrance?: (p: Pen, r: number, k: number) => void;
+  entranceTime?: number;
 }
 
 /** (theme and nameplate id, decoration id, art) */

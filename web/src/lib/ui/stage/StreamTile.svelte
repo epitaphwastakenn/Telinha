@@ -10,6 +10,7 @@
   import { avatarVersion, drawSwatches, drawWidths, keysShown, quickReactions, stage, themeOf } from '../../stage.svelte';
   import { themePalette } from '../../profile.svelte';
   import { findTheme } from '../../art/profileThemes';
+  import { byTheme } from '../../art/registry';
   import { gradient } from '../../style';
   import type { StreamInfo } from '../../types';
   import { tip } from '../../tooltip.svelte';
@@ -134,7 +135,7 @@
     void hasFrame;
     if (!theme || app.settings.motion === 0) return;
     entering = true;
-    const timer = setTimeout(() => (entering = false), 2200);
+    const timer = setTimeout(() => (entering = false), (byTheme(theme.id)?.entranceTime ?? 1.9) * 1000 + 300);
     return () => {
       clearTimeout(timer);
       entering = false;

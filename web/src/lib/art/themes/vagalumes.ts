@@ -1,5 +1,5 @@
 import { Pen, PI, TAU, bezier, clamp, grad, hash, linear, mix, polar, radial, solid, wave, type Pt } from '../pen';
-import { bloom, burst, cardEdge, cardUnit, each, edgeFlash, glitter, plate, ridge, ripple, shade, starfield, sweep } from '../kit';
+import { cardEdge, cardUnit, each, plate, ridge, shade, starfield } from '../kit';
 
 const lime = 0xc8f56a;
 const pale = 0xf4ffd6;
@@ -212,18 +212,4 @@ export function frame(p: Pen, radius: number, t: number) {
   });
 }
 
-export function entrance(p: Pen, r: number, k: number) {
-  const { w, h } = p;
-  const u = cardUnit(p);
-  const reach = Math.max(w, h);
-  sweep(p, r, k, lime, 0.4);
-  bloom(p, w * 0.62, 0, reach * 0.8, k, 0x5ff0a0, 0.4);
-  ripple(p, w * 0.62, h * 0.1, reach * 0.9, k, [pale, lime, teal]);
-  burst(k, () => each(40, 97, 0, 1, (life, i, seed) => {
-    const x = w * hash(seed, 2) + u * 14 * Math.sin(life * 7 + i);
-    const y = h * (1.04 - life * (0.45 + hash(seed, 3) * 0.6));
-    fly(p, x, y, u * (1 + hash(seed, 5) * 1.6), Math.sin(life * PI));
-  }));
-  glitter(p, k, 12, 53, 11 * u, [pale, lime, teal]);
-  edgeFlash(p, r, k, lime);
-}
+export { entrance, entranceTime } from './vagalumes_entrada';
