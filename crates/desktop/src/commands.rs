@@ -37,9 +37,13 @@ impl State {
         self.disconnect();
     }
 
-    fn disconnect(&self) {
+    pub fn release_rooms(&self) {
         let rooms: Vec<_> = self.rooms.lock().unwrap().drain().collect();
         drop(rooms);
+    }
+
+    fn disconnect(&self) {
+        self.release_rooms();
         self.screen_ping.clear();
     }
 

@@ -31,12 +31,24 @@ async fn connect_tcp(host: &str, port: u16) -> Result<tokio::net::TcpStream> {
     Err(failure)
 }
 
-async fn open_live_socket(url: &str, token: &str, resume: bool) -> Result<LiveSocket> {
+fn pokes() -> &'static tokio::sync::watch::Sender<u64> {
+    static POKES: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
+    POKES.get_or_init(|| tokio::sync::watch::channel(0).0)
+}
+
+pub fn poke_passive() {
+    pokes().send_modify(|count| *count += 1);
+}
+
+async fn open_live_socket(url: &str, token: &str, resume: bool, passive: bool) -> Result<LiveSocket> {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = url.into_client_request()?;
     request.headers_mut().insert(tungstenite::http::header::AUTHORIZATION, format!("Bearer {token}").parse()?);
     if resume {
         request.headers_mut().insert("x-resume", "1".parse()?);
+    }
+    if passive {
+        request.headers_mut().insert("x-passive", "1".parse()?);
     }
     let uri = request.uri();
     let tls = uri.scheme_str() == Some("wss");
@@ -81,6 +93,7 @@ pub(crate) async fn live_task(
     token: String,
     mut outbound: tokio::sync::mpsc::Receiver<String>,
     mut stop: tokio::sync::watch::Receiver<bool>,
+    passive: bool,
     on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
 ) {
     use futures_util::{SinkExt, StreamExt};
@@ -89,11 +102,12 @@ pub(crate) async fn live_task(
     let mut resume = false;
     let mut failures: u32 = 0;
     let mut outbound_open = true;
+    let mut poke = pokes().subscribe();
     loop {
         let connected = tokio::select! {
             biased;
             _ = stopped(&mut stop) => return,
-            result = tokio::time::timeout(Duration::from_secs(20), open_live_socket(&url, &token, resume)) => {
+            result = tokio::time::timeout(Duration::from_secs(20), open_live_socket(&url, &token, resume, passive)) => {
                 result.map_err(|_| anyhow!("tempo esgotado")).and_then(|result| result)
             }
         };
@@ -102,9 +116,11 @@ pub(crate) async fn live_task(
                 while outbound.try_recv().is_ok() {}
                 resume = true;
                 failures = 0;
-                let period = Duration::from_secs(15);
+                let period = Duration::from_secs(if passive { 240 } else { 15 });
                 let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
                 ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                let mut answer: Option<tokio::time::Instant> = None;
+                poke.borrow_and_update();
                 loop {
                     tokio::select! {
                         biased;
@@ -122,6 +138,7 @@ pub(crate) async fn live_task(
                         },
                         message = socket.next() => match message {
                             Some(Ok(Message::Text(text))) => {
+                                answer = None;
                                 if text == "pong" {
                                     continue;
                                 }
@@ -139,7 +156,17 @@ pub(crate) async fn live_task(
                             if socket.send(Message::text("ping")).await.is_err() {
                                 break;
                             }
+                            if passive {
+                                answer.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(20));
+                            }
                         }
+                        changed = poke.changed(), if passive => {
+                            if changed.is_err() || socket.send(Message::text("ping")).await.is_err() {
+                                break;
+                            }
+                            answer.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(20));
+                        }
+                        _ = tokio::time::sleep_until(answer.unwrap_or_else(tokio::time::Instant::now)), if answer.is_some() => break,
                     }
                 }
             }
@@ -153,6 +180,7 @@ pub(crate) async fn live_task(
             biased;
             _ = stopped(&mut stop) => return,
             _ = tokio::time::sleep(delay) => {}
+            _ = poke.changed(), if passive => {}
         }
     }
 }

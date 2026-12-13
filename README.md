@@ -8,6 +8,7 @@ Telinha é um app de transmissão de tela e chat para grupos fechados de amigos.
 - **Chat** com respostas, reações, emojis, GIFs do Klipy e imagens (opcionais).
 - **Perfis** com foto, banner, bordas animadas, temas e fontes.
 - **Windows e Android**, com a mesma interface.
+- **Avisos com o app fechado** no Android (opcional): o Telinha fica conectado em segundo plano e avisa das mensagens e de quem entrou ao vivo, sem depender de serviço de notificação de terceiros.
 
 ## Baixar
 

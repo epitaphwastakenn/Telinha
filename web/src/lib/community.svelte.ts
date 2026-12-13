@@ -30,6 +30,7 @@ interface Features {
   gifs: boolean;
   streams: boolean;
   camera?: boolean;
+  passive?: boolean;
 }
 
 interface Deployed {

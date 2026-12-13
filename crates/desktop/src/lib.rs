@@ -12,6 +12,7 @@ mod fonts;
 mod gif_cutout;
 mod hotkeys;
 mod images;
+mod background;
 mod media;
 #[cfg(windows)]
 mod notify;
@@ -53,7 +54,7 @@ pub fn run() {
     }));
     let builder = tauri::Builder::default();
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_notification::init()).plugin(updater::plugin());
+    let builder = builder.plugin(tauri_plugin_opener::init()).plugin(tauri_plugin_notification::init()).plugin(updater::plugin()).plugin(background::plugin());
     builder
         .manage(commands::State::default())
         .manage(shell::Shell::default())
@@ -91,6 +92,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            background::background_set,
+            background::background_status,
+            background::background_allow,
+            background::background_opened,
             commands::server_connect,
             commands::server_select,
             provision::community_inspect,

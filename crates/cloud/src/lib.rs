@@ -6,6 +6,7 @@ pub mod embed;
 mod guard;
 mod http;
 mod live;
+pub mod alerts;
 pub mod media;
 mod net;
 pub mod provision;
@@ -15,7 +16,7 @@ mod types;
 pub mod update;
 pub use api::Api;
 pub use customization::{Appearance, ThemeColors, ThemeDesign, ThemeGradient, ThemeMode};
-pub use live::LiveRoomHandle;
+pub use live::{LiveRoomHandle, poke_passive};
 pub use secret::{adopt_built_in, deploy_token, save_deploy_token};
 pub use types::*;
 

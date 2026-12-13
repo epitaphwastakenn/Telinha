@@ -1,7 +1,9 @@
 package app.telinha.desktop
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Process
 import android.view.View
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -24,5 +26,27 @@ class MainActivity : TauriActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
     }
+    intent?.getStringExtra(LiveService.roomExtra)?.let { LiveService.pendingRoom = it }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    intent.getStringExtra(LiveService.roomExtra)?.let { LiveService.pendingRoom = it }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    LiveService.shown(this, true)
+  }
+
+  override fun onStop() {
+    LiveService.shown(this, false)
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    Sentinel.gone()
+    if (isFinishing) Process.killProcess(Process.myPid())
+    super.onDestroy()
   }
 }
