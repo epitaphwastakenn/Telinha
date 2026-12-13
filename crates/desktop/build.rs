@@ -30,8 +30,12 @@ fn worker(version: &str) {
     }
     let build = format!("{hash:016x}");
     println!("cargo:rustc-env=TELINHA_WORKER_BUILD={build}");
-    let bundled = Command::new("node")
-        .arg(root.join("node_modules/esbuild/bin/esbuild"))
+    let tool = root.join("node_modules/esbuild/bin/esbuild");
+    let mut esbuild = if fs::read(&tool).is_ok_and(|bytes| bytes.starts_with(b"#!")) { Command::new("node") } else { Command::new(&tool) };
+    if esbuild.get_program() == "node" {
+        esbuild.arg(&tool);
+    }
+    let bundled = esbuild
         .arg(root.join("src/index.ts"))
         .args(["--bundle", "--format=esm", "--target=es2022", "--log-level=warning", "--minify"])
         .arg(format!("--define:TELINHA_BUILD=\"{build}\""))
