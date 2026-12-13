@@ -9,6 +9,8 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = Split-Path $PSScriptRoot -Parent
 $repo = if ($env:TELINHA_REPO) { $env:TELINHA_REPO } else { "epitaphwastakenn/Telinha" }
+$gitBash = Join-Path (Split-Path (Split-Path (Get-Command git).Source -Parent) -Parent) "bin\bash.exe"
+$bash = if (Test-Path $gitBash) { $gitBash } else { "bash" }
 
 $version = (Select-String -Path "$root\Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 $version = $version -replace '\+', '.'
@@ -42,7 +44,7 @@ if (-not $SkipBuild) {
     Push-Location $root
     try { cargo build -p telinha-desktop --release; if ($LASTEXITCODE) { throw "cargo build falhou" } } finally { Pop-Location }
     if (-not $NoAndroid) {
-        bash "$root/scripts/build-android.sh" --release
+        & $bash "$root/scripts/build-android.sh" --release
         if ($LASTEXITCODE) { throw "o build do Android falhou. Use -NoAndroid para publicar só o Windows." }
     }
 }
@@ -65,7 +67,7 @@ if (-not $NoAndroid) {
         if (-not $emulator) { throw "Nenhum emulador Android ligado para abrir o APK antes de publicar. Ligue um emulador e rode de novo (-SkipSmoke publica sem esse teste)." }
         $env:ADB = $adb
         $env:ANDROID_SERIAL = $emulator
-        bash "$root/scripts/smoke-android.sh" $apk
+        & $bash "$root/scripts/smoke-android.sh" $apk
         if ($LASTEXITCODE) { throw "o APK desta versão não abriu no emulador. Nada foi publicado." }
     }
     node "$root\scripts\sign-release.mjs" $apk $version $apkManifest android
