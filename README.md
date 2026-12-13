@@ -2,7 +2,7 @@
 
 Telinha é um app de transmissão de tela e chat para grupos fechados de amigos. Cada comunidade roda na conta da Cloudflare de quem a criou: não existe servidor central, e nada do que você faz passa pela conta de outra pessoa.
 
-- **Transmissão de tela** com som, em WebRTC (H.264 + Opus) pelo Cloudflare Realtime.
+- **Transmissão de tela** com som, em WebRTC (H.264 + Opus) pelo Cloudflare Realtime. No Android, a tela do celular também vai ao vivo (por enquanto sem o som do aparelho) e continua com o app em segundo plano.
 - **Qualidade que se adapta**: a tela vai em duas resoluções, e quem está com a conexão ruim passa sozinho para a menor em vez de travar (dá para fixar a original ou a econômica no menu da transmissão).
 - **Câmera** no computador e no celular: sozinha, como uma transmissão, ou numa bolha sobre a tela compartilhada, que cada pessoa move, redimensiona ou recolhe do seu jeito.
 - **Grupos** com canais de texto e palcos, cargos, convites e conversas privadas entre amigos.

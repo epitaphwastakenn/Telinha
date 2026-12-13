@@ -38,7 +38,7 @@
       {isMe ? (stream.camera_only ? 'Sua câmera' : 'Sua transmissão') : stream.display_name}
     </div>
     <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">
-      {stream.camera_only ? 'Câmera ao vivo' : `${stream.height}p · ${stream.fps} FPS${stream.audio_track != null ? ' · com áudio' : ''}`}
+      {stream.camera_only ? 'Câmera ao vivo' : `${Math.min(stream.width, stream.height)}p · ${stream.fps} FPS${stream.audio_track != null ? ' · com áudio' : ''}`}
     </div>
   </div>
   {#if connecting}
@@ -49,7 +49,7 @@
       </div>
       <Btn tone="ghost" text="Cancelar" style="height:28px" onclick={() => stage.watch.stop(id)} />
     </div>
-  {:else}
+  {:else if !(isMe && app.layout.mobile && !stream.camera_only)}
     <div>
       <Btn
         tone="primary"

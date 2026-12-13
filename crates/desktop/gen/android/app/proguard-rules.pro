@@ -27,3 +27,5 @@
 -keep class app.telinha.desktop.Sentinel { *; }
 -keep class app.telinha.desktop.AlertSink { *; }
 -keep class app.telinha.desktop.LiveService { *; }
+-keep class app.telinha.desktop.ProjectionArgs { *; }
+-keep class app.telinha.desktop.ScreenShare { *; }

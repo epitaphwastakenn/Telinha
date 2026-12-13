@@ -87,7 +87,7 @@
           <div style="padding-top:12px;border-top:1px solid {rgba(p.glass_border)};display:flex;align-items:center;gap:8px">
             <div class="grow" style="min-width:0">
               <div class="truncate" style="font-size:{ts(FONT_SM)}px;color:{rgb(p.text)}">Tela ao vivo</div>
-              <div class="truncate" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{stream ? `${stream.height}p · ${stream.fps} FPS` : ''}</div>
+              <div class="truncate" style="font-size:{ts(FONT_SM - 1)}px;color:{rgb(p.muted)}">{stream ? `${Math.min(stream.width, stream.height)}p · ${stream.fps} FPS` : ''}</div>
             </div>
             <Btn
               tone="primary"

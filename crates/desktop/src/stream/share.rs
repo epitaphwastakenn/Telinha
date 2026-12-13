@@ -1,9 +1,9 @@
 use super::*;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum ShareEvent {
+pub(super) enum ShareEvent {
     /// Live: the stream as the room sees it.
     Started { stream: StreamInfo },
     /// Ended after going live (`error` when it broke).

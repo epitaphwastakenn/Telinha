@@ -3,15 +3,16 @@
 //! is where watched video goes: instead of decoding H.264 on the CPU, its access units go
 //! to the web view (an IPC channel), which decodes them on the GPU with WebCodecs.
 //! Audio still plays here, through WASAPI (AAudio on Android), at each stream's own
-//! volume. The phone only watches: sharing and the local preview need Windows' capture.
+//! volume. The phone shares its screen through Android's own capture (`phone.rs`); the
+//! local preview needs Windows' capture.
 
 use crate::commands::State;
 #[cfg(windows)]
 use crate::media::Store;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 use anyhow::Context as _;
 use crossbeam_channel::{Sender, bounded};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 use sealscreen_cloud::StreamInfo;
 #[cfg(windows)]
 use sealscreen_engine::{audio::AudioApplication, capture};
@@ -85,6 +86,8 @@ pub struct Streams {
     camera: Mutex<Option<CameraSession>>,
     #[cfg(windows)]
     self_preview: Mutex<Option<SelfPreview>>,
+    #[cfg(target_os = "android")]
+    phone: phone::Feed,
 }
 
 struct CameraSession {
@@ -267,7 +270,7 @@ impl Streams {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 fn bitrate(_width: u32, height: u32, fps: u32, quality: u8) -> u32 {
     let full = match height {
         h if h <= 360 => 800,

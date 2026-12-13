@@ -45,6 +45,11 @@ export class ShareStore {
       toast('error', `Só alguns cargos podem transmitir em ${channel.name}.`);
       return;
     }
+    if (app.layout.mobile) {
+      this.init();
+      this.start();
+      return;
+    }
     app.dialogs.shareOpen = !app.dialogs.shareOpen;
     if (app.dialogs.shareOpen) {
       app.dialogs.settingsOpen = false;
@@ -196,7 +201,9 @@ export class ShareStore {
     const [width, height] = shareSizes[this.resolution];
     const fps = frameRates[this.fps];
     const audioProcesses = this.audioProcesses();
-    const monitor = this.monitors.some((m) => m.handle === this.monitor)
+    const monitor = app.layout.mobile
+      ? 1
+      : this.monitors.some((m) => m.handle === this.monitor)
       ? this.monitor
       : ((this.monitors.find((m) => m.primary) ?? this.monitors[0])?.handle ?? 0);
     if (monitor === 0) {

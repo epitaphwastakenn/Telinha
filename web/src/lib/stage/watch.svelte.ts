@@ -35,7 +35,7 @@ export class WatchStore {
     this.stage.tiles.showStreamChannel(userId);
     if (this.stage.camera.watchSelf(userId)) return;
     if (app.rooms.sharing && app.account.me() === userId) {
-      this.startSelf(userId);
+      if (!app.layout.mobile) this.startSelf(userId);
       return;
     }
     // The stream's own room: watching goes on when you open another one.
