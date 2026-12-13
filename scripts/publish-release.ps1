@@ -2,6 +2,7 @@
     [string]$Notes = "",
     [switch]$NoAndroid,
     [switch]$SkipBuild,
+    [switch]$SkipSmoke,
     [switch]$Force
 )
 $ErrorActionPreference = "Stop"
@@ -57,6 +58,16 @@ $apk = "$root\crates\desktop\gen\android\app\build\outputs\apk\universal\release
 $apkManifest = "$target\release\latest-android.json"
 if (-not $NoAndroid) {
     if (-not (Test-Path $apk)) { throw "APK não encontrado em $apk. Rode scripts/build-android.sh --release ou use -NoAndroid." }
+    if (-not $SkipSmoke) {
+        $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "E:\Android\Sdk" }
+        $adb = if (Test-Path "$sdk\platform-tools\adb.exe") { "$sdk\platform-tools\adb.exe" } else { "adb" }
+        $emulator = (& $adb devices) | ForEach-Object { if ($_ -match '^(emulator-\d+)\s+device') { $Matches[1] } } | Select-Object -First 1
+        if (-not $emulator) { throw "Nenhum emulador Android ligado para abrir o APK antes de publicar. Ligue um emulador e rode de novo (-SkipSmoke publica sem esse teste)." }
+        $env:ADB = $adb
+        $env:ANDROID_SERIAL = $emulator
+        bash "$root/scripts/smoke-android.sh" $apk
+        if ($LASTEXITCODE) { throw "o APK desta versão não abriu no emulador. Nada foi publicado." }
+    }
     node "$root\scripts\sign-release.mjs" $apk $version $apkManifest android
     if ($LASTEXITCODE) { throw "não foi possível assinar o APK" }
 }

@@ -100,7 +100,7 @@ Num fork, troque o endereço em `releases()` e a chave em `public_key()` (gere a
 1. Aumente `version` em `Cargo.toml` e escreva a seção da versão em `CHANGELOG.md`.
 2. Rode `.\scripts\publish-release.ps1`.
 
-O script compila o Windows e o Android, assina e cria o Release com `Telinha.exe`, `Telinha.apk` e os dois manifestos (`-NoAndroid` publica só o Windows). As chaves ficam em `~/.telinha/`, fora do repositório: guarde cópias delas.
+O script compila o Windows e o Android, assina e cria o Release com `Telinha.exe`, `Telinha.apk` e os dois manifestos (`-NoAndroid` publica só o Windows). Antes de publicar ele instala o APK num emulador Android ligado e confere que o app abre e continua aberto; sem emulador ligado, para (`-SkipSmoke` pula esse teste). O CI faz o mesmo a cada mudança. As chaves ficam em `~/.telinha/`, fora do repositório: guarde cópias delas.
 
 ## Licença
 
