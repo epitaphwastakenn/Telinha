@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use sealscreen_cloud::{Api, SessionDescription};
+use sealscreen_cloud::{Api, LowLayer, SessionDescription};
 use std::{
     sync::{
         Arc, Mutex,
@@ -122,21 +122,72 @@ fn spawn_writer(runtime: &Runtime, track: Arc<TrackLocalStaticSample>, capacity:
     tx
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LowSpec {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate_kbps: u32,
+}
+
+impl LowSpec {
+    pub fn of(width: u32, height: u32, fps: u32) -> Self {
+        let (low_height, bitrate_kbps) = if height > 720 { (480, 800) } else if height > 480 { (360, 500) } else { (height.min(360), 350) };
+        let low_width = ((width as u64 * low_height as u64 / height.max(1) as u64) as u32 + 1) & !1;
+        Self { width: low_width.max(16), height: low_height.max(16) & !1, fps: if fps >= 30 { 30 } else { 15 }, bitrate_kbps }
+    }
+}
+
+fn h264_track(id: &str) -> Arc<TrackLocalStaticSample> {
+    Arc::new(TrackLocalStaticSample::new(RTCRtpCodecCapability { mime_type: "video/H264".into(), clock_rate: 90_000, ..Default::default() }, id.into(), "sealscreen".into()))
+}
+
+fn has_idr(data: &[u8]) -> bool {
+    data.windows(4).any(|window| window[0] == 0 && window[1] == 0 && window[2] == 1 && window[3] & 0x1f == 5)
+}
+
+fn keyframe_due(wanted: &AtomicBool, last: &Mutex<Option<Instant>>) -> bool {
+    if !wanted.swap(false, Ordering::Relaxed) {
+        return false;
+    }
+    let mut last = last.lock().unwrap();
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
+}
+
+async fn watch_keyframes(sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>, wanted: Arc<AtomicBool>) {
+    while let Ok((packets, _)) = sender.read_rtcp().await {
+        for packet in packets {
+            let any = packet.as_any();
+            if any.downcast_ref::<PictureLossIndication>().is_some() || any.downcast_ref::<FullIntraRequest>().is_some() {
+                wanted.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
 pub struct Publisher {
     runtime: Runtime,
     peer: Arc<RTCPeerConnection>,
     video_tx: tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>,
+    low_tx: Option<tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>>,
     audio_tx: Option<tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>>,
     video_error: WriteError,
     audio_error: WriteError,
     audio_started: Arc<AtomicBool>,
     keyframe_wanted: Arc<AtomicBool>,
     last_keyframe: Mutex<Option<Instant>>,
+    low_keyframe_wanted: Arc<AtomicBool>,
+    last_low_keyframe: Mutex<Option<Instant>>,
     api: Api,
     group_id: String,
     pub session_id: String,
     pub video_track: String,
     pub audio_track: Option<String>,
+    pub low: Option<LowLayer>,
     mids: Vec<String>,
 }
 
@@ -149,6 +200,7 @@ impl Publisher {
         fps: u32,
         bitrate_kbps: u32,
         with_audio: bool,
+        low: Option<LowSpec>,
     ) -> Result<Self> {
         let runtime = rtc_runtime()?;
         let group_id = group_id.to_owned();
@@ -156,18 +208,12 @@ impl Publisher {
         let connect_group = group_id.clone();
         let keyframe_wanted = Arc::new(AtomicBool::new(false));
         let keyframe_flag = keyframe_wanted.clone();
-        let (peer, video_sender, audio_sender, session_id, video_track, audio_name, mids) = runtime
+        let low_keyframe_wanted = Arc::new(AtomicBool::new(false));
+        let low_keyframe_flag = low_keyframe_wanted.clone();
+        let (peer, video_sender, audio_sender, session_id, video_track, audio_name, mids, low_sender, low_layer) = runtime
             .block_on(async move {
                 let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
-                let track = Arc::new(TrackLocalStaticSample::new(
-                    RTCRtpCodecCapability {
-                        mime_type: "video/H264".into(),
-                        clock_rate: 90_000,
-                        ..Default::default()
-                    },
-                    "screen".into(),
-                    "sealscreen".into(),
-                ));
+                let track = h264_track("screen");
                 let transceiver = peer
                     .add_transceiver_from_track(
                         track.clone() as Arc<dyn TrackLocal + Send + Sync>,
@@ -204,6 +250,11 @@ impl Publisher {
                 } else {
                     None
                 };
+                let low_track = low.map(|_| h264_track("screen-low"));
+                let low_transceiver = match &low_track {
+                    Some(track) => Some(peer.add_transceiver_from_track(track.clone() as Arc<dyn TrackLocal + Send + Sync>, Some(RTCRtpTransceiverInit { direction: RTCRtpTransceiverDirection::Sendonly, send_encodings: vec![] })).await?),
+                    None => None,
+                };
                 let gathered = peer.gathering_complete_promise().await;
                 peer.set_local_description(peer.create_offer(None).await?)
                     .await?;
@@ -232,6 +283,11 @@ impl Publisher {
                         serde_json::json!({"mid":audio_mid,"kind":"audio","track_name":audio_name}),
                     );
                 }
+                let low_mid = low_transceiver.as_ref().map(|t| t.mid().context("MID da camada leve ausente")).transpose()?.map(|mid| mid.to_string());
+                let low_layer = low.map(|spec| LowLayer { track: format!("screen-low-{}", session.session_id), width: spec.width, height: spec.height, fps: spec.fps, bitrate_kbps: spec.bitrate_kbps });
+                if let (Some(low_mid), Some(layer)) = (&low_mid, &low_layer) {
+                    tracks.push(serde_json::json!({ "mid": low_mid, "kind": "video", "track_name": layer.track }));
+                }
                 let answer = connect_api.publish(
                     &connect_group,
                     &session.session_id,
@@ -244,6 +300,7 @@ impl Publisher {
                     height,
                     fps,
                     bitrate_kbps,
+                    low_layer.as_ref(),
                 )?;
                 let sdp = answer
                     .session_description
@@ -252,19 +309,10 @@ impl Publisher {
                 debug_sdp("PUBLISHER ANSWER", &sdp);
                 peer.set_remote_description(RTCSessionDescription::answer(sdp)?)
                     .await?;
-                let sender = transceiver.sender().await;
-                tokio::spawn(async move {
-                    while let Ok((packets, _)) = sender.read_rtcp().await {
-                        for packet in packets {
-                            let any = packet.as_any();
-                            if any.downcast_ref::<PictureLossIndication>().is_some()
-                                || any.downcast_ref::<FullIntraRequest>().is_some()
-                            {
-                                keyframe_flag.store(true, Ordering::Relaxed);
-                            }
-                        }
-                    }
-                });
+                tokio::spawn(watch_keyframes(transceiver.sender().await, keyframe_flag));
+                if let Some(low_transceiver) = &low_transceiver {
+                    tokio::spawn(watch_keyframes(low_transceiver.sender().await, low_keyframe_flag));
+                }
                 let audio_sender = if let (Some(audio_track), Some(audio_transceiver)) =
                     (audio_track, audio_transceiver)
                 {
@@ -274,7 +322,7 @@ impl Publisher {
                 } else {
                     None
                 };
-                let mids = std::iter::once(mid).chain(audio_mid).collect();
+                let mids = std::iter::once(mid).chain(audio_mid).chain(low_mid).collect();
                 Ok::<_, anyhow::Error>((
                     peer,
                     track,
@@ -283,6 +331,8 @@ impl Publisher {
                     video_track,
                     audio_name,
                     mids,
+                    low_track,
+                    low_layer,
                 ))
             })?;
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -303,36 +353,41 @@ impl Publisher {
         let audio_started = Arc::new(AtomicBool::new(false));
         let video_tx = spawn_writer(&runtime, video_sender, 4, video_error.clone(), None);
         let audio_tx = audio_sender.map(|track| spawn_writer(&runtime, track, 16, audio_error.clone(), Some(audio_started.clone())));
+        let low_tx = low_sender.map(|track| spawn_writer(&runtime, track, 2, WriteError::default(), None));
         Ok(Self {
             runtime,
             peer,
             video_tx,
+            low_tx,
             audio_tx,
             video_error,
             audio_error,
             audio_started,
             keyframe_wanted,
             last_keyframe: Mutex::new(None),
+            low_keyframe_wanted,
+            last_low_keyframe: Mutex::new(None),
             api,
             group_id,
             session_id,
             video_track,
             audio_track: audio_name,
+            low: low_layer,
             mids,
         })
     }
 
     /// True when a viewer asked for a fresh keyframe (PLI/FIR). Clears the flag.
     pub fn wants_keyframe(&self) -> bool {
-        if !self.keyframe_wanted.swap(false, Ordering::Relaxed) {
-            return false;
-        }
-        let mut last = self.last_keyframe.lock().unwrap();
-        if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
-            return false;
-        }
-        *last = Some(Instant::now());
-        true
+        keyframe_due(&self.keyframe_wanted, &self.last_keyframe)
+    }
+
+    pub fn wants_low_keyframe(&self) -> bool {
+        keyframe_due(&self.low_keyframe_wanted, &self.last_low_keyframe)
+    }
+
+    pub fn send_low_h264(&self, access_unit: Vec<u8>, frame_duration: Duration) -> bool {
+        self.low_tx.as_ref().is_none_or(|low| low.try_send((access_unit, frame_duration)).is_ok())
     }
 
     /// True when the ICE/DTLS transport is gone; writing samples to it is pointless.
@@ -392,8 +447,32 @@ pub struct AudioPacket {
 #[derive(Clone)]
 struct VideoFeed {
     tx: crossbeam_channel::Sender<Vec<u8>>,
-    ssrc: Arc<AtomicU32>,
     packets: Arc<AtomicU64>,
+    lost: Arc<AtomicU64>,
+    frames: Arc<AtomicU64>,
+    active: Arc<AtomicU64>,
+    links: Arc<AtomicU64>,
+    cancelled: Arc<Mutex<u64>>,
+}
+
+impl VideoFeed {
+    fn take(&self, id: u64) -> bool {
+        let cancelled = self.cancelled.lock().unwrap();
+        if *cancelled == id {
+            return false;
+        }
+        self.active.store(id, Ordering::Relaxed);
+        true
+    }
+
+    fn cancel(&self, id: u64) -> bool {
+        let mut cancelled = self.cancelled.lock().unwrap();
+        if self.active.load(Ordering::Relaxed) >= id {
+            return false;
+        }
+        *cancelled = id;
+        true
+    }
 }
 
 /// One pull of the publisher's video track on its own Realtime session.
@@ -402,6 +481,16 @@ struct VideoLink {
     session_id: String,
     subscription_id: String,
     mids: Vec<String>,
+    ssrc: Arc<AtomicU32>,
+    id: u64,
+    low: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VideoStats {
+    pub packets: u64,
+    pub lost: u64,
+    pub frames: u64,
 }
 
 async fn connect_video(
@@ -409,18 +498,23 @@ async fn connect_video(
     group_id: String,
     publisher_id: String,
     feed: VideoFeed,
+    low: bool,
 ) -> Result<VideoLink> {
     let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
     let peer_weak = Arc::downgrade(&peer);
     let track_feed = feed.clone();
+    let id = feed.links.fetch_add(1, Ordering::Relaxed) + 1;
+    let link_ssrc = Arc::new(AtomicU32::new(0));
+    let track_ssrc = link_ssrc.clone();
     peer.on_track(Box::new(move |track, _, _| {
         let feed = track_feed.clone();
         let peer_weak = peer_weak.clone();
+        let link_ssrc = track_ssrc.clone();
         Box::pin(async move {
             if track.kind() == RTPCodecType::Audio {
                 return;
             }
-            feed.ssrc.store(track.ssrc(), Ordering::Relaxed);
+            link_ssrc.store(track.ssrc(), Ordering::Relaxed);
             if let Some(peer) = peer_weak.upgrade() {
                 let _ = peer
                     .write_rtcp(&[Box::new(PictureLossIndication {
@@ -434,10 +528,39 @@ async fn connect_video(
                 .with_max_time_delay(Duration::from_millis(500));
             let mut last_pli = Instant::now();
             while let Ok((packet, _)) = track.read_rtp().await {
-                feed.packets.fetch_add(1, Ordering::Relaxed);
+                let active = feed.active.load(Ordering::Relaxed);
+                if active > id {
+                    return;
+                }
+                if active == id {
+                    feed.packets.fetch_add(1, Ordering::Relaxed);
+                }
                 builder.push(packet);
                 while let Some(sample) = builder.pop() {
                     let lost = sample.prev_dropped_packets > sample.prev_padding_packets;
+                    match feed.active.load(Ordering::Relaxed) {
+                        active if active > id => return,
+                        active if active == id => {
+                            if lost {
+                                feed.lost.fetch_add(u64::from(sample.prev_dropped_packets - sample.prev_padding_packets), Ordering::Relaxed);
+                            }
+                        }
+                        waiting if waiting == 0 || has_idr(&sample.data) => {
+                            if !feed.take(id) {
+                                return;
+                            }
+                        }
+                        _ => {
+                            if last_pli.elapsed() >= Duration::from_millis(1500) {
+                                last_pli = Instant::now();
+                                if let Some(peer) = peer_weak.upgrade() {
+                                    let _ = peer.write_rtcp(&[Box::new(PictureLossIndication { sender_ssrc: 0, media_ssrc: track.ssrc() })]).await;
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    feed.frames.fetch_add(1, Ordering::Relaxed);
                     if lost && last_pli.elapsed() >= Duration::from_secs(1) {
                         last_pli = Instant::now();
                         if let Some(peer) = peer_weak.upgrade() {
@@ -455,7 +578,7 @@ async fn connect_video(
         })
     }));
     let session = api.realtime_session(&group_id)?;
-    let offer = api.subscribe(&group_id, &session.session_id, &publisher_id)?;
+    let offer = api.subscribe(&group_id, &session.session_id, &publisher_id, low)?;
     // O worker só devolve 200 quando a track de vídeo puxou com sucesso;
     // áudio indisponível segue sem som. SDP ausente = transmissão encerrada.
     let sdp = offer
@@ -464,7 +587,7 @@ async fn connect_video(
         .map(|s| s.sdp.clone())
         .context("a transmissão foi encerrada pelo transmissor ou a resposta não contém SDP")?;
     if let Some(ssrc) = parse_video_ssrc(&sdp) {
-        feed.ssrc.store(ssrc, Ordering::Relaxed);
+        link_ssrc.store(ssrc, Ordering::Relaxed);
     }
     let subscription_id = offer
         .subscription_id
@@ -498,6 +621,9 @@ async fn connect_video(
         session_id: session.session_id,
         subscription_id,
         mids,
+        ssrc: link_ssrc,
+        id,
+        low: low && offer.quality.as_deref() == Some("low"),
     })
 }
 
@@ -508,12 +634,14 @@ fn open_video(
     group_id: &str,
     publisher_id: &str,
     feed: &VideoFeed,
+    low: bool,
 ) -> Result<VideoLink> {
     let link = runtime.block_on(connect_video(
         api.clone(),
         group_id.to_owned(),
         publisher_id.to_owned(),
         feed.clone(),
+        low,
     ))?;
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
@@ -528,7 +656,7 @@ fn open_video(
             _ => std::thread::sleep(Duration::from_millis(25)),
         }
     }
-    let ssrc = feed.ssrc.load(Ordering::Relaxed);
+    let ssrc = link.ssrc.load(Ordering::Relaxed);
     if ssrc != 0 {
         runtime.block_on(link.peer.write_rtcp(&[Box::new(PictureLossIndication {
             sender_ssrc: 0,
@@ -543,6 +671,9 @@ pub struct Subscriber {
     /// `None` while the video is paused (nobody is looking at it); audio keeps playing.
     video_link: Mutex<Option<VideoLink>>,
     feed: VideoFeed,
+    low: AtomicBool,
+    switching: Mutex<()>,
+    stopped: AtomicBool,
     audio_link: Arc<Mutex<AudioState>>,
     api: Api,
     group_id: String,
@@ -552,18 +683,23 @@ pub struct Subscriber {
 }
 
 impl Subscriber {
-    pub fn connect(api: Api, group_id: &str, publisher_id: &str) -> Result<Self> {
+    pub fn connect(api: Api, group_id: &str, publisher_id: &str, low: bool) -> Result<Self> {
         let runtime = Arc::new(rtc_runtime()?);
         let (video_tx, video) = crossbeam_channel::bounded(30);
         let (audio_tx, audio) = crossbeam_channel::bounded(24);
         let feed = VideoFeed {
             tx: video_tx,
-            ssrc: Arc::new(AtomicU32::new(0)),
-            packets: Arc::new(AtomicU64::new(0)),
+            packets: Arc::default(),
+            lost: Arc::default(),
+            frames: Arc::default(),
+            active: Arc::default(),
+            links: Arc::default(),
+            cancelled: Arc::default(),
         };
         let group_id = group_id.to_owned();
         let publisher_id = publisher_id.to_owned();
-        let link = open_video(&runtime, &api, &group_id, &publisher_id, &feed)?;
+        let link = open_video(&runtime, &api, &group_id, &publisher_id, &feed, low)?;
+        let low = link.low;
 
         // Audio rides a second session. It connects in the background so video starts
         // decoding right away instead of overflowing its queue (and losing the first
@@ -599,6 +735,9 @@ impl Subscriber {
             runtime,
             video_link: Mutex::new(Some(link)),
             feed,
+            low: AtomicBool::new(low),
+            switching: Mutex::new(()),
+            stopped: AtomicBool::new(false),
             audio_link,
             api,
             group_id,
@@ -610,8 +749,7 @@ impl Subscriber {
 
     /// Sends a PLI so the publisher regenerates a keyframe (used when decoding stalls).
     pub fn request_keyframe(&self) {
-        let ssrc = self.feed.ssrc.load(Ordering::Relaxed);
-        let Some(peer) = self.video_link.lock().unwrap().as_ref().map(|l| l.peer.clone()) else {
+        let Some((peer, ssrc)) = self.video_link.lock().unwrap().as_ref().map(|l| (l.peer.clone(), l.ssrc.load(Ordering::Relaxed))) else {
             return;
         };
         if ssrc == 0 {
@@ -629,6 +767,40 @@ impl Subscriber {
 
     pub fn video_packets_received(&self) -> u64 {
         self.feed.packets.load(Ordering::Relaxed)
+    }
+
+    pub fn video_stats(&self) -> VideoStats {
+        VideoStats { packets: self.feed.packets.load(Ordering::Relaxed), lost: self.feed.lost.load(Ordering::Relaxed), frames: self.feed.frames.load(Ordering::Relaxed) }
+    }
+
+    pub fn low(&self) -> bool {
+        self.low.load(Ordering::Relaxed)
+    }
+
+    pub fn set_low(&self, low: bool) -> Result<bool> {
+        let _switching = self.switching.lock().unwrap();
+        if self.low() == low || self.stopped.load(Ordering::Relaxed) {
+            return Ok(self.low());
+        }
+        if self.video_paused() {
+            self.low.store(low, Ordering::Relaxed);
+            return Ok(low);
+        }
+        let link = open_video(&self.runtime, &self.api, &self.group_id, &self.publisher_id, &self.feed, low)?;
+        let deadline = Instant::now() + Duration::from_secs(6);
+        while self.feed.active.load(Ordering::Relaxed) < link.id && Instant::now() < deadline && !self.stopped.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let taken = !self.feed.cancel(link.id) && !self.stopped.load(Ordering::Relaxed);
+        if taken {
+            self.low.store(link.low, Ordering::Relaxed);
+        }
+        let unused = if taken { self.video_link.lock().unwrap().replace(link) } else { Some(link) };
+        if let Some(link) = unused {
+            let _ = self.api.pause_subscriber(&self.group_id, &link.session_id, &link.mids, &link.subscription_id, &self.publisher_id);
+            let _ = self.runtime.block_on(link.peer.close());
+        }
+        Ok(self.low())
     }
 
     pub fn video_paused(&self) -> bool {
@@ -649,7 +821,6 @@ impl Subscriber {
             &self.publisher_id,
         );
         let _ = self.runtime.block_on(link.peer.close());
-        self.feed.ssrc.store(0, Ordering::Relaxed);
         api_result.map(|_| ())
     }
 
@@ -658,12 +829,15 @@ impl Subscriber {
         if !self.video_paused() {
             return Ok(());
         }
-        let link = open_video(&self.runtime, &self.api, &self.group_id, &self.publisher_id, &self.feed)?;
+        let link = open_video(&self.runtime, &self.api, &self.group_id, &self.publisher_id, &self.feed, self.low())?;
+        self.low.store(link.low, Ordering::Relaxed);
         *self.video_link.lock().unwrap() = Some(link);
         Ok(())
     }
 
     pub fn stop(&self) -> Result<()> {
+        self.stopped.store(true, Ordering::Relaxed);
+        let _switching = self.switching.lock().unwrap();
         let video = self.video_link.lock().unwrap().take();
         let api_result = match &video {
             Some(link) => self

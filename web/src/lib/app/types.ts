@@ -68,4 +68,5 @@ export interface Features {
   streams: boolean;
   camera?: boolean;
   passive?: boolean;
+  layers?: boolean;
 }

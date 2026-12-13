@@ -23,6 +23,8 @@
   const filterLabel = $derived(id ? filterBadgeLabel(stage.filters.of(id)) : null);
   const drawCount = $derived(id ? stage.draw.count(id) : 0);
   const myDrawCount = $derived(id ? stage.draw.ownCount(id) : 0);
+  const lowLayer = $derived(!isMe && watching && id ? stage.watch.lowLayer(id) : null);
+  const onLow = $derived(!!stage.watch.low[id]);
   const access = $derived(stage.draw.access());
   const allowed = $derived(stage.draw.allowedList());
   const people = $derived.by(() => {
@@ -100,6 +102,21 @@
         stage.draw.clearOwn(id);
         stage.controls.closeMoreMenu();
       })}
+    {/if}
+
+    {#if lowLayer}
+      <div class="sep" style="background:{rgba(p.glass_border)}"></div>
+      <div class="section">
+        <div style="display:flex;align-items:center;gap:7px">
+          <LineIcon name={line.stats} size={13} color={rgb(p.muted)} />
+          <div style="font-size:{ts(11)}px;font-weight:600;color:{rgb(p.muted)}">Qualidade</div>
+        </div>
+        <Segmented items={['Automática', 'Original', 'Econômica']} selected={app.settings.stream_quality ?? 0} onpick={(i) => stage.watch.setQuality(i)} />
+        <div style="font-size:{ts(10.5)}px;line-height:1.35;color:{rgb(p.muted)}">
+          {onLow ? `Assistindo em ${lowLayer.height}p, que pede menos da conexão.` : 'Assistindo na qualidade original.'}
+          {(app.settings.stream_quality ?? 0) === 0 ? 'A automática baixa sozinha quando a conexão falha e volta quando ela melhora.' : ''}
+        </div>
+      </div>
     {/if}
 
     {#if isMe}

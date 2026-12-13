@@ -18,8 +18,9 @@ pub fn share_start(
     audio_processes: Option<Vec<u32>>,
     user_id: String,
     display_name: String,
+    layers: Option<bool>,
 ) -> Result<(), String> {
-    let _ = (group, channel_id, monitor, width, height, fps, audio_processes, user_id, display_name);
+    let _ = (group, channel_id, monitor, width, height, fps, audio_processes, user_id, display_name, layers);
     Err(crate::commands::NOT_ON_PHONE.into())
 }
 

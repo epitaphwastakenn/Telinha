@@ -29,6 +29,7 @@ pub fn share_start(
     audio_processes: Option<Vec<u32>>,
     user_id: String,
     display_name: String,
+    layers: Option<bool>,
 ) -> Result<(), String> {
     let (stop_tx, stop_rx) = bounded(1);
     let (ctrl_tx, ctrl_rx) = crossbeam_channel::unbounded::<ShareControl>();
@@ -60,6 +61,7 @@ pub fn share_start(
             // Always publish an Opus audio track so muting/unmuting or switching audio
             // sources mid-stream works instantaneously for existing viewers.
             let with_audio = true;
+            let low_spec = layers.unwrap_or(false).then(|| sealscreen_engine::realtime::LowSpec::of(width, height, fps));
             let connecting = {
                 let (api, group_id) = (api.clone(), group_id.clone());
                 thread::spawn(move || {
@@ -71,6 +73,7 @@ pub fn share_start(
                         fps,
                         bitrate(width, height, fps, quality),
                         with_audio,
+                        low_spec,
                     )
                     .context("falha ao conectar ao Cloudflare Realtime")
                 })
@@ -127,7 +130,10 @@ pub fn share_start(
                 camera_track: None,
                 camera_width: None,
                 camera_height: None,
+                low: publisher.low.clone(),
             };
+            let mut low_encoder: Option<sealscreen_engine::layers::LowEncoder> = None;
+            let mut low_failed = false;
             let (audio_stop_tx, audio_stop_rx) = bounded::<()>(1);
             let pub_audio = publisher.clone();
             let audio_handle = Some(thread::spawn(move || -> anyhow::Result<()> {
@@ -234,6 +240,11 @@ pub fn share_start(
                                         stream.height = height;
                                         stream.fps = fps;
                                         stream.bitrate_kbps = bitrate(width, height, fps, quality);
+                                        low_encoder = None;
+                                        if let Some(low) = stream.low.as_mut() {
+                                            let spec = sealscreen_engine::realtime::LowSpec::of(width, height, fps);
+                                            (low.width, low.height, low.fps, low.bitrate_kbps) = (spec.width, spec.height, spec.fps, spec.bitrate_kbps);
+                                        }
                                         if activated {
                                             let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
                                             let api_upd = api.clone();
@@ -298,6 +309,28 @@ pub fn share_start(
                                 }
                                 if windows % 15 == 1 {
                                     stream_log(&format!("enviando {:.2} Mbps ({})", bps / 1e6, encoder.describe()));
+                                }
+                            }
+                            if let Some(low) = stream.low.as_ref().filter(|_| !low_failed) {
+                                let sent = (|| -> anyhow::Result<()> {
+                                    if low_encoder.is_none() {
+                                        low_encoder = Some(sealscreen_engine::layers::LowEncoder::new(sealscreen_engine::realtime::LowSpec { width: low.width, height: low.height, fps: low.fps, bitrate_kbps: low.bitrate_kbps }, fps)?);
+                                    }
+                                    let encoder = low_encoder.as_mut().unwrap();
+                                    if publisher.wants_low_keyframe() {
+                                        encoder.force_keyframe();
+                                    }
+                                    if let Some(small) = encoder.encode(&frame)?
+                                        && !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.fps.max(1) as f64))
+                                    {
+                                        encoder.force_keyframe();
+                                    }
+                                    Ok(())
+                                })();
+                                if let Err(error) = sent {
+                                    stream_log(&format!("camada leve desligada: {error:#}"));
+                                    low_failed = true;
+                                    low_encoder = None;
                                 }
                             }
                             if encoded.is_empty() {

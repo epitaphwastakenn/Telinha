@@ -16,6 +16,7 @@ export async function meta(env: Env) {
     streams: !!(env.REALTIME_APP_ID && env.REALTIME_APP_SECRET),
     camera: !!(env.REALTIME_APP_ID && env.REALTIME_APP_SECRET),
     passive: true,
+    layers: !!(env.REALTIME_APP_ID && env.REALTIME_APP_SECRET),
   } };
 }
 

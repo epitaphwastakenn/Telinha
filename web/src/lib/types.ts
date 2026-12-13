@@ -118,6 +118,7 @@ export interface StreamInfo {
   camera_track?: string | null;
   camera_width?: number | null;
   camera_height?: number | null;
+  low?: { track: string; width: number; height: number; fps: number; bitrate_kbps: number } | null;
 }
 
 export interface ChatGif {

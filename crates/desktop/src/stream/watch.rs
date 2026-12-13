@@ -37,7 +37,7 @@ pub fn watch_start(
                 let mut attempt = 0u32;
                 while subscriber.is_none() {
                     let attempt_started = Instant::now();
-                    match sealscreen_engine::realtime::Subscriber::connect(api.clone(), &group_id, &user_id) {
+                    match sealscreen_engine::realtime::Subscriber::connect(api.clone(), &group_id, &user_id, false) {
                         Ok(s) => subscriber = Some(s),
                         Err(e) => {
                             if had_frames || stop_rx.try_recv().is_ok() {

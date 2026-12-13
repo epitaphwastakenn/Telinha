@@ -543,13 +543,14 @@ Content-Type: application/octet-stream").as_bytes());
         height: u32,
         fps: u32,
         bitrate_kbps: u32,
+        low: Option<&LowLayer>,
     ) -> Result<RealtimeAnswer> {
         self.post(
             &format!("/v1/groups/{group_id}/realtime/publish"),
             &serde_json::json!({
                 "session_id": session_id, "session_description": description, "tracks": tracks,
                 "width": width, "height": height, "fps": fps, "bitrate_kbps": bitrate_kbps,
-                "defer_activation": true
+                "defer_activation": true, "low": low
             }),
         )
     }
@@ -578,12 +579,14 @@ Content-Type: application/octet-stream").as_bytes());
         group_id: &str,
         session_id: &str,
         publisher_id: &str,
+        low: bool,
     ) -> Result<RealtimeAnswer> {
         self.post(
             &format!("/v1/groups/{group_id}/realtime/subscribe"),
             &serde_json::json!({
                 "session_id": session_id,
                 "publisher_id": publisher_id,
+                "quality": if low { "low" } else { "high" },
             }),
         )
     }
