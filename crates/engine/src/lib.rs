@@ -8,6 +8,8 @@ pub mod config;
 #[cfg(windows)]
 pub mod gpu;
 #[cfg(windows)]
+pub mod layers;
+#[cfg(windows)]
 pub mod media;
 /// What watched streams sound through: WASAPI on Windows, AAudio on Android.
 #[cfg(windows)]

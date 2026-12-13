@@ -16,6 +16,8 @@ pub struct Features {
     pub camera: bool,
     #[serde(default)]
     pub passive: bool,
+    #[serde(default)]
+    pub layers: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

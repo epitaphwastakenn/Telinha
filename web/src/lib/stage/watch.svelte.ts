@@ -8,6 +8,7 @@ import type { Stage } from './stage.svelte';
 export class WatchStore {
   viewers: Record<string, RtcViewer> = {};
   away = $state(false);
+  low = $state<Record<string, boolean>>({});
   private visibleBits: Record<string, number> = {};
   private sayTimer: ReturnType<typeof setInterval> | null = null;
   private said = new Set<string>();
@@ -72,10 +73,26 @@ export class WatchStore {
       onEnded: (error) => {
         if (this.viewers[userId] === viewer) this.ended(userId, error);
       },
+      quality: () => app.settings.stream_quality ?? 0,
+      hasLow: () => !!this.lowLayer(userId),
+      onQuality: (low) => {
+        if (this.viewers[userId] === viewer) this.low[userId] = low;
+      },
     });
     this.viewers[userId] = viewer;
     this.stage.video.startStats();
     this.updateVisibility();
+  }
+
+  lowLayer(user: string) {
+    const room = app.rooms.watchRooms[user];
+    return (room ? app.rooms.streams[room] : undefined)?.find((s) => s.user_id === user)?.low ?? null;
+  }
+
+  setQuality(mode: number) {
+    app.settings.stream_quality = mode;
+    app.saveSettings();
+    for (const viewer of Object.values(this.viewers)) viewer.syncQuality();
   }
 
   say(only?: string) {
@@ -154,6 +171,7 @@ export class WatchStore {
     const viewer = this.viewers[user];
     if (!viewer) return false;
     delete this.viewers[user];
+    delete this.low[user];
     this.live.delete(user);
     this.say();
     viewer.stop(paused);

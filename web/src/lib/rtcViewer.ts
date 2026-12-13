@@ -16,6 +16,9 @@ export interface RtcViewerOptions {
   onStream: (stream: MediaStream | null) => void;
   onFirstFrame?: () => void;
   onEnded?: (error: string | null) => void;
+  quality?: () => number;
+  hasLow?: () => boolean;
+  onQuality?: (low: boolean) => void;
 }
 
 export interface RtcViewer {
@@ -23,6 +26,7 @@ export interface RtcViewer {
   setVolume(volume: number): void;
   notifyFirstFrame(): void;
   getStats(): Promise<RtcStats | null>;
+  syncQuality(): void;
   stop(paused?: boolean): void;
 }
 
@@ -30,6 +34,7 @@ interface RtcSubscribeResult {
   sdp: string;
   subscription_id: string;
   mids: string[];
+  low?: boolean;
 }
 
 interface Link {
@@ -37,6 +42,7 @@ interface Link {
   sessionId: string;
   subscriptionId: string;
   mids: string[];
+  low: boolean;
 }
 
 export const iceConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
@@ -44,6 +50,10 @@ const firstFrameMs = 6000;
 const connectWindowMs = 60_000;
 const resumeEveryMs = 3000;
 const disconnectGraceMs = 5000;
+const qualityEveryMs = 2000;
+const qualityHoldMs = 20_000;
+const qualityHoldMaxMs = 300_000;
+const switchWaitMs = 8000;
 
 export function waitIceGathering(pc: RTCPeerConnection, timeoutMs = 1200): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
@@ -121,7 +131,7 @@ export function watchCamera(room: string, user: string, onStream: (stream: Media
       const offer = await invoke<RtcSubscribeResult | null>('rtc_subscribe_camera', { room, sessionId, publisherId: user });
       if (!offer) throw new Error('câmera indisponível');
       const pc = new RTCPeerConnection(iceConfig);
-      const mine: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids };
+      const mine: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids, low: false };
       link = mine;
       if (stopped) {
         close();
@@ -177,6 +187,25 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
   let audioLimiter: DynamicsCompressorNode | null = null;
   let audioStateUnsub: (() => void) | null = null;
   let owedUnwatched = false;
+
+  let low = false;
+  let lowMissing = false;
+  let switching = false;
+  let switchedAt = 0;
+  let qualityTimer: ReturnType<typeof setInterval> | null = null;
+  let lossPrev: { pc: RTCPeerConnection; received: number; lost: number; nacks: number } | null = null;
+  let shown: MediaStream | null = null;
+  let badWindows = 0;
+  let steadyAt = 0;
+  let holdMs = qualityHoldMs;
+  let raisedAt = 0;
+
+  const show = (stream: MediaStream | null) => {
+    shown = stream;
+    opts.onStream(stream);
+  };
+  const canLow = () => !lowMissing && !!opts.hasLow?.();
+  const mode = () => opts.quality?.() ?? 1;
 
   const closeLink = (link: Link, paused: boolean) => {
     try {
@@ -263,14 +292,14 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     };
   };
 
-  const openVideo = async (gen: number): Promise<Link> => {
+  const openVideo = async (gen: number, wantLow: boolean, sink: (stream: MediaStream) => void = show): Promise<Link> => {
     const sessionId = await invoke<string>('rtc_session', { room });
-    const offer = await invoke<RtcSubscribeResult>('rtc_subscribe', { room, sessionId, publisherId: user, owner });
+    const offer = await invoke<RtcSubscribeResult>('rtc_subscribe', { room, sessionId, publisherId: user, owner, low: wantLow });
     const pc = new RTCPeerConnection(iceConfig);
-    const link: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids };
+    const link: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids, low: !!offer.low };
     pc.ontrack = (e) => {
       if (stopped || gen !== generation || e.track.kind !== 'video') return;
-      opts.onStream(e.streams[0] ?? new MediaStream([e.track]));
+      sink(e.streams[0] ?? new MediaStream([e.track]));
     };
     try {
       await answerOffer(pc, offer.sdp, room, sessionId);
@@ -280,6 +309,137 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
       throw e;
     }
     return link;
+  };
+
+  const settle = (link: Link, wanted: boolean) => {
+    if (wanted && !link.low) lowMissing = true;
+    lossPrev = null;
+    badWindows = 0;
+    steadyAt = performance.now();
+    if (low !== link.low) {
+      low = link.low;
+      opts.onQuality?.(low);
+    }
+  };
+
+  const firstPicture = (stream: MediaStream, until: number) =>
+    new Promise<HTMLVideoElement | null>((resolve) => {
+      const el = document.createElement('video');
+      el.muted = true;
+      el.playsInline = true;
+      el.srcObject = stream;
+      let done = false;
+      const finish = (ok: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (!ok) el.srcObject = null;
+        resolve(ok ? el : null);
+      };
+      const timer = setTimeout(() => finish(false), Math.max(0, until - performance.now()));
+      if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(() => finish(true));
+      else (el as HTMLVideoElement).addEventListener('loadeddata', () => finish(true), { once: true });
+      void el.play().catch(() => {});
+    });
+
+  const switchQuality = async (wantLow: boolean) => {
+    const from = video;
+    if (stopped || switching || connecting || videoPaused || !from || !firstFrameReceived || from.low === wantLow) return;
+    switching = true;
+    switchedAt = performance.now();
+    const gen = generation;
+    const until = performance.now() + switchWaitMs;
+    let next: Link | null = null;
+    let warm: HTMLVideoElement | null = null;
+    try {
+      let arrived: (stream: MediaStream) => void = () => {};
+      const arriving = new Promise<MediaStream>((resolve) => (arrived = resolve));
+      next = await openVideo(gen, wantLow, arrived);
+      const current = () => !stopped && gen === generation && video === from && !videoPaused;
+      if (!current() || next.low !== wantLow) {
+        if (wantLow && !next.low) lowMissing = true;
+        return;
+      }
+      const stream = await Promise.race([arriving, sleep(switchWaitMs).then(() => null)]);
+      warm = stream ? await firstPicture(stream, until) : null;
+      if (!stream || !warm || !current()) return;
+      const link = next;
+      next = null;
+      generation++;
+      clearVideoTimers();
+      video = link;
+      lastVideo = link;
+      prevStats = null;
+      const track = stream.getVideoTracks()[0];
+      if (shown && track) {
+        const old = shown.getVideoTracks();
+        shown.addTrack(track);
+        for (const gone of old) shown.removeTrack(gone);
+      } else {
+        show(stream);
+      }
+      settle(link, wantLow);
+      armWatchdog(generation, link.pc);
+      closeLink(from, true);
+    } catch (e) {
+      console.warn('rtc quality', e);
+    } finally {
+      if (warm) setTimeout(() => (warm!.srcObject = null), 1000);
+      if (next) {
+        if (stopped) closeLate(next);
+        else closeLink(next, true);
+      }
+      switching = false;
+    }
+  };
+
+  const watchQuality = async () => {
+    const link = video;
+    if (stopped || switching || connecting || videoPaused || !link || !firstFrameReceived) return;
+    const chosen = mode();
+    if (chosen !== 0) {
+      const wantLow = chosen === 2 && canLow();
+      if (link.low !== wantLow && performance.now() - switchedAt >= 3000) void switchQuality(wantLow);
+      return;
+    }
+    if (!link.low && !canLow()) return;
+    let stat: RTCInboundRtpStreamStats | null = null;
+    try {
+      stat = inboundVideo(await link.pc.getStats());
+    } catch {}
+    if (!stat || video !== link) return;
+    const now = performance.now();
+    const received = stat.packetsReceived ?? 0;
+    const lost = stat.packetsLost ?? 0;
+    const nacks = stat.nackCount ?? 0;
+    const prev = lossPrev;
+    lossPrev = { pc: link.pc, received, lost, nacks };
+    if (!prev || prev.pc !== link.pc) return;
+    const gone = Math.max(0, lost - prev.lost);
+    const got = Math.max(0, received - prev.received);
+    const asked = Math.max(0, nacks - prev.nacks);
+    if ((gone > 0 && gone * 20 >= gone + got) || (asked >= 5 && asked * 10 >= got)) {
+      badWindows++;
+      steadyAt = now;
+    } else {
+      badWindows = 0;
+    }
+    if (link.low) {
+      if (now - steadyAt < holdMs) return;
+      raisedAt = now;
+      steadyAt = now;
+      void switchQuality(false);
+      return;
+    }
+    if (badWindows >= 2) {
+      badWindows = 0;
+      if (raisedAt && now - raisedAt < 30_000) holdMs = Math.min(holdMs * 2, qualityHoldMaxMs);
+      raisedAt = 0;
+      void switchQuality(true);
+    } else if (raisedAt && now - raisedAt >= 90_000) {
+      raisedAt = 0;
+      holdMs = qualityHoldMs;
+    }
   };
 
   const connectVideo = async () => {
@@ -293,7 +453,8 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
       for (;;) {
         const attemptAt = performance.now();
         try {
-          const link = await openVideo(gen);
+          const wantLow = canLow() && (mode() === 2 || (mode() === 0 && low));
+          const link = await openVideo(gen, wantLow);
           if (stopped || gen !== generation) {
             if (stopped) closeLate(link);
             else closeLink(link, true);
@@ -301,6 +462,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
           }
           video = link;
           lastVideo = link;
+          settle(link, wantLow);
           armWatchdog(gen, link.pc);
           return;
         } catch (e) {
@@ -410,7 +572,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
         const offer = await invoke<RtcSubscribeResult | null>('rtc_subscribe_audio', { room, sessionId, publisherId: user });
         if (!offer) return;
         const pc = new RTCPeerConnection(iceConfig);
-        link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids };
+        link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids, low: false };
         if (stopped) {
           closeLate(link);
           return;
@@ -452,7 +614,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     prevStats = null;
     videoPaused = true;
     closeLink(link, true);
-    opts.onStream(null);
+    show(null);
   };
 
   const resumeVideo = () => {
@@ -473,6 +635,8 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     clearVideoTimers();
     for (const t of [pauseTimer, resumeTimer, retryTimer]) if (t) clearTimeout(t);
     pauseTimer = resumeTimer = retryTimer = null;
+    if (qualityTimer) clearInterval(qualityTimer);
+    qualityTimer = null;
     detachAudio();
     const v = video;
     const a = audio;
@@ -554,11 +718,16 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
       }
       return { fps: Math.round(fps), mbps, width: stat.frameWidth ?? 0, height: stat.frameHeight ?? 0 };
     },
+    syncQuality() {
+      void watchQuality();
+    },
     stop(paused = false) {
       if (stopped) return;
       stopAll(paused);
     },
   };
+
+  if (opts.quality) qualityTimer = setInterval(() => void watchQuality(), qualityEveryMs);
 
   void connectVideo();
   if (!opts.skipAudio) void connectAudio();

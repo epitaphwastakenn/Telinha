@@ -39,6 +39,9 @@ openh264 = "0.9.8"
 [target.'cfg(target_os = "android")'.dependencies]
 cpal = "0.15"
 
+[dev-dependencies]
+tokio = { version = "1.48", features = ["net", "io-util"] }
+
 [[example]]
 name = "capture_test"
 path = "examples/capture_test.rs"

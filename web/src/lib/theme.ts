@@ -212,6 +212,7 @@ export interface Settings {
   background_keep: boolean;
   share_hide_previews: boolean;
   stream_stats: boolean;
+  stream_quality: number;
   stream_levels: Record<string, number>;
   stream_silenced: Record<string, boolean>;
   last_share_monitor: string | null;
@@ -248,7 +249,7 @@ export function defaultSettings(): Settings {
     auto_theme: false, ambient_level: 2, shortcuts: {}, show_stage_annotations: true, show_screen_annotations: true, show_annotation_labels: true, ping_sound: true, annotation_color: null, ping_style: 0, laser_style: 0, annotation_size: 1, ping_duration: 1,
   laser_trail_length: 1, muted_rooms: {}, dnd_until: null, close_to_tray: true, tray_hint_shown: false,
     pinned_dms: [], group_order: [], first_steps_hidden: false, stage_chat: false, live_alerts: true, background_keep: false, share_hide_previews: true,
-    stream_stats: false, stream_levels: {}, stream_silenced: {}, last_share_monitor: null,
+    stream_stats: false, stream_quality: 0, stream_levels: {}, stream_silenced: {}, last_share_monitor: null,
     ambilight: true, ambilight_intensity: 105, ambilight_mode: 0, ambilight_bleed: true,
     weather_mode: 0, weather_amount: 50, weather_speed: 80,
     show_floating_reactions: true, stream_filters: {}, share_quality: 0, draw_access: 0, draw_allowed: [],

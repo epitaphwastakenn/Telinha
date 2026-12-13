@@ -306,6 +306,8 @@ pub struct RealtimeAnswer {
         deserialize_with = "deserialize_opt_string"
     )]
     pub subscription_id: Option<String>,
+    #[serde(default)]
+    pub quality: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -339,6 +341,17 @@ pub struct StreamInfo {
     pub camera_width: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low: Option<LowLayer>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct LowLayer {
+    pub track: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate_kbps: u32,
 }
 
 /// A GIF attached to a chat message.

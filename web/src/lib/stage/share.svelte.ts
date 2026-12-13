@@ -235,6 +235,7 @@ export class ShareStore {
       channelId,
       userId: user.id,
       displayName: user.display_name,
+      layers: !!app.info.features.layers,
     }).catch((e) => this.failed(String(e)));
     animating();
   }

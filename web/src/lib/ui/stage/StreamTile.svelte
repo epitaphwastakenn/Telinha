@@ -88,6 +88,7 @@
   const myDrawCount = $derived(stage.draw.ownCount(id));
   const activeBrushColor = $derived(stage.draw.effectiveColor(id));
   const stats = $derived(app.settings.stream_stats ? stage.video.stats[id] : undefined);
+  const onLow = $derived(!!stage.watch.low[id]);
   const shutter = $derived(stage.video.shutter?.id === id ? stage.video.shutter.at : null);
   const dims = $derived(stage.video.dims[id]);
   const frameSize = $derived(frame instanceof ImageBitmap && frame.width > 0 && frame.height > 0 ? { w: frame.width, h: frame.height } : frame instanceof MediaStream && dims && dims.w > 0 && dims.h > 0 ? dims : null);
@@ -220,6 +221,9 @@
       <div class="pill stats" style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.62)};font-size:{ts(10)}px;font-weight:600">
         {frameSize ? `${frameSize.w}×${frameSize.h} · ` : ''}{stats.fps} FPS · {stats.mbps.toFixed(1)} Mbps
       </div>
+    {/if}
+    {#if onLow && frame}
+      <div class="pill" use:tip={'Conexão fraca ou modo econômico: a imagem vem em resolução menor'} style="border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(9.5)}px;font-weight:600">Econômica</div>
     {/if}
     {#if viewers > 0}
       <div class="pill viewers" use:tip={`Assistindo: ${stage.tiles.viewerNames(id).join(', ')}`} style="gap:4px;border-radius:{rad(5)}px;background:{withAlpha(0, 0.5)};font-size:{ts(10)}px;font-weight:600">

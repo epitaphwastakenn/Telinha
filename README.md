@@ -3,6 +3,7 @@
 Telinha é um app de transmissão de tela e chat para grupos fechados de amigos. Cada comunidade roda na conta da Cloudflare de quem a criou: não existe servidor central, e nada do que você faz passa pela conta de outra pessoa.
 
 - **Transmissão de tela** com som, em WebRTC (H.264 + Opus) pelo Cloudflare Realtime.
+- **Qualidade que se adapta**: a tela vai em duas resoluções, e quem está com a conexão ruim passa sozinho para a menor em vez de travar (dá para fixar a original ou a econômica no menu da transmissão).
 - **Câmera** no computador e no celular: sozinha, como uma transmissão, ou numa bolha sobre a tela compartilhada, que cada pessoa move, redimensiona ou recolhe do seu jeito.
 - **Grupos** com canais de texto e palcos, cargos, convites e conversas privadas entre amigos.
 - **Chat** com respostas, reações, emojis, GIFs do Klipy e imagens (opcionais).
@@ -80,7 +81,15 @@ $env:SEALSCREEN_API_URL = 'http://127.0.0.1:8787'
 cargo run -p telinha-desktop
 ```
 
-Contas, grupos e chat funcionam localmente. Vídeo e áudio exigem um app real do Cloudflare Realtime.
+Contas, grupos e chat funcionam localmente. Vídeo e áudio exigem um app real do Cloudflare Realtime, ou o SFU de teste que vem no repositório:
+
+```powershell
+cargo run -p sealscreen-engine --example mini_sfu -- 8899
+```
+
+e, no comando do servidor acima, acrescente `--var REALTIME_API:http://127.0.0.1:8899/v1`.
+
+Ele imita só o que o Telinha usa do Realtime. `PUT /v1/apps/local/sessions/loss/10` faz o SFU descartar 10% dos pacotes, para ver a qualidade automática agir. O exemplo `stream_probe` transmite e assiste sem abrir o app.
 
 - `web/`: a interface (Svelte 5 + TypeScript). `npm run check` e `npm test`.
 - `crates/desktop/`: o app Tauri. O `build.rs` empacota o Worker com o esbuild e o embute no executável.

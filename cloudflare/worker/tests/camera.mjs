@@ -138,13 +138,52 @@ try {
   await close(alone, { publishing: true });
   assert.equal(stream(), null);
 
+  const layered = await session(bia);
+  const low = { track: "screen-low", width: 854, height: 480, fps: 30, bitrate_kbps: 800 };
+  const both = [{ mid: "0", kind: "video", track_name: "screen-3" }, { mid: "1", kind: "video", track_name: "screen-low" }];
+  await api(`${room}/realtime/publish`, bia.token, "POST", { session_id: layered, session_description: offer, tracks: both,
+    width: 1920, height: 1080, fps: 60, bitrate_kbps: 6000, defer_activation: true, low });
+  assert.equal(stream(), null);
+  const mids = () => sql(`SELECT kind, mid FROM published_track_mids WHERE user_id = '${bia.user.id}' ORDER BY kind`);
+  assert.deepEqual(mids(), [{ kind: "video", mid: "0" }, { kind: "video_low", mid: "1" }]);
+  const activation = { session_id: layered, video_track: "screen-3", width: 1920, height: 1080, fps: 60, bitrate_kbps: 6000, channel_id: stage.id };
+  await api(`${room}/realtime/activate`, bia.token, "POST", { ...activation, low });
+  live = stream();
+  assert.equal(live.video_track, "screen-3");
+  assert.deepEqual(live.metadata.low, low);
+  viewer = await session(ana);
+  pulled = await api(`${room}/realtime/subscribe`, ana.token, "POST", { session_id: viewer, publisher_id: bia.user.id });
+  assert.equal(pulled.quality, "high");
+  assert.deepEqual(calls.at(-1).input.tracks, [{ location: "remote", sessionId: layered, trackName: "screen-3" }]);
+  viewer = await session(ana);
+  pulled = await api(`${room}/realtime/subscribe`, ana.token, "POST", { session_id: viewer, publisher_id: bia.user.id, quality: "low" });
+  assert.equal(pulled.quality, "low");
+  assert.deepEqual(calls.at(-1).input.tracks, [{ location: "remote", sessionId: layered, trackName: "screen-low" }]);
+  await api(`${room}/realtime/activate`, bia.token, "POST", { ...activation, low: { ...low, bitrate_kbps: 90_000 } });
+  assert.equal(stream().metadata.low, undefined);
+  viewer = await session(ana);
+  pulled = await api(`${room}/realtime/subscribe`, ana.token, "POST", { session_id: viewer, publisher_id: bia.user.id, quality: "low" });
+  assert.equal(pulled.quality, "high");
+  await close(layered, { publishing: true });
+  assert.equal(stream(), null);
+
+  const plain = await session(bia);
+  await api(`${room}/realtime/publish`, bia.token, "POST", { session_id: plain, session_description: offer,
+    tracks: [{ mid: "0", kind: "video", track_name: "screen-4" }], width: 1280, height: 720, fps: 30, bitrate_kbps: 2500, defer_activation: true });
+  assert.deepEqual(mids(), [{ kind: "video", mid: "0" }]);
+  await api(`${room}/realtime/activate`, bia.token, "POST", { session_id: plain, video_track: "screen-4", width: 1280, height: 720, fps: 30,
+    bitrate_kbps: 2500, channel_id: stage.id, low });
+  assert.equal(stream().metadata.low, undefined);
+  await close(plain, { publishing: true });
+  assert.equal(stream(), null);
+
   const role = (await api(`${room}/roles`, ana.token, "POST", { name: "Elenco", color: null }, 201)).role;
   await api(`${room}/channels/${stage.id}`, ana.token, "PATCH", { restricted: true, roles: [role.id] });
   await turnOn("cam-4", 403);
   assert.equal(stream(), null);
   assert.deepEqual(cameras(), []);
 
-  console.log("camera: ok");
+  console.log("camera and layers: ok");
 } finally {
   sfu.close();
 }

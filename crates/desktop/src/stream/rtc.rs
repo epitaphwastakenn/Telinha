@@ -5,6 +5,7 @@ pub struct RtcSubscribeResult {
     pub sdp: String,
     pub subscription_id: String,
     pub mids: Vec<String>,
+    pub low: bool,
 }
 
 async fn blocking<T: Send + 'static>(call: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
@@ -15,7 +16,8 @@ fn subscribe_result(offer: sealscreen_cloud::RealtimeAnswer) -> Result<Option<Rt
     let Some(description) = offer.session_description else { return Ok(None) };
     let subscription_id = offer.subscription_id.ok_or("assinatura Realtime ausente")?;
     let mids = offer.tracks.iter().filter_map(|t| t.mid.clone()).collect();
-    Ok(Some(RtcSubscribeResult { sdp: description.sdp, subscription_id, mids }))
+    let low = offer.quality.as_deref() == Some("low");
+    Ok(Some(RtcSubscribeResult { sdp: description.sdp, subscription_id, mids, low }))
 }
 
 fn remember(streams: &Streams, session_id: String, room: String, publisher_id: String, owner: String, result: &RtcSubscribeResult) {
@@ -37,10 +39,11 @@ pub async fn rtc_subscribe(
     session_id: String,
     publisher_id: String,
     owner: String,
+    low: Option<bool>,
 ) -> Result<RtcSubscribeResult, String> {
     let api = state.api();
     let (r, s, p) = (room.clone(), session_id.clone(), publisher_id.clone());
-    let offer = blocking(move || api.subscribe(&r, &s, &p)).await?;
+    let offer = blocking(move || api.subscribe(&r, &s, &p, low.unwrap_or(false))).await?;
     let result = subscribe_result(offer)?.ok_or("a transmissão foi encerrada pelo transmissor ou a resposta não contém SDP")?;
     remember(&streams, session_id, room, publisher_id, owner, &result);
     Ok(result)

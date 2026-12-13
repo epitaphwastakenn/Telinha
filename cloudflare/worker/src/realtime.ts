@@ -51,6 +51,25 @@ export async function newSession({ env, user }: UserCall, groupId: string) {
   return json(data, 201);
 }
 
+interface LowLayer {
+  track: string;
+  width: number;
+  height: number;
+  fps: number;
+  bitrate_kbps: number;
+}
+
+function lowLayer(value: unknown): LowLayer | undefined {
+  const low = value as Partial<LowLayer> | null | undefined;
+  if (!low || typeof low.track !== "string" || !low.track || low.track.length > 128) return undefined;
+  if (!cameraSize(low.width) || !cameraSize(low.height) || ![15, 30].includes(low.fps as number)) return undefined;
+  if (typeof low.bitrate_kbps !== "number" || low.bitrate_kbps < 100 || low.bitrate_kbps > 3_000) return undefined;
+  return { track: low.track, width: low.width!, height: low.height!, fps: low.fps!, bitrate_kbps: Math.round(low.bitrate_kbps) };
+}
+
+const lowMid = (env: Env, userId: string) =>
+  env.DB.prepare("SELECT mid FROM published_track_mids WHERE user_id=? AND kind='video_low'").bind(userId).first<{ mid: string }>();
+
 interface PublishInput {
   session_id: string;
   session_description: { sdp: string; type: "offer" };
@@ -61,6 +80,7 @@ interface PublishInput {
   bitrate_kbps: number;
   defer_activation?: boolean;
   channel_id?: string | null;
+  low?: LowLayer | null;
 }
 
 export async function publish({ request, env, user }: UserCall, groupId: string) {
@@ -73,24 +93,29 @@ export async function publish({ request, env, user }: UserCall, groupId: string)
     sessionDescription: input.session_description, tracks,
   });
   if (!response.ok) return json(data, response.status);
-  const video = input.tracks.find(track => track.kind === "video")?.track_name;
+  const failed = (name?: string) => (data.tracks ?? []).some((track: { trackName?: string; errorCode?: string }) =>
+    track.trackName === name && track.errorCode);
+  const wanted = lowLayer(input.low);
+  const low = wanted && input.tracks.some(track => track.kind === "video" && track.track_name === wanted.track) && !failed(wanted.track)
+    ? wanted : undefined;
+  const video = input.tracks.find(track => track.kind === "video" && track.track_name !== wanted?.track)?.track_name;
   const audioName = input.tracks.find(track => track.kind === "audio")?.track_name;
   if (!video) return error("track de vídeo ausente");
-  const audioFailed = (data.tracks ?? []).some((track: { trackName?: string; errorCode?: string }) =>
-    track.trackName === audioName && track.errorCode);
-  const audio = audioName && !audioFailed ? audioName : undefined;
+  const audio = audioName && !failed(audioName) ? audioName : undefined;
   if (audioName && !audio) console.error(`publish audio track failed: ${JSON.stringify(data).slice(0, 800)}`);
-  if (!audio) {
-    await env.DB.prepare("DELETE FROM published_track_mids WHERE user_id=? AND kind='audio'").bind(user.id).run();
-  }
-  await env.DB.batch(input.tracks
-    .filter(track => track.kind !== "audio" || audio)
-    .map(track => env.DB.prepare(`INSERT INTO published_track_mids VALUES (?, ?, ?)
-    ON CONFLICT(user_id, kind) DO UPDATE SET mid=excluded.mid`).bind(user.id, track.kind, track.mid)));
+  const kind = (track: { kind: string; track_name: string }) => track.track_name === wanted?.track ? "video_low" : track.kind;
+  await env.DB.batch([
+    ...[!audio && "audio", !low && "video_low"].filter(Boolean)
+      .map(gone => env.DB.prepare("DELETE FROM published_track_mids WHERE user_id=? AND kind=?").bind(user.id, gone)),
+    ...input.tracks
+      .filter(track => kind(track) === "video" || (kind(track) === "audio" && audio) || (kind(track) === "video_low" && low))
+      .map(track => env.DB.prepare(`INSERT INTO published_track_mids VALUES (?, ?, ?)
+    ON CONFLICT(user_id, kind) DO UPDATE SET mid=excluded.mid`).bind(user.id, kind(track), track.mid)),
+  ]);
   if (!input.defer_activation) {
     const metadata = { user_id: user.id, display_name: user.display_name, session_id: input.session_id,
       video_track: video, audio_track: audio, width: input.width, height: input.height,
-      fps: input.fps, bitrate_kbps: input.bitrate_kbps };
+      fps: input.fps, bitrate_kbps: input.bitrate_kbps, low };
     const saved = await saveStream(env, groupId, user, metadata, input.channel_id);
     if (saved instanceof Response) return saved;
   }
@@ -101,7 +126,7 @@ export async function publish({ request, env, user }: UserCall, groupId: string)
 /// first for apps before 0.6.3; none in a private conversation), if the user may stream there.
 async function saveStream(env: Env, groupId: string, user: User, stream: {
   session_id: string; video_track: string; audio_track?: string; width: number; height: number;
-  fps: number; bitrate_kbps: number; user_id: string; display_name: string; camera_only?: boolean;
+  fps: number; bitrate_kbps: number; user_id: string; display_name: string; camera_only?: boolean; low?: LowLayer;
 }, channelId?: string | null) {
   const access = await channelAccess(env, groupId, user.id, channelId, "stream");
   if (!access) return error("canal de transmissão não encontrado", 404);
@@ -127,15 +152,17 @@ async function saveStream(env: Env, groupId: string, user: User, stream: {
 
 export async function activate({ request, env, user }: UserCall, groupId: string) {
   const input = await body<{ session_id: string; video_track: string; audio_track?: string;
-    width: number; height: number; fps: number; bitrate_kbps: number; channel_id?: string | null }>(request);
+    width: number; height: number; fps: number; bitrate_kbps: number; channel_id?: string | null; low?: LowLayer | null }>(request);
   if (!await owns(env, input.session_id, groupId, user.id)) return error("sessão inválida", 403);
   const audioMid = input.audio_track
     ? await env.DB.prepare("SELECT mid FROM published_track_mids WHERE user_id=? AND kind='audio'").bind(user.id).first()
     : null;
+  const wanted = lowLayer(input.low);
+  const low = wanted && await lowMid(env, user.id) ? wanted : undefined;
   const { channel_id, ...stream } = input;
   const saved = await saveStream(env, groupId, user, { session_id: stream.session_id, video_track: stream.video_track,
     audio_track: audioMid ? stream.audio_track : undefined, width: stream.width, height: stream.height, fps: stream.fps,
-    bitrate_kbps: stream.bitrate_kbps, user_id: user.id, display_name: user.display_name }, channel_id);
+    bitrate_kbps: stream.bitrate_kbps, user_id: user.id, display_name: user.display_name, low }, channel_id);
   return saved instanceof Response ? saved : json(saved);
 }
 
@@ -150,17 +177,20 @@ export async function ready({ request, env, user }: UserCall, groupId: string) {
 interface SubscribeInput {
   session_id: string;
   publisher_id: string;
+  quality?: "low" | "high";
 }
 
 export async function subscribe({ request, env, user }: UserCall, groupId: string) {
   const input = await body<SubscribeInput>(request);
   if (!await owns(env, input.session_id, groupId, user.id)) return error("sessão inválida", 403);
-  const stream = await env.DB.prepare("SELECT session_id, video_track, audio_track, bitrate_kbps FROM published_streams WHERE user_id = ? AND group_id = ?")
-    .bind(input.publisher_id, groupId).first<{ session_id: string; video_track: string; audio_track?: string; bitrate_kbps: number }>();
-  if (!stream) {
+  const live = await env.DB.prepare("SELECT session_id, video_track, audio_track, bitrate_kbps, metadata FROM published_streams WHERE user_id = ? AND group_id = ?")
+    .bind(input.publisher_id, groupId).first<{ session_id: string; video_track: string; audio_track?: string; bitrate_kbps: number; metadata: string }>();
+  if (!live) {
     await env.DB.prepare("DELETE FROM realtime_sessions WHERE id = ? AND user_id = ?").bind(input.session_id,user.id).run();
     return error("transmissão não encontrada", 404);
   }
+  const low = input.quality === "low" ? lowLayer(JSON.parse(live.metadata).low) : undefined;
+  const stream = low ? { ...live, video_track: low.track, bitrate_kbps: low.bitrate_kbps } : live;
   const subscriptionId = crypto.randomUUID();
   const stopUsage = () => usageCall(env, "stop", { id: subscriptionId, group_id: groupId });
   const usageResponse = await usageCall(env, "start", { id: subscriptionId, group_id: groupId, bitrate_bps: stream.bitrate_kbps * 1000 });
@@ -201,7 +231,7 @@ export async function subscribe({ request, env, user }: UserCall, groupId: strin
   await env.DB.prepare("INSERT INTO realtime_subscriptions VALUES (?, ?, ?, ?, ?)")
     .bind(subscriptionId, groupId, user.id, input.session_id, JSON.stringify(mids)).run();
   await roomEvent(env, groupId, { type: "stream.watched", user_id: user.id, target: input.publisher_id });
-  return json({ ...data, subscription_id: subscriptionId });
+  return json({ ...data, subscription_id: subscriptionId, quality: low ? "low" : "high" });
 }
 
 interface CameraInput {
