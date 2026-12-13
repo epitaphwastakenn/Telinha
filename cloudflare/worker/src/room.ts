@@ -17,7 +17,7 @@ interface StreamInfo {
   camera_width?: number;
   camera_height?: number;
 }
-interface Attachment { user_id: string; group_id: string; last_seen: number; watching?: string[] }
+interface Attachment { user_id: string; group_id: string; last_seen: number; watching?: string[]; passive?: boolean }
 type Watching = Record<string, string[]>;
 interface Pending { group_id: string; deadline: number }
 interface StoredStroke {
@@ -34,6 +34,7 @@ type Message = Record<string, unknown>;
 
 const cleanupGraceMs = 60_000;
 const heartbeatTimeoutMs = 60_000;
+const passiveTimeoutMs = 20 * 60_000;
 const seenEveryMs = 10_000;
 const maxStrokesPerStream = 120;
 const maxPtsPerStroke = 1200;
@@ -135,7 +136,9 @@ export class Room implements DurableObject {
   private online() {
     return new Set(this.state.getWebSockets()
       .filter(socket => socket.readyState === WebSocket.OPEN)
-      .map(socket => (socket.deserializeAttachment() as Attachment).user_id));
+      .map(socket => socket.deserializeAttachment() as Attachment)
+      .filter(attachment => !attachment.passive)
+      .map(attachment => attachment.user_id));
   }
 
   private lastSeen(socket: WebSocket, attachment: Attachment) {
@@ -220,9 +223,10 @@ export class Room implements DurableObject {
     const userId = request.headers.get("x-user-id")!;
     const groupId = request.headers.get("x-group-id")!;
     const name = request.headers.get("x-display-name")!;
-    if (this.pending[userId]) { delete this.pending[userId]; await storage.put("pending", this.pending); }
+    const passive = request.headers.get("x-passive") === "1";
+    if (!passive && this.pending[userId]) { delete this.pending[userId]; await storage.put("pending", this.pending); }
     // Reconexões (x-resume) preservam a mídia ativa; só um app recém-aberto limpa restos de sessões antigas.
-    if (request.headers.get("x-resume") !== "1") {
+    if (!passive && request.headers.get("x-resume") !== "1") {
       await this.closeMedia(groupId, userId);
       if (this.streams[userId]) {
         delete this.streams[userId];
@@ -234,9 +238,9 @@ export class Room implements DurableObject {
       await this.saveStage();
     }
     this.state.acceptWebSocket(pair[1], [userId]);
-    pair[1].serializeAttachment({ user_id: userId, group_id: groupId, last_seen: Date.now() });
+    pair[1].serializeAttachment({ user_id: userId, group_id: groupId, last_seen: Date.now(), ...(passive ? { passive } : {}) });
     const alarm = await storage.getAlarm();
-    const heartbeat = Date.now() + heartbeatTimeoutMs;
+    const heartbeat = Date.now() + (passive ? passiveTimeoutMs : heartbeatTimeoutMs);
     if (alarm === null || alarm > heartbeat) await storage.setAlarm(heartbeat);
     const online = this.online();
 
@@ -281,7 +285,7 @@ export class Room implements DurableObject {
         }));
       }
     }
-    this.send({ type: "member.online", user_id: userId, display_name: name }, userId);
+    if (!passive) this.send({ type: "member.online", user_id: userId, display_name: name }, userId);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -518,9 +522,10 @@ export class Room implements DurableObject {
   }
 
   private async disconnect(socket: WebSocket) {
-    const { user_id: userId, group_id: groupId, watching: before = [] } = socket.deserializeAttachment() as Attachment;
+    const { user_id: userId, group_id: groupId, watching: before = [], passive } = socket.deserializeAttachment() as Attachment;
+    if (passive) return;
     const connectedElsewhere = this.state.getWebSockets(userId)
-      .some(other => other !== socket && other.readyState === WebSocket.OPEN);
+      .some(other => other !== socket && other.readyState === WebSocket.OPEN && !(other.deserializeAttachment() as Attachment).passive);
     if (connectedElsewhere) {
       if (!before.length) return;
       const said = this.said(userId, socket);
@@ -559,7 +564,7 @@ export class Room implements DurableObject {
           socket.serializeAttachment({ ...attachment, last_seen: now });
           continue;
         }
-        if (now - this.lastSeen(socket, attachment) >= heartbeatTimeoutMs) {
+        if (now - this.lastSeen(socket, attachment) >= (attachment.passive ? passiveTimeoutMs : heartbeatTimeoutMs)) {
           socket.close(4000, "heartbeat timeout");
           await this.disconnect(socket);
         }
@@ -569,7 +574,7 @@ export class Room implements DurableObject {
         delete this.pending[userId];
         const fresh = this.state.getWebSockets(userId).some(socket => {
           const attachment = socket.deserializeAttachment() as Attachment;
-          return socket.readyState === WebSocket.OPEN
+          return socket.readyState === WebSocket.OPEN && !attachment.passive
             && (attachment.last_seen === undefined || now - this.lastSeen(socket, attachment) < heartbeatTimeoutMs);
         });
         if (fresh) continue;
@@ -581,7 +586,9 @@ export class Room implements DurableObject {
       }
       await storage.put("pending", this.pending);
     } finally {
-      if (this.state.getWebSockets().length) next = Math.min(next ?? Infinity, now + heartbeatTimeoutMs);
+      const open = this.state.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN);
+      const active = open.some(socket => !(socket.deserializeAttachment() as Attachment).passive);
+      if (open.length) next = Math.min(next ?? Infinity, now + (active ? heartbeatTimeoutMs : passiveTimeoutMs));
       if (next !== null) await storage.setAlarm(next);
     }
   }

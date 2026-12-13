@@ -39,6 +39,7 @@
   import MemberMenu from './lib/ui/MemberMenu.svelte';
   import { auth } from './lib/auth.svelte';
   import { markRead, messageAlert, startAlerts, streamAlert, windowActivated } from './lib/alerts.svelte';
+  import { startBackground } from './lib/background.svelte';
   import { announceFriends } from './lib/friends.svelte';
   import { onLoggedOut } from './lib/auth.svelte';
   import { watchWindowsTheme } from './lib/reveal';
@@ -105,10 +106,12 @@
     const stopKeys = installKeys();
     const stopBack = installBack();
     const stopAlerts = startAlerts();
+    const stopBackground = startBackground();
     const stopTheme = watchWindowsTheme();
     return () => {
       removeEventListener('resize', resize);
       stopAlerts();
+      stopBackground();
       stopAmbilight();
       stopStage();
       stopKeys();

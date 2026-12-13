@@ -715,13 +715,30 @@ Content-Type: application/octet-stream").as_bytes());
         group_id: &str,
         on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
     ) -> Result<LiveRoomHandle> {
+        self.spawn_room(group_id, false, on_event)
+    }
+
+    pub fn spawn_passive_room(
+        &self,
+        group_id: &str,
+        on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
+    ) -> Result<LiveRoomHandle> {
+        self.spawn_room(group_id, true, on_event)
+    }
+
+    fn spawn_room(
+        &self,
+        group_id: &str,
+        passive: bool,
+        on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
+    ) -> Result<LiveRoomHandle> {
         let token = self.token.clone().context("sessão ausente")?;
         let url = format!("{}/v1/groups/{group_id}/live", self.base)
             .replacen("https://", "wss://", 1)
             .replacen("http://", "ws://", 1);
         let (outbound, outbound_rx) = tokio::sync::mpsc::channel(256);
         let (stop, stop_rx) = tokio::sync::watch::channel(false);
-        live_runtime().spawn(live_task(url, token, outbound_rx, stop_rx, on_event));
+        live_runtime().spawn(live_task(url, token, outbound_rx, stop_rx, passive, on_event));
         Ok(LiveRoomHandle { outbound, stop: Some(stop) })
     }
 

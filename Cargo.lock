@@ -5801,6 +5801,7 @@ dependencies = [
  "crossbeam-channel",
  "gif",
  "image",
+ "jni",
  "png 0.18.1",
  "resvg",
  "sealscreen-cloud",

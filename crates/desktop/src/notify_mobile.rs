@@ -27,6 +27,9 @@ fn id_of(room: &str) -> i32 {
 #[tauri::command]
 pub fn notify_show(app: AppHandle, room: String, title: String, body: String, avatar: Option<(String, i64)>) {
     let _ = avatar;
+    if crate::background::listening() {
+        return;
+    }
     // Asking for the permission waits for the user: not on the caller's thread.
     std::thread::spawn(move || {
         let notification = app.notification();

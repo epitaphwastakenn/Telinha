@@ -35,6 +35,9 @@ webview2-com = "0.39"
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 image = { version = "0.25", default-features = false, features = ["rayon", "ico", "bmp"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"

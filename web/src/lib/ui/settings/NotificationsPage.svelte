@@ -5,6 +5,7 @@
   import { app } from '../../state.svelte';
   import { timeLeft } from '../../roomMenu.svelte';
   import { roomTitle } from '../../alerts.svelte';
+  import { background } from '../../background.svelte';
   import * as icons from '../../icons';
   import Btn from '../Btn.svelte';
   import Segmented from '../Segmented.svelte';
@@ -42,6 +43,27 @@
       on={s.desktop_alerts}
       toggle={() => (app.settings.desktop_alerts = !app.settings.desktop_alerts)}
     />
+    {#if background.supported}
+      <ToggleRow
+        title="Avisar com o app fechado"
+        description={background.available
+          ? 'O Telinha fica conectado em segundo plano para avisar das mensagens mesmo fechado. O Android mostra um aviso fixo e discreto enquanto isso.'
+          : 'O servidor desta comunidade precisa ser atualizado para o Telinha avisar das mensagens com o app fechado.'}
+        on={background.available && s.background_keep}
+        toggle={() => background.available && background.toggle()}
+      />
+      {#if background.available && s.background_keep && !background.ready}
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0">
+          <div style="flex:1 1 0%;min-width:0">
+            <RowText
+              title={background.notifications ? 'Falta liberar o segundo plano' : 'Falta permitir as notificações'}
+              description={background.notifications ? 'Sem isso o Android corta a conexão para economizar bateria e os avisos atrasam.' : 'Sem isso o Android não mostra os avisos do Telinha.'}
+            />
+          </div>
+          <Btn tone="secondary" text="Permitir" onclick={() => background.allow()} />
+        </div>
+      {/if}
+    {/if}
     <!-- A phone has no taskbar. -->
     {#if !app.layout.mobile}
     <ToggleRow

@@ -22,3 +22,8 @@
 
 -keep class app.telinha.desktop.UpdatePlugin { *; }
 -keep class app.telinha.desktop.InstallArgs { *; }
+-keep class app.telinha.desktop.LivePlugin { *; }
+-keep class app.telinha.desktop.DutyArgs { *; }
+-keep class app.telinha.desktop.Sentinel { *; }
+-keep class app.telinha.desktop.AlertSink { *; }
+-keep class app.telinha.desktop.LiveService { *; }
