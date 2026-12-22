@@ -8,6 +8,9 @@ pub mod config;
 #[cfg(windows)]
 pub mod gpu;
 #[cfg(windows)]
+#[allow(non_upper_case_globals)]
+pub mod hdr;
+#[cfg(windows)]
 pub mod layers;
 #[cfg(windows)]
 pub mod media;

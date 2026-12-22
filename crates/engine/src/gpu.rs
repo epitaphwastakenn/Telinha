@@ -21,7 +21,7 @@ pub struct GpuScaler {
     src_format: DXGI_FORMAT,
 }
 
-fn tex2d(
+pub(crate) fn tex2d(
     device: &ID3D11Device,
     w: u32,
     h: u32,

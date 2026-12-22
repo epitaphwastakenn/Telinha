@@ -11,6 +11,14 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.1.1 · 22/12/2026
+> Transmissões de jogos em HDR chegam com as cores certas, sem a imagem estourada.
+### Correções
+- **Jogos em HDR sem estourar** — Quando o HDR do Windows está ligado, o Telinha agora converte as cores na hora de capturar a tela. Quem assiste vê o jogo como ele é, sem precisar de filtro. A correção vale quando quem transmite está nesta versão.
+- **HDR ligado ou desligado durante a transmissão** — A transmissão acompanha a mudança sozinha, com uma pausa de cerca de meio segundo.
+### Melhorias
+- **Filtro Anti-HDR** — Ele continua no menu de imagem, para amigos que ainda estão em uma versão antiga. Se você deixou o Anti-HDR ligado para alguém e a imagem ficou escura, escolha "Original".
+
 ## 1.1.0 · 13/12/2026
 > Compartilhe a tela pelo celular, receba avisos com o app fechado e assista em uma qualidade que se ajusta à sua internet.
 ### Novidades

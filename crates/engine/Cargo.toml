@@ -19,8 +19,11 @@ fast_image_resize = "6.1.0"
 wasapi = "0.24.0"
 windows-capture = "2.0.1"
 windows = { version = "0.62", features = [
+    "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
@@ -42,6 +45,9 @@ cpal = "0.15"
 [dev-dependencies]
 tokio = { version = "1.48", features = ["net", "io-util"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_LibraryLoader", "Win32_System_Performance", "Win32_System_WindowsProgramming", "Win32_UI_WindowsAndMessaging"] }
+
 [[example]]
 name = "capture_test"
 path = "examples/capture_test.rs"
@@ -57,3 +63,7 @@ path = "examples/opus_quality.rs"
 [[example]]
 name = "audio_sessions"
 path = "examples/audio_sessions.rs"
+
+[[example]]
+name = "hdr_probe"
+path = "examples/hdr_probe.rs"

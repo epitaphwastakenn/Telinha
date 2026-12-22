@@ -264,8 +264,15 @@ pub fn share_start(
                                 Err(_) => {
                                     encoder = None;
                                     force_idr = true;
-                                    (capture, frames) = capture::start_pipeline(monitor, fps, (width, height))
-                                        .context("captura de tela interrompida")?;
+                                    let mut restarted = capture::start_pipeline(monitor, fps, (width, height));
+                                    for _ in 0..4 {
+                                        if restarted.is_ok() {
+                                            break;
+                                        }
+                                        thread::sleep(Duration::from_millis(500));
+                                        restarted = capture::start_pipeline(monitor, fps, (width, height));
+                                    }
+                                    (capture, frames) = restarted.context("captura de tela interrompida")?;
                                     continue;
                                 }
                             };

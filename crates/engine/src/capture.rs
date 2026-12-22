@@ -1,10 +1,11 @@
 use crate::gpu::{self, GpuScaler};
+use crate::hdr::{self, ToneMapper, WhiteLevel};
 use crate::resize::Scaler;
 use anyhow::Result;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::time::{Duration, Instant};
-use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows_capture::{
     capture::{Context, GraphicsCaptureApiHandler},
     graphics_capture_api::InternalCaptureControl,
@@ -31,6 +32,17 @@ struct CaptureFlags {
     tx: Sender<VideoFrame>,
     min_interval: Duration,
     dst: Option<(u32, u32)>,
+    white: WhiteLevel,
+    peak: Option<f32>,
+}
+
+struct Source {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    texture: ID3D11Texture2D,
+    format: DXGI_FORMAT,
+    size: (u32, u32),
+    native: (u32, u32),
 }
 
 struct FrameSink {
@@ -38,6 +50,8 @@ struct FrameSink {
     min_interval: Duration,
     next_frame: Instant,
     dst: Option<(u32, u32)>,
+    white: WhiteLevel,
+    tone: Option<ToneMapper>,
     gpu: Option<GpuScaler>,
     gpu_failed: bool,
     bgra_staging: Option<(u32, u32, DXGI_FORMAT, ID3D11Texture2D)>,
@@ -54,11 +68,14 @@ impl GraphicsCaptureApiHandler for FrameSink {
     type Error = anyhow::Error;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        let tone = ctx.flags.peak.map(|peak| ToneMapper::new(&ctx.device, &ctx.device_context, peak)).transpose()?;
         Ok(Self {
             tx: ctx.flags.tx,
             min_interval: ctx.flags.min_interval,
             next_frame: Instant::now(),
             dst: ctx.flags.dst,
+            white: ctx.flags.white,
+            tone,
             gpu: None,
             gpu_failed: false,
             bgra_staging: None,
@@ -74,10 +91,16 @@ impl GraphicsCaptureApiHandler for FrameSink {
     fn on_frame_arrived(
         &mut self,
         frame: &mut windows_capture::frame::Frame<'_>,
-        _control: InternalCaptureControl,
+        control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
         self.callbacks += 1;
         let now = Instant::now();
+        let white = self.white.nits();
+        if white.is_some() != self.tone.is_some() {
+            eprintln!("[Captura] HDR do monitor mudou, reiniciando a captura");
+            self.end(control);
+            return Ok(());
+        }
         if now + self.min_interval / 4 < self.next_frame || self.tx.is_full() {
             self.dropped += 1;
             self.log_stats(now);
@@ -85,17 +108,28 @@ impl GraphicsCaptureApiHandler for FrameSink {
         }
         self.next_frame = (self.next_frame + self.min_interval).max(now);
         let t0 = Instant::now();
+        let source = match self.source(frame, white) {
+            Ok(source) => source,
+            Err(e) => {
+                eprintln!("[Captura] conversão de HDR falhou ({e:#}), voltando para a captura comum");
+                if !self.tone.as_ref().is_some_and(ToneMapper::device_lost) {
+                    hdr::set_enabled(false);
+                }
+                self.end(control);
+                return Ok(());
+            }
+        };
         let vf = match self.dst {
-            Some(dst) if !self.gpu_failed => match self.try_gpu(frame, dst) {
+            Some(dst) if !self.gpu_failed => match self.try_gpu(&source, dst) {
                 Ok(vf) => vf,
                 Err(e) => {
                     eprintln!("[Captura] GPU preprocess indisponível ({e:#}), usando CPU");
                     self.gpu_failed = true;
                     self.gpu = None;
-                    self.cpu_bgra(frame)?
+                    self.cpu_bgra(&source)?
                 }
             },
-            _ => self.cpu_bgra(frame)?,
+            _ => self.cpu_bgra(&source)?,
         };
         self.convert_us += t0.elapsed().as_micros() as u64;
         self.accepted += 1;
@@ -109,6 +143,22 @@ impl GraphicsCaptureApiHandler for FrameSink {
 }
 
 impl FrameSink {
+    fn end(&mut self, control: InternalCaptureControl) {
+        self.tx = bounded(1).0;
+        control.stop();
+    }
+
+    fn source(&mut self, frame: &windows_capture::frame::Frame<'_>, white: Option<f32>) -> Result<Source> {
+        let native = (frame.width(), frame.height());
+        let (device, context) = (frame.device().clone(), frame.device_context().clone());
+        if let (Some(tone), Some(white)) = (self.tone.as_mut(), white) {
+            let size = self.dst.map_or(native, |(w, h)| (w & !1, h & !1));
+            let texture = tone.render(frame.as_raw_texture(), native, size, white)?;
+            return Ok(Source { device, context, texture, format: DXGI_FORMAT_B8G8R8A8_UNORM, size, native });
+        }
+        Ok(Source { device, context, texture: frame.as_raw_texture().clone(), format: frame.desc().Format, size: native, native })
+    }
+
     fn log_stats(&mut self, now: Instant) {
         if !crate::debug_capture() || now.duration_since(self.last_log) < Duration::from_secs(2) {
             return;
@@ -120,12 +170,13 @@ impl FrameSink {
             0.0
         };
         eprintln!(
-            "[Captura] callbacks={:.0}/s accept={:.0}/s drop={:.0}/s convert={:.2}ms gpu={}",
+            "[Captura] callbacks={:.0}/s accept={:.0}/s drop={:.0}/s convert={:.2}ms gpu={} hdr={}",
             self.callbacks as f64 / dt,
             self.accepted as f64 / dt,
             self.dropped as f64 / dt,
             avg,
-            self.gpu.is_some()
+            self.gpu.is_some(),
+            self.tone.is_some()
         );
         self.callbacks = 0;
         self.accepted = 0;
@@ -134,63 +185,36 @@ impl FrameSink {
         self.last_log = now;
     }
 
-    fn try_gpu(
-        &mut self,
-        frame: &windows_capture::frame::Frame<'_>,
-        dst: (u32, u32),
-    ) -> Result<VideoFrame> {
-        let src = frame.as_raw_texture();
-        let format = frame.desc().Format;
-        let (w, h) = (frame.width(), frame.height());
-        let reuse = self
-            .gpu
-            .as_ref()
-            .is_some_and(|g| g.matches(w, h, format, dst));
-        if !reuse {
-            self.gpu = Some(GpuScaler::new(
-                frame.device(),
-                frame.device_context(),
-                w,
-                h,
-                format,
-                dst.0,
-                dst.1,
-            )?);
+    fn try_gpu(&mut self, source: &Source, dst: (u32, u32)) -> Result<VideoFrame> {
+        let (w, h) = source.size;
+        if !self.gpu.as_ref().is_some_and(|g| g.matches(w, h, source.format, dst)) {
+            self.gpu = Some(GpuScaler::new(&source.device, &source.context, w, h, source.format, dst.0, dst.1)?);
         }
         let gpu = self.gpu.as_mut().unwrap();
-        let tex = gpu.blit(src)?;
+        let tex = gpu.blit(&source.texture)?;
         Ok(VideoFrame {
             data: Vec::new(),
             texture: Some(tex),
             width: gpu.dst_w,
             height: gpu.dst_h,
-            native_width: w,
-            native_height: h,
+            native_width: source.native.0,
+            native_height: source.native.1,
             nv12: true,
             gpu: true,
             captured_at: Instant::now(),
         })
     }
 
-    fn cpu_bgra(&mut self, frame: &windows_capture::frame::Frame<'_>) -> Result<VideoFrame> {
-        let (w, h) = (frame.width(), frame.height());
-        gpu::copy_bgra(
-            frame.device(),
-            frame.device_context(),
-            frame.as_raw_texture(),
-            w,
-            h,
-            frame.desc().Format,
-            &mut self.bgra_staging,
-            &mut self.pack_buf,
-        )?;
+    fn cpu_bgra(&mut self, source: &Source) -> Result<VideoFrame> {
+        let (w, h) = source.size;
+        gpu::copy_bgra(&source.device, &source.context, &source.texture, w, h, source.format, &mut self.bgra_staging, &mut self.pack_buf)?;
         Ok(VideoFrame {
             data: std::mem::take(&mut self.pack_buf),
             texture: None,
             width: w,
             height: h,
-            native_width: w,
-            native_height: h,
+            native_width: source.native.0,
+            native_height: source.native.1,
             nv12: false,
             gpu: false,
             captured_at: Instant::now(),
@@ -337,6 +361,15 @@ fn begin_capture<
     })
 }
 
+fn open(handle: isize, fps: u32, tx: Sender<VideoFrame>, dst: Option<(u32, u32)>) -> Result<CaptureSession> {
+    let monitor = Monitor::from_raw_hmonitor(handle as *mut std::ffi::c_void);
+    let white = WhiteLevel::follow(handle);
+    let peak = white.nits().map(|_| hdr::peak_luminance(handle));
+    let format = if peak.is_some() { ColorFormat::Rgba16F } else { ColorFormat::Bgra8 };
+    let min_interval = Duration::from_secs_f64(1.0 / f64::from(fps));
+    begin_capture(monitor, CursorCaptureSettings::WithCursor, format, CaptureFlags { tx, min_interval, dst, white, peak })
+}
+
 pub fn start(
     handle: isize,
     fps: u32,
@@ -346,17 +379,15 @@ pub fn start(
     if handle == 0 {
         anyhow::bail!("nenhum monitor selecionado");
     }
-    let monitor = Monitor::from_raw_hmonitor(handle as *mut std::ffi::c_void);
-    begin_capture(
-        monitor,
-        CursorCaptureSettings::WithCursor,
-        ColorFormat::Bgra8,
-        CaptureFlags {
-            tx,
-            min_interval: Duration::from_secs_f64(1.0 / f64::from(fps)),
-            dst,
-        },
-    )
+    let hdr = hdr::sdr_white(handle).is_ok_and(|white| white.is_some());
+    match open(handle, fps, tx.clone(), dst) {
+        Err(e) if hdr => {
+            eprintln!("[Captura] captura em HDR indisponível ({e:#}), usando a comum");
+            hdr::set_enabled(false);
+            open(handle, fps, tx, dst).inspect_err(|_| hdr::set_enabled(true))
+        }
+        opened => opened,
+    }
 }
 
 /// Starts capture and returns the receiver of scaled frames at the target resolution.
