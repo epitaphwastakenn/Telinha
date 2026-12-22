@@ -89,7 +89,7 @@ cargo run -p sealscreen-engine --example mini_sfu -- 8899
 
 e, no comando do servidor acima, acrescente `--var REALTIME_API:http://127.0.0.1:8899/v1`.
 
-Ele imita só o que o Telinha usa do Realtime. `PUT /v1/apps/local/sessions/loss/10` faz o SFU descartar 10% dos pacotes, para ver a qualidade automática agir. O exemplo `stream_probe` transmite e assiste sem abrir o app.
+Ele imita só o que o Telinha usa do Realtime. `PUT /v1/apps/local/sessions/loss/10` faz o SFU descartar 10% dos pacotes, para ver a qualidade automática agir. O exemplo `stream_probe` transmite e assiste sem abrir o app. O exemplo `hdr_probe` confere as cores e mede o custo da captura em um monitor com HDR (`colors`, `cost`, `live` e `switch`).
 
 - `web/`: a interface (Svelte 5 + TypeScript). `npm run check` e `npm test`.
 - `crates/desktop/`: o app Tauri. O `build.rs` empacota o Worker com o esbuild e o embute no executável.
