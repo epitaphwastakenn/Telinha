@@ -9,7 +9,7 @@
   import { app } from '../state.svelte';
   import { observeSize, observeVisible, canvasScale, holdFrame, wipe } from './ArtCanvas.svelte';
 
-  let { id, radius = 0, t, front = false, enter = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean; style?: string } = $props();
+  let { id, radius = 0, t, front = false, enter = false }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean } = $props();
 
   const entranceTime = 1.9;
   const longestStep = 0.05;
@@ -84,6 +84,6 @@
   });
 </script>
 
-<div class="inset0" style="overflow:hidden;pointer-events:none;{front ? `inset:-1px;border-radius:${radius}px;` : ''}{style}">
+<div class="inset0" style="overflow:hidden;pointer-events:none;{front ? `inset:-1px;border-radius:${radius}px;` : ''}">
   <canvas bind:this={canvas} style="position:absolute;inset:0;width:100%;height:100%"></canvas>
 </div>

@@ -19,6 +19,7 @@
   import Avatar from '../Avatar.svelte';
   import Badge from '../Badge.svelte';
   import CameraBubble from './CameraBubble.svelte';
+  import EdgeFrame from '../EdgeFrame.svelte';
   import Icon from '../Icon.svelte';
   import LineIcon from '../LineIcon.svelte';
   import FloatingReactions from './FloatingReactions.svelte';
@@ -147,9 +148,6 @@
   useClockWhen(() => entering);
   const themeT = $derived(entering ? clock.t : hasFrame ? -1 : app.motion.artT(stage.tiles.hovered === id, clock.t));
 
-  const edgeOnly =
-    '-webkit-mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);';
-
   const border = $derived(
     pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.text, 0.14 + 0.2 * hoverAnim) : theme ? withAlpha(theme.accent, 0.45) : rgba(p.glass_border),
   );
@@ -207,9 +205,11 @@
     {/if}
     <TileIdle {stream} covered={entering} palette={theme ? themePalette(theme, p) : null} />
   {/if}
-  {#if theme}
+  {#if theme && hasFrame && !entering}
+    <EdgeFrame id={theme.id} radius={rad(12)} />
+  {:else if theme}
     {#key began}
-      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter={entering} t={themeT} style={hasFrame && !entering ? edgeOnly : ''} />
+      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter={entering} t={themeT} />
     {/key}
   {/if}
 
