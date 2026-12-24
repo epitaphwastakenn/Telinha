@@ -3,6 +3,7 @@
 //! them and for the save.
 
 use crate::{commands::State, images};
+use anyhow::Context;
 use image::{DynamicImage, ImageFormat, RgbaImage, imageops};
 use sealscreen_cloud::{ProfileUpdate, User};
 use serde::{Deserialize, Serialize};
@@ -65,14 +66,85 @@ fn crop(source: &RgbaImage, zoom: f32, cx: f32, cy: f32, side_out: u32, filter: 
     imageops::resize(&imageops::crop_imm(source, x, y, side, side).to_image(), side_out, side_out, filter)
 }
 
-fn encode_gif(frames: &[(RgbaImage, image::Delay)]) -> anyhow::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(&mut bytes, 10);
-        encoder.set_repeat(image::codecs::gif::Repeat::Infinite)?;
-        encoder.encode_frames(frames.iter().map(|(image, delay)| image::Frame::from_parts(image.clone(), 0, 0, *delay)))?;
+fn color_gap(a: &[u8], b: &[u8]) -> i32 {
+    a.iter().zip(b).map(|(a, b)| (i32::from(*a) - i32::from(*b)).pow(2)).sum()
+}
+
+fn free_color(frame: &mut gif::Frame) -> u8 {
+    let palette = frame.palette.get_or_insert_default();
+    let colors = palette.len() / 3;
+    if colors < 256 {
+        palette.extend([0, 0, 0]);
+        return colors as u8;
     }
-    Ok(bytes)
+    let mut uses = [0usize; 256];
+    frame.buffer.iter().for_each(|&index| uses[usize::from(index)] += 1);
+    let spare = (0..256).min_by_key(|&index| uses[index]).unwrap_or(0);
+    if uses[spare] > 0 {
+        let color = |index: usize| &palette[index * 3..index * 3 + 3];
+        let twin = (0..256).filter(|&index| index != spare).min_by_key(|&index| color_gap(color(index), color(spare)));
+        let twin = twin.unwrap_or(0) as u8;
+        frame.buffer.to_mut().iter_mut().filter(|index| usize::from(**index) == spare).for_each(|index| *index = twin);
+    }
+    spare as u8
+}
+
+fn moved_frame(before: &RgbaImage, after: &RgbaImage) -> gif::Frame<'static> {
+    let (x, y, width, height) = images::changed(before, after);
+    let part = |image: &RgbaImage| imageops::crop_imm(image, x, y, width, height).to_image();
+    let (old, mut new) = (part(before), part(after));
+    let same: Vec<bool> = old.pixels().zip(new.pixels()).map(|(old, new)| old == new).collect();
+    let mut moved: Vec<u8> = new.pixels().zip(&same).filter(|(_, same)| !**same).flat_map(|(pixel, _)| pixel.0).collect();
+    let place = |mut frame: gif::Frame<'static>| {
+        (frame.left, frame.top, frame.width, frame.height) = (x as u16, y as u16, width as u16, height as u16);
+        frame.make_lzw_pre_encoded();
+        frame
+    };
+    let whole = place(gif::Frame::from_rgba_speed(width as u16, height as u16, &mut new, 10));
+    let count = moved.len() / 4;
+    if count == same.len() || count > usize::from(u16::MAX) {
+        return whole;
+    }
+    let mut frame = gif::Frame::from_rgba_speed(count as u16, 1, &mut moved, 10);
+    let clear = free_color(&mut frame);
+    let mut indexes = frame.buffer.to_vec().into_iter();
+    frame.buffer = same.iter().map(|same| if *same { clear } else { indexes.next().unwrap_or(clear) }).collect::<Vec<_>>().into();
+    frame.transparent = Some(clear);
+    let sparse = place(frame);
+    if sparse.buffer.len() < whole.buffer.len() { sparse } else { whole }
+}
+
+fn encode_gif(frames: &[(RgbaImage, image::Delay)]) -> anyhow::Result<Vec<u8>> {
+    let first = &frames.first().context("o GIF não tem quadros")?.0;
+    let (width, height) = (u16::try_from(first.width())?, u16::try_from(first.height())?);
+    let solid = frames.iter().all(|(frame, _)| frame.pixels().all(|pixel| pixel.0[3] != 0));
+    let encoded = |index: usize| {
+        let (image, delay) = &frames[index];
+        let mut frame = if index > 0 && solid {
+            moved_frame(&frames[index - 1].0, image)
+        } else {
+            let mut frame = gif::Frame::from_rgba_speed(width, height, &mut image.clone(), 10);
+            frame.make_lzw_pre_encoded();
+            frame
+        };
+        let (numerator, denominator) = delay.numer_denom_ms();
+        frame.delay = u16::try_from(numerator / denominator.max(1) / 10).unwrap_or(u16::MAX);
+        frame
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(frames.len());
+    let per_worker = frames.len().div_ceil(workers);
+    let parts: Vec<Vec<gif::Frame>> = std::thread::scope(|scope| {
+        let starts = (0..frames.len()).step_by(per_worker);
+        let encoded = &encoded;
+        let jobs: Vec<_> = starts.map(|start| scope.spawn(move || (start..frames.len().min(start + per_worker)).map(encoded).collect())).collect();
+        jobs.into_iter().map(|job| job.join().unwrap_or_default()).collect()
+    });
+    let mut encoder = gif::Encoder::new(Vec::new(), width, height, &[])?;
+    encoder.set_repeat(gif::Repeat::Infinite)?;
+    for frame in parts.iter().flatten() {
+        encoder.write_lzw_pre_encoded_frame(frame)?;
+    }
+    Ok(encoder.into_inner()?)
 }
 
 /// Banner size on the card is 320×96; stills are stored at 2×.
@@ -348,4 +420,63 @@ pub async fn profile_save(
         .map_err(|error| error.to_string())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    fn full_frames(frames: &[(RgbaImage, image::Delay)]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(&mut bytes, 10);
+        encoder.set_repeat(image::codecs::gif::Repeat::Infinite).unwrap();
+        encoder.encode_frames(frames.iter().map(|(image, delay)| image::Frame::from_parts(image.clone(), 0, 0, *delay))).unwrap();
+        drop(encoder);
+        bytes
+    }
+
+    fn played(bytes: &[u8]) -> Vec<(RgbaImage, u32)> {
+        images::Animation::gif(bytes).unwrap().read(1, images::browser_ms, |frame| frame).unwrap()
+    }
+
+    fn timed(frames: impl Iterator<Item = RgbaImage>) -> Vec<(RgbaImage, image::Delay)> {
+        frames.enumerate().map(|(index, frame)| (frame, image::Delay::from_numer_denom_ms(30 + index as u32 * 10, 1))).collect()
+    }
+
+    fn error(frames: &[(RgbaImage, image::Delay)], bytes: &[u8]) -> f64 {
+        let pairs = frames.iter().zip(played(bytes));
+        let sums = pairs.map(|((source, _), (shown, _))| source.as_raw().iter().zip(shown.as_raw()).map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2)).sum::<f64>());
+        sums.sum::<f64>() / (frames.len() * frames[0].0.as_raw().len()) as f64
+    }
+
+    fn ball(x: u32, y: u32, step: u32) -> bool {
+        (x as i32 - 20 - step as i32 * 9).pow(2) + (y as i32 - 40).pow(2) < 200
+    }
+
+    #[test]
+    fn a_gif_of_what_moves_shows_the_same_pixels() {
+        let still = |x: u32, y: u32| Rgba([(x / 16 * 16) as u8, (y / 16 * 16) as u8, 60, 255]);
+        let mut frames = timed((0..8).map(|step| RgbaImage::from_fn(128, 128, |x, y| if ball(x, y, step) { Rgba([250, 220, 40, 255]) } else { still(x, y) })));
+        frames.push(frames[7].clone());
+        let (bytes, full) = (encode_gif(&frames).unwrap(), full_frames(&frames));
+        assert!(played(&bytes) == played(&full));
+        assert!(played(&bytes).iter().zip(&frames).all(|((shown, _), (source, _))| shown == source));
+        assert!(bytes.len() * 3 < full.len(), "{} of {}", bytes.len(), full.len());
+        assert_eq!(gif::DecodeOptions::new().read_info(Cursor::new(&bytes)).unwrap().repeat(), gif::Repeat::Infinite);
+    }
+
+    #[test]
+    fn a_gif_of_many_colors_is_smaller_and_as_faithful() {
+        let photo = |x: u32, y: u32, shift: u32| Rgba([((x + shift) * 2) as u8, (y * 2) as u8, ((x * y / 40 + shift) % 256) as u8, 255]);
+        let calm = timed((0..10).map(|step| RgbaImage::from_fn(128, 128, |x, y| if ball(x, y, step) { photo(y, x, step * 5) } else { photo(x, y, 0) })));
+        let busy = timed((0..6).map(|step| RgbaImage::from_fn(128, 96, |x, y| photo(x, y, step * 3))));
+        for frames in [&calm, &busy] {
+            let (bytes, full) = (encode_gif(frames).unwrap(), full_frames(frames));
+            let (now, before) = (error(frames, &bytes), error(frames, &full));
+            assert!(bytes.len() <= full.len(), "{} of {}", bytes.len(), full.len());
+            assert!(now <= before * 1.02, "{now} against {before}");
+        }
+        assert!(encode_gif(&calm).unwrap().len() * 2 < full_frames(&calm).len());
+    }
 }
