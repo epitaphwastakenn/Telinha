@@ -13,6 +13,8 @@ export const rateLabels = ['15 FPS', '30 FPS', '60 FPS'];
 export const shareSizes: [number, number][] = [[640, 360], [854, 480], [1280, 720], [1920, 1080], [2560, 1440]];
 export const frameRates = [15, 30, 60];
 
+export const sweepMs = 500;
+
 /** `AudioShareMode`. */
 export const audioModeNone = 0;
 export const audioModeDesktop = 1;
