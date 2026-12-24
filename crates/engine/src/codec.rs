@@ -799,13 +799,15 @@ pub struct OpusEncoder {
     inner: opus::Encoder,
     pcm: Vec<f32>,
     head: usize,
+    silent: u32,
+    silence: Vec<u8>,
 }
 impl OpusEncoder {
     pub fn new() -> Result<Self> {
         let mut inner =
             opus::Encoder::new(48_000, opus::Channels::Stereo, opus::Application::Audio)?;
         inner.set_bitrate(opus::Bitrate::Bits(128_000))?;
-        Ok(Self { inner, pcm: Vec::new(), head: 0 })
+        Ok(Self { inner, pcm: Vec::new(), head: 0, silent: 0, silence: Vec::new() })
     }
     pub fn push_f32le(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>> {
         self.pcm.extend(
@@ -815,7 +817,16 @@ impl OpusEncoder {
         );
         let mut packets = Vec::new();
         while self.pcm.len() - self.head >= 1_920 {
-            packets.push(self.inner.encode_vec_float(&self.pcm[self.head..self.head + 1_920], 1_500)?);
+            let frame = &self.pcm[self.head..self.head + 1_920];
+            self.silent = if frame.iter().all(|sample| *sample == 0.) { (self.silent + 1).min(26) } else { 0 };
+            if self.silent > 25 {
+                packets.push(self.silence.clone());
+            } else {
+                packets.push(self.inner.encode_vec_float(frame, 1_500)?);
+            }
+            if self.silent == 25 {
+                self.silence.clone_from(&packets[packets.len() - 1]);
+            }
             self.head += 1_920;
         }
         if self.head == self.pcm.len() {
@@ -882,6 +893,34 @@ mod tests {
         }
         assert_eq!(packets, input.len() / 1_920);
         assert_eq!(encoder.pcm.len() - encoder.head, input.len() % 1_920);
+    }
+
+    #[test]
+    fn sound_returns_from_silence_without_a_click() {
+        let tone = |i: usize| (i as f32 * 440. * std::f32::consts::TAU / 48_000.).sin() * 0.4;
+        let sound = |from: usize, fade: bool| (0..48_000).flat_map(move |i| [tone(from + i) * if fade { (i as f32 / 144.).min((47_999 - i) as f32 / 144.).min(1.) } else { 1. }; 2]);
+        let mut input: Vec<f32> = sound(0, true).collect();
+        input.extend(std::iter::repeat_n(0., 48_000 * 2 * 3));
+        input.extend(sound(48_000 * 4, true));
+        let mut encoder = OpusEncoder::new().unwrap();
+        let bytes: Vec<u8> = input.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let packets = encoder.push_f32le(&bytes).unwrap();
+        assert_eq!(packets.len(), input.len() / 1_920);
+        assert!(packets[80..199].windows(2).all(|pair| pair[0] == pair[1]));
+        let mut plain = opus::Encoder::new(48_000, opus::Channels::Stereo, opus::Application::Audio).unwrap();
+        plain.set_bitrate(opus::Bitrate::Bits(128_000)).unwrap();
+        let reference: Vec<Vec<u8>> = input.chunks_exact(1_920).map(|frame| plain.encode_vec_float(frame, 1_500).unwrap()).collect();
+        let decode = |packets: &[Vec<u8>]| {
+            let mut decoder = opus::Decoder::new(48_000, opus::Channels::Stereo).unwrap();
+            let mut pcm = [0f32; 1_920];
+            packets.iter().flat_map(|packet| { let frames = decoder.decode_float(packet, &mut pcm, false).unwrap(); pcm[..frames * 2].to_vec() }).collect::<Vec<f32>>()
+        };
+        let (output, expected) = (decode(&packets), decode(&reference));
+        assert!(output[60 * 1_920..199 * 1_920].iter().all(|s| s.abs() < 1e-4));
+        let step = |samples: &[f32]| samples.chunks_exact(2).map(|s| s[0]).collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max);
+        assert!(step(&output) < step(&expected).max(0.03), "{} contra {}", step(&output), step(&expected));
+        let furthest = output.iter().zip(&expected).map(|(a, b)| (a - b).abs()).fold(0., f32::max);
+        assert!(furthest < 0.01, "diferença de {furthest}");
     }
 
     #[test]
