@@ -88,7 +88,7 @@ function near(img: HTMLImageElement): boolean {
 }
 
 /** Whether the picture at `url` is animated, read from its first bytes. */
-function isAnimated(url: string): Promise<boolean> {
+export function isAnimated(url: string): Promise<boolean> {
   let answer = known.get(url);
   if (!answer) {
     if (known.size > 2000) known.clear();

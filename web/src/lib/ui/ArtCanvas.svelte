@@ -89,6 +89,7 @@
   import { artTime } from '../anim.svelte';
   import { app } from '../state.svelte';
   import { Pen } from '../art/pen';
+  import type { PhotoMask } from '../art/photoMask';
   import { decorationPending, paintDecoration, MARGIN } from '../art/decorations';
   import { paintNameplate } from '../art/nameplates';
 
@@ -96,6 +97,7 @@
     kind,
     id,
     front = false,
+    mask = null,
     size = 0,
     radius = 0,
     t,
@@ -105,6 +107,7 @@
     kind: 'decoration' | 'nameplate' | 'ambience';
     id: string;
     front?: boolean;
+    mask?: PhotoMask | null;
     size?: number;
     radius?: number;
     t: number;
@@ -147,6 +150,10 @@
       if (kind === 'decoration') {
         const pen = new Pen(target, w, h);
         pen.shift(size * MARGIN, size * MARGIN);
+        if (mask) {
+          paintDecoration(id, pen, false, size, at);
+          pen.punch(size, mask.image);
+        }
         paintDecoration(id, pen, front, size, at);
       } else if (kind === 'nameplate') {
         const pen = new Pen(target, w, h);
@@ -154,7 +161,7 @@
         paintNameplate(id, pen, radius, at);
       }
     };
-    const key = kind === 'decoration' && !decorationPending(id) ? `${id}|${front ? 1 : 0}|${size}|${w}|${h}|${pw}|${ph}` : '';
+    const key = kind === 'decoration' && !decorationPending(id) ? `${id}|${mask ? `m${mask.id}` : front ? 1 : 0}|${size}|${w}|${h}|${pw}|${ph}` : '';
     if (key && !still) {
       const source = frameSource(key, at);
       if (source === canvas) return;

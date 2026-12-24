@@ -496,6 +496,16 @@ export class Pen {
     this.placed(cx, cy, scale, rot, (p) => p.stamp(sprite, -sprite.w / 2, -sprite.h / 2, alpha));
   }
 
+  punch(size: number, shape: OffscreenCanvas | null) {
+    const edge = shape ? 0.35 : 0.75;
+    const reach = size - edge * 2;
+    if (!(reach > 0)) return;
+    this.layer({ blend: 'destination-out' }, (p) => {
+      if (shape) this.ctx.drawImage(shape, this.ox + edge, this.oy + edge, reach, reach);
+      else p.circle(size / 2, size / 2, reach / 2, solid(0, 1));
+    });
+  }
+
   mask(bg: Paint) {
     const ctx = this.ctx;
     ctx.save();
