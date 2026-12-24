@@ -70,10 +70,11 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("telinha", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
+            let range = request.headers().get("range").and_then(|range| range.to_str().ok()).map(str::to_string);
             tauri::async_runtime::spawn_blocking(move || {
                 let store = app.state::<Arc<media::Store>>().inner().clone();
                 let api = app.state::<commands::State>().api();
-                responder.respond(media::serve(&store, api, &path));
+                responder.respond(media::serve(&store, api, &path, range.as_deref()));
             });
         })
         .on_window_event(window::on_event)

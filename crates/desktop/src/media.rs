@@ -199,23 +199,42 @@ fn respond(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
         .status(status)
         .header("Content-Type", mime)
         .header("Access-Control-Allow-Origin", "*")
+        .header("Access-Control-Allow-Headers", "range")
+        .header("Accept-Ranges", "bytes")
         .header("Cache-Control", cache)
         .body(body)
         .unwrap()
 }
 
+fn requested(range: &str, length: usize) -> Option<(usize, usize)> {
+    let (first, last) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let first = first.trim().parse().ok().filter(|&first: &usize| first < length)?;
+    let last = if last.trim().is_empty() { length - 1 } else { last.trim().parse().ok()? };
+    (last >= first).then_some((first, last.min(length - 1)))
+}
+
+fn deliver(mime: &str, bytes: &[u8], range: Option<&str>) -> Response<Vec<u8>> {
+    let Some((first, last)) = range.and_then(|range| requested(range, bytes.len())) else {
+        return respond(StatusCode::OK, mime, bytes.to_vec());
+    };
+    let mut response = respond(StatusCode::PARTIAL_CONTENT, mime, bytes[first..=last].to_vec());
+    let span = format!("bytes {first}-{last}/{}", bytes.len());
+    response.headers_mut().insert("Content-Range", span.parse().unwrap());
+    response
+}
+
 /// Answers a request for `path` ("avatar/<user>/<version>", "banner/…", "icon/…", or
-/// something put in the store).
-pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
+/// something put in the store), whole or the one `range` of bytes asked for.
+pub fn serve(store: &Store, api: Api, path: &str, range: Option<&str>) -> Response<Vec<u8>> {
     let path = path.trim_start_matches('/');
     if let Some((mime, bytes)) = store.get(path) {
-        return respond(StatusCode::OK, mime, bytes.to_vec());
+        return deliver(mime, &bytes, range);
     }
     if !is_remote(path) {
         return respond(StatusCode::NOT_FOUND, "text/plain", Vec::new());
     }
     match store.fetching.run(path, || store.get(path).map_or_else(|| fetch(store, &api, path), |found| Ok(Some(found)))) {
-        Ok(Some((mime, bytes))) => respond(StatusCode::OK, mime, bytes.to_vec()),
+        Ok(Some((mime, bytes))) => deliver(mime, &bytes, range),
         Ok(None) => respond(StatusCode::NOT_FOUND, "text/plain", Vec::new()),
         Err(error) => respond(StatusCode::BAD_GATEWAY, "text/plain", error.into_bytes()),
     }
@@ -273,6 +292,22 @@ fn decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_of_a_picture_is_served_alone() {
+        let bytes: Vec<u8> = (0..100).collect();
+        let served = |range: Option<&str>| {
+            let answer = deliver("image/gif", &bytes, range);
+            let span = answer.headers().get("Content-Range").map(|span| span.to_str().unwrap().to_string());
+            (answer.status().as_u16(), span, answer.into_body())
+        };
+        assert_eq!(served(Some("bytes=0-9")), (206, Some("bytes 0-9/100".into()), bytes[..10].to_vec()));
+        assert_eq!(served(Some("bytes=90-4095")), (206, Some("bytes 90-99/100".into()), bytes[90..].to_vec()));
+        assert_eq!(served(Some("bytes=40-")), (206, Some("bytes 40-99/100".into()), bytes[40..].to_vec()));
+        for whole in [None, Some("bytes=-5"), Some("bytes=100-"), Some("bytes=9-3"), Some("bytes=0-1,4-5"), Some("x")] {
+            assert_eq!(served(whole), (200, None, bytes.clone()), "{whole:?}");
+        }
+    }
 
     #[test]
     fn pictures_made_here_do_not_push_fetched_ones_out() {
