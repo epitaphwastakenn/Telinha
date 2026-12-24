@@ -432,9 +432,11 @@ pub fn vignette_picture() -> RgbaImage {
 }
 
 /// A photo styled for the screen, encoded for the web view: a PNG, or an animated PNG
-/// (which the web view plays by itself) for an animated GIF.
+/// (which the web view plays by itself) for an animated GIF. A look that changes nothing
+/// keeps the file as it came.
 pub struct Styled {
-    pub png: Vec<u8>,
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
     pub size: (u32, u32),
     /// The average color along each edge: bottom, top, left, right.
     pub edges: [u32; 4],
@@ -452,6 +454,123 @@ pub fn png(image: &RgbaImage) -> Vec<u8> {
         image::ExtendedColorType::Rgba8,
     );
     out
+}
+
+fn untouched(look: PhotoLook) -> bool {
+    let plain = PhotoLook {
+        blur: 0,
+        pixel: look.pixel.min(1),
+        dither: 0,
+        grain: 0,
+        saturation: 100,
+        brightness: 100,
+        duotone: 0,
+        duo: look.duo,
+        halftone: 0,
+        scanlines: 0,
+        posterize: 0,
+        chroma: 0,
+        glitch: 0,
+        edges: 0,
+        bloom: 0,
+        hue: 0,
+        invert: 0,
+    };
+    look == plain
+}
+
+fn endless_gif(bytes: &[u8]) -> Option<Vec<u8>> {
+    let byte = |at: usize| bytes.get(at).copied();
+    let word = |at: usize| Some(u32::from(byte(at)?) | u32::from(byte(at + 1)?) << 8);
+    let table = |flags: u8| if flags & 0x80 == 0 { 0 } else { 6usize << (flags & 7) };
+    let skip = |mut at: usize| loop {
+        match byte(at)? {
+            0 => return Some(at + 1),
+            size => at += usize::from(size) + 1,
+        }
+    };
+    let (width, height) = (word(6)?, word(8)?);
+    let start = 13 + table(byte(10)?);
+    let (mut out, mut at, mut counted) = (bytes.to_vec(), start, false);
+    loop {
+        match byte(at) {
+            Some(0x21) => {
+                let name = bytes.get(at + 1..at + 16);
+                if name == Some(b"\xFF\x0BNETSCAPE2.0\x03\x01") || name == Some(b"\xFF\x0BANIMEXTS1.0\x03\x01") {
+                    out.get_mut(at + 16..at + 18)?.fill(0);
+                    counted = true;
+                }
+                at = skip(at + 2)?;
+            }
+            Some(0x2C) => {
+                if word(at + 1)? + word(at + 5)? > width || word(at + 3)? + word(at + 7)? > height {
+                    return None;
+                }
+                at = skip(at + 11 + table(byte(at + 9)?))?;
+            }
+            Some(0x3B) | None => break,
+            _ => return None,
+        }
+    }
+    if !counted {
+        out.splice(start..start, *b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00");
+    }
+    Some(out)
+}
+
+fn endless_webp(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (icc, exif) = (0x20, 0x08);
+    if bytes.get(12..16)? != b"VP8X" || bytes.get(20)? & (icc | exif) != 0 {
+        return None;
+    }
+    let mut at = 12;
+    while bytes.get(at..at + 4)? != b"ANIM" {
+        let size = u32::from_le_bytes(bytes.get(at + 4..at + 8)?.try_into().ok()?) as usize;
+        at = at.checked_add(8 + size + size % 2)?;
+    }
+    let mut out = bytes.to_vec();
+    out.get_mut(at + 12..at + 14)?.fill(0);
+    Some(out)
+}
+
+fn plain_png(bytes: &[u8]) -> bool {
+    let (mut at, mut tuned, mut standard) = (8, false, false);
+    while let Some(head) = bytes.get(at..at + 8) {
+        match &head[4..] {
+            b"IDAT" => return bytes[24] <= 8 && (standard || !tuned),
+            b"acTL" | b"cICP" | b"iCCP" => return false,
+            b"gAMA" | b"cHRM" => tuned = true,
+            b"sRGB" => standard = true,
+            _ => {}
+        }
+        at = at.saturating_add(12 + u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize);
+    }
+    false
+}
+
+fn plain_jpeg(bytes: &[u8]) -> bool {
+    let mut at = 2;
+    while let Some(&[0xFF, kind, high, low]) = bytes.get(at..at + 4) {
+        if matches!(kind, 0xC0..=0xCF) && !matches!(kind, 0xC4 | 0xC8 | 0xCC) {
+            return bytes.get(at + 9).is_some_and(|&channels| channels <= 3);
+        }
+        at += 2 + usize::from(u16::from_be_bytes([high, low]));
+    }
+    false
+}
+
+fn plain_photo(bytes: &[u8]) -> Option<&'static str> {
+    use image::ImageDecoder;
+    let mime = crate::media::sniff(bytes);
+    let plain = match mime {
+        "image/png" => plain_png(bytes),
+        "image/jpeg" => plain_jpeg(bytes),
+        "image/webp" => bytes.get(12..16)? != b"VP8X" || bytes.get(20)? & 0x02 == 0,
+        _ => false,
+    };
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let upright = decoder.orientation().ok()? == image::metadata::Orientation::NoTransforms;
+    (plain && upright && decoder.icc_profile().ok()?.is_none()).then_some(mime)
 }
 
 /// Longest side of an animated backdrop's frames, in pixels.
@@ -498,10 +617,20 @@ fn apng(frames: &[(RgbaImage, u32)]) -> Result<Vec<u8>, String> {
 /// An animated GIF or animated WebP styled with `look`, as GPUI does it: the frames are
 /// `GIF_MAX` at most, one kept in as many as fit `GIF_BUDGET` (its time going to the one
 /// before), each shown for its delay (10 ms or less meaning 100 ms, as in browsers). The
-/// frames are styled on every core, then packed into an animated PNG.
-fn load_animation(animation: crate::images::Animation<'_>, look: PhotoLook) -> Result<Styled, String> {
+/// frames are styled on every core, then packed into an animated PNG. One that fits and
+/// that `look` does not change plays from its own bytes.
+fn load_animation(bytes: &[u8], animation: crate::images::Animation<'_>, look: PhotoLook) -> Result<Styled, String> {
     if animation.count == 0 {
         return Err("O GIF não tem quadros.".into());
+    }
+    let size = animation.size;
+    if animation.count > 1 && size.0.max(size.1) <= GIF_MAX && untouched(look) {
+        let mime = crate::media::sniff(bytes);
+        let endless = if mime == "image/gif" { endless_gif(bytes) } else { endless_webp(bytes) };
+        if let Some(bytes) = endless {
+            let edges = edge_colors(&animation.first().map_err(unreadable_gif)?);
+            return Ok(Styled { mime, bytes, size, edges, animated: true });
+        }
     }
     // Every frame is shrunk to the same size.
     let (w, h) = shrunk(animation.size.0, animation.size.1, GIF_MAX);
@@ -523,9 +652,9 @@ fn load_animation(animation: crate::images::Animation<'_>, look: PhotoLook) -> R
     let size = frames[0].0.dimensions();
     let edges = edge_colors(&frames[0].0);
     if frames.len() == 1 {
-        return Ok(Styled { png: png(&frames[0].0), size, edges, animated: false });
+        return Ok(Styled { mime: "image/png", bytes: png(&frames[0].0), size, edges, animated: false });
     }
-    Ok(Styled { png: apng(&frames)?, size, edges, animated: true })
+    Ok(Styled { mime: "image/png", bytes: apng(&frames)?, size, edges, animated: true })
 }
 
 /// Decodes the photo, GIF, or animated WebP `file` and styles it with `look`. Slow: run it
@@ -533,20 +662,28 @@ fn load_animation(animation: crate::images::Animation<'_>, look: PhotoLook) -> R
 pub fn load_photo(file: &str, look: PhotoLook) -> Result<Styled, String> {
     let bytes = std::fs::read(backdrop_dir().join(file))
         .map_err(|error| format!("Não foi possível abrir o fundo: {error}"))?;
+    style_photo(bytes, look)
+}
+
+fn style_photo(bytes: Vec<u8>, look: PhotoLook) -> Result<Styled, String> {
     if bytes.starts_with(b"GIF8") {
         let animation = crate::images::Animation::gif(&bytes).map_err(unreadable_gif)?;
-        return load_animation(animation, look);
+        return load_animation(&bytes, animation, look);
     }
     if let Some(animation) = crate::images::Animation::webp(&bytes).filter(|a| a.count > 1)
-        && let Ok(styled) = load_animation(animation, look)
+        && let Ok(styled) = load_animation(&bytes, animation, look)
     {
         return Ok(styled);
     }
     let image = crate::images::load_upright(&bytes)
         .map_err(|error| format!("Não foi possível ler a foto de fundo: {error}"))?;
+    let fits = image.width().max(image.height()) <= PHOTO_MAX;
     let base = shrink(image.into_rgba8(), PHOTO_MAX);
+    if fits && untouched(look) && let Some(mime) = plain_photo(&bytes) {
+        return Ok(Styled { mime, size: base.dimensions(), edges: edge_colors(&base), bytes, animated: false });
+    }
     let rgba = styled(base, look, STYLED_WIDTH);
-    Ok(Styled { size: rgba.dimensions(), edges: edge_colors(&rgba), png: png(&rgba), animated: false })
+    Ok(Styled { mime: "image/png", size: rgba.dimensions(), edges: edge_colors(&rgba), bytes: png(&rgba), animated: false })
 }
 
 
@@ -700,6 +837,91 @@ mod tests {
         let (n, d) = read[1].delay().numer_denom_ms();
         assert_eq!(n / d, 250);
         assert_eq!(read[1].buffer().get_pixel(0, 0).0, [0, 0, 255, 255]);
+    }
+
+    fn plain() -> PhotoLook {
+        PhotoLook { blur: 0, pixel: 1, dither: 0, grain: 0, saturation: 100, brightness: 100, duotone: 0, duo: [0, 0], halftone: 0, scanlines: 0, posterize: 0, chroma: 0, glitch: 0, edges: 0, bloom: 0, hue: 0, invert: 0 }
+    }
+
+    fn scene(w: u32, h: u32, step: u32) -> RgbaImage {
+        RgbaImage::from_fn(w, h, |x, y| {
+            let ball = (x as i32 - 20 - step as i32 * 7).pow(2) + (y as i32 - 24).pow(2) < 144;
+            if ball { image::Rgba([240, 200, 40, 255]) } else { image::Rgba([(x / 8 * 8) as u8, (y / 8 * 8) as u8, 90, 255]) }
+        })
+    }
+
+    fn gif_of(frames: &[RgbaImage], repeat: Option<image::codecs::gif::Repeat>) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        if let Some(repeat) = repeat {
+            encoder.set_repeat(repeat).unwrap();
+        }
+        let delay = image::Delay::from_numer_denom_ms(70, 1);
+        encoder.encode_frames(frames.iter().map(|frame| image::Frame::from_parts(frame.clone(), 0, 0, delay))).unwrap();
+        drop(encoder);
+        bytes
+    }
+
+    fn played(styled: &Styled) -> Vec<(RgbaImage, u32)> {
+        use crate::images::{Animation, browser_ms};
+        use image::AnimationDecoder;
+        if styled.mime == "image/gif" {
+            return Animation::gif(&styled.bytes).unwrap().read(1, browser_ms, |frame| frame).unwrap();
+        }
+        let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(&styled.bytes)).unwrap();
+        let frames = decoder.apng().unwrap().into_frames().map(Result::unwrap);
+        frames.map(|frame| (browser_ms(frame.delay()), frame.into_buffer())).map(|(ms, frame)| (frame, ms)).collect()
+    }
+
+    #[test]
+    fn an_untouched_gif_plays_from_its_own_bytes_forever() {
+        use image::codecs::gif::Repeat;
+        let frames: Vec<_> = (0..6).map(|step| scene(120, 48, step)).collect();
+        for repeat in [None, Some(Repeat::Finite(3)), Some(Repeat::Infinite)] {
+            let gif = gif_of(&frames, repeat);
+            let kept = style_photo(gif.clone(), plain()).unwrap();
+            let read = crate::images::Animation::gif(&gif).unwrap().read(1, crate::images::browser_ms, |frame| frame).unwrap();
+            let edges = edge_colors(&read[0].0);
+            let packed = Styled { mime: "image/png", bytes: apng(&read).unwrap(), size: (120, 48), edges, animated: true };
+            assert_eq!((kept.mime, kept.size, kept.edges, kept.animated), ("image/gif", packed.size, packed.edges, true));
+            assert_eq!(played(&kept), played(&packed));
+            let decoder = gif::DecodeOptions::new().read_info(std::io::Cursor::new(&kept.bytes)).unwrap();
+            assert_eq!(decoder.repeat(), gif::Repeat::Infinite);
+        }
+        assert!(endless_gif(b"GIF89a").is_none());
+        assert_eq!(style_photo(gif_of(&frames, None), PhotoLook { invert: 100, ..plain() }).unwrap().mime, "image/png");
+    }
+
+    #[test]
+    fn an_untouched_animated_webp_only_loses_its_loop_count() {
+        let chunk = |name: &[u8], data: &[u8]| [name, &(data.len() as u32).to_le_bytes(), data].concat();
+        let body = |flags: u8| [b"WEBP".to_vec(), chunk(b"VP8X", &[flags, 0, 0, 0, 9, 0, 0, 9, 0, 0]), chunk(b"ANIM", &[1, 2, 3, 4, 5, 0]), chunk(b"ANMF", &[7; 8])].concat();
+        let file = |flags: u8| chunk(b"RIFF", &body(flags));
+        let (before, after) = (file(0x02), endless_webp(&file(0x02)).unwrap());
+        let changed: Vec<_> = (0..before.len()).filter(|&at| before[at] != after[at]).collect();
+        assert_eq!((before.len(), changed), (after.len(), vec![42]));
+        assert_eq!(after[42..44], [0, 0]);
+        assert!(endless_webp(&file(0x02 | 0x20)).is_none() && endless_webp(&file(0x02 | 0x08)).is_none());
+    }
+
+    #[test]
+    fn an_untouched_photo_keeps_its_file() {
+        let photo = scene(200, 100, 3);
+        let bytes = png(&photo);
+        let kept = style_photo(bytes.clone(), plain()).unwrap();
+        assert_eq!((kept.mime, kept.size, kept.edges, kept.animated), ("image/png", (200, 100), edge_colors(&photo), false));
+        assert_eq!(kept.bytes, bytes);
+        let mut jpeg = Vec::new();
+        image::DynamicImage::ImageRgba8(photo.clone()).into_rgb8().write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg).unwrap();
+        assert_eq!(style_photo(jpeg.clone(), plain()).unwrap().bytes, jpeg);
+        assert_eq!(style_photo(jpeg, PhotoLook { hue: 10, ..plain() }).unwrap().mime, "image/png");
+        let animated = apng(&[(photo.clone(), 50), (scene(200, 100, 4), 50)]).unwrap();
+        let still = style_photo(animated, plain()).unwrap();
+        assert_eq!(image::load_from_memory(&still.bytes).unwrap().into_rgba8(), photo);
+        assert!(!image::codecs::png::PngDecoder::new(std::io::Cursor::new(&still.bytes)).unwrap().is_apng().unwrap());
+        let mut tuned = bytes.clone();
+        tuned.splice(33..33, *b"\x00\x00\x00\x04gAMA\x00\x00\xB1\x8F\x0B\xFC\x61\x05");
+        assert!(plain_png(&bytes) && !plain_png(&tuned));
     }
 
     #[test]

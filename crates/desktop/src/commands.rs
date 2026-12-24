@@ -218,8 +218,8 @@ pub async fn backdrop_photo(
         if let Some((_, existing)) = kept.iter().find(|(k, _)| *k == key) {
             return Ok(existing.clone());
         }
-        let path = format!("backdrop/photo-{}.png", next_id());
-        store.put(path.clone(), "image/png", styled.png);
+        let path = format!("backdrop/photo-{}", next_id());
+        store.put(path.clone(), styled.mime, styled.bytes);
         let picture = Picture {
             path,
             width: styled.size.0,
