@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -189,6 +190,7 @@ pub(super) struct MonitorCanvas {
     width: i32,
     height: i32,
     visible: bool,
+    raised: Option<Instant>,
 }
 
 impl MonitorCanvas {
@@ -269,6 +271,7 @@ impl MonitorCanvas {
                 width,
                 height,
                 visible: false,
+                raised: None,
             })
         }
     }
@@ -293,15 +296,18 @@ impl MonitorCanvas {
         unsafe {
             let dirty = dirty.filter(|_| self.visible);
             update_layered(self.hwnd, self.mem_dc, (self.mx, self.my), (self.width, self.height), alpha, dirty);
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOPMOST),
-                self.mx,
-                self.my,
-                self.width,
-                self.height,
-                SWP_NOACTIVATE,
-            );
+            if !self.visible || self.raised.is_none_or(|raised| raised.elapsed() >= Duration::from_millis(500)) {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    self.mx,
+                    self.my,
+                    self.width,
+                    self.height,
+                    SWP_NOACTIVATE,
+                );
+                self.raised = Some(Instant::now());
+            }
             if !self.visible {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 self.visible = true;
