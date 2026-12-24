@@ -1,4 +1,4 @@
-import { Pen, TAU, grad, hash, linear, polar, solid, wave, type Pt } from '../pen';
+import { Pen, TAU, grad, hash, linear, mix, polar, solid, wave, type Pt } from '../pen';
 import { cardEdge, cardUnit, each, glowRing, plate, shade, spark, zigzag } from '../kit';
 
 const night = 0x070d26;
@@ -86,6 +86,16 @@ function discharge(t: number) {
 
 function lightning(p: Pen, x: number, h: number, seed: number, power: number) {
   if (power <= 0.01) return;
+  const [left, right] = [Math.max(x - h * 1.2, 0), Math.min(x + h * 1.2, p.w)];
+  p.add((q) => {
+    for (const layer of glare) q.still(`tempestade-clarao|${layer}|${seed}`, left, 0, right - left, h, (z) => bolt(z, x, h, seed, layer), power);
+  });
+  p.still(`tempestade-raio|${seed}`, left, 0, right - left, h, (z) => bolt(z, x, h, seed, null), power);
+}
+
+const glare = [[5, 0.2, 0], [2.4, 0.5, 0.45], [1, 1, 1]];
+
+function bolt(p: Pen, x: number, h: number, seed: number, layer: number[] | null) {
   const points = [[0.23, 0], [0.02, 0.27], [0.115, 0.25], [-0.095, 0.53], [0.045, 0.49], [0, 0.77]];
   const path: Pt[] = [];
   for (let i = 1; i < points.length; i++) {
@@ -98,12 +108,11 @@ function lightning(p: Pen, x: number, h: number, seed: number, power: number) {
     const [a, b] = path[j];
     const end: Pt = [a + dir * h * (0.32 + hash(j, seed) * 0.33), b + h * 0.24];
     const fork = zigzag(path[j], end, 10, seed + j, 0.16);
-    spark(p, fork, width * 0.38, violet, power * 0.78);
-    p.taper(zigzag(fork[4], [end[0] - dir * 0.14 * h, end[1] + 0.14 * h], 6, j, 0.18),
-      width * 0.5, 0, solid(ice, power * 0.78));
+    if (layer) p.line(fork, width * 0.38 * layer[0], solid(mix(violet, 0xffffff, layer[2]), layer[1] * 0.78));
+    else p.taper(zigzag(fork[4], [end[0] - dir * 0.14 * h, end[1] + 0.14 * h], 6, j, 0.18), width * 0.5, 0, solid(ice, 0.78));
   }
-  spark(p, path, width, blue, power);
-  p.taper(path, width * 1.8, width * 0.36, solid(0xffffff, power));
+  if (layer) p.line(path, width * layer[0], solid(mix(blue, 0xffffff, layer[2]), layer[1]));
+  else p.taper(path, width * 1.8, width * 0.36, solid(0xffffff, 1));
 }
 
 export function nameplate(p: Pen, r: number, t: number) {
