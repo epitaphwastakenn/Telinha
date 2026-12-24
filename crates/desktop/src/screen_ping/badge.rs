@@ -245,10 +245,18 @@ pub(super) fn blit_badge(
     Some((left as i32, top as i32, right as i32 - 1, bottom as i32 - 1))
 }
 
+struct HeldBadge {
+    user_id: String,
+    avatar_version: i64,
+    display_name: String,
+    color: u32,
+    sprite: Arc<BadgeSprite>,
+}
+
 pub(super) struct BadgeCache {
-    avatars: HashMap<(String, i64), Arc<Vec<u32>>>,
+    avatars: HashMap<String, Vec<(i64, Arc<Vec<u32>>)>>,
     fetching: HashSet<(String, i64)>,
-    badges: HashMap<(String, i64, String, u32), Arc<BadgeSprite>>,
+    badges: Vec<HeldBadge>,
     tx: CommandSender,
 }
 
@@ -257,9 +265,20 @@ impl BadgeCache {
         Self {
             avatars: HashMap::new(),
             fetching: HashSet::new(),
-            badges: HashMap::new(),
+            badges: Vec::new(),
             tx,
         }
+    }
+
+    fn avatar(&self, user_id: &str, avatar_version: i64) -> Option<&Arc<Vec<u32>>> {
+        self.avatars.get(user_id)?.iter().find(|(version, _)| *version == avatar_version).map(|(_, circle)| circle)
+    }
+
+    fn keep_avatar(&mut self, user_id: &str, avatar_version: i64, circle: Vec<u32>) {
+        let held = self.avatars.entry(user_id.to_string()).or_default();
+        held.retain(|(version, _)| *version != avatar_version);
+        held.push((avatar_version, Arc::new(circle)));
+        self.badges.retain(|badge| !(badge.user_id == user_id && badge.avatar_version == avatar_version));
     }
 
     pub(super) fn ingest_avatar(
@@ -271,19 +290,16 @@ impl BadgeCache {
         if user_id.is_empty() || avatar_version <= 0 {
             return;
         }
-        let key = (user_id.to_string(), avatar_version);
-        if self.avatars.contains_key(&key) {
+        if self.avatar(user_id, avatar_version).is_some() {
             return;
         }
         if let Some(bytes) = avatar_bytes {
             if let Some(circle) = decode_avatar_circle(bytes, AVATAR_DIAM) {
-                self.avatars.insert(key.clone(), Arc::new(circle));
-                self.badges
-                    .retain(|(u, v, _, _), _| !(u == user_id && *v == avatar_version));
+                self.keep_avatar(user_id, avatar_version, circle);
                 return;
             }
         }
-        if self.fetching.insert(key.clone()) {
+        if self.fetching.insert((user_id.to_string(), avatar_version)) {
             let tx = self.tx.clone();
             let uid = user_id.to_string();
             thread::spawn(move || {
@@ -301,10 +317,7 @@ impl BadgeCache {
     pub(super) fn on_avatar_loaded(&mut self, user_id: String, avatar_version: i64, bytes: &[u8]) {
         self.fetching.remove(&(user_id.clone(), avatar_version));
         if let Some(circle) = decode_avatar_circle(bytes, AVATAR_DIAM) {
-            self.avatars
-                .insert((user_id.clone(), avatar_version), Arc::new(circle));
-            self.badges
-                .retain(|(u, v, _, _), _| !(u == &user_id && *v == avatar_version));
+            self.keep_avatar(&user_id, avatar_version, circle);
         }
     }
 
@@ -318,33 +331,41 @@ impl BadgeCache {
         if display_name.trim().is_empty() {
             return None;
         }
-        let has_custom = avatar_version > 0
-            && self
-                .avatars
-                .contains_key(&(user_id.to_string(), avatar_version));
-        let eff_version = if has_custom { avatar_version } else { 0 };
-        let key = (
-            user_id.to_string(),
-            eff_version,
-            display_name.to_string(),
-            color,
-        );
-        if let Some(b) = self.badges.get(&key) {
-            return Some(b.clone());
+        let custom = self.avatar(user_id, avatar_version).filter(|_| avatar_version > 0);
+        let eff_version = if custom.is_some() { avatar_version } else { 0 };
+        let held = |badge: &&HeldBadge| badge.color == color && badge.avatar_version == eff_version && badge.user_id == user_id && badge.display_name == display_name;
+        if let Some(badge) = self.badges.iter().find(held) {
+            return Some(badge.sprite.clone());
         }
-        let avatar_pixels: &[u32] = if has_custom {
-            self.avatars
-                .get(&(user_id.to_string(), avatar_version))
-                .map(|v| v.as_slice())
-                .unwrap_or_else(|| default_avatar_circle().as_slice())
-        } else {
-            default_avatar_circle().as_slice()
-        };
+        let avatar_pixels = custom.map_or_else(|| default_avatar_circle().as_slice(), |circle| circle.as_slice());
         let sprite = Arc::new(build_badge_sprite(display_name, color, avatar_pixels)?);
         if self.badges.len() > 64 {
             self.badges.clear();
         }
-        self.badges.insert(key, sprite.clone());
+        self.badges.push(HeldBadge { user_id: user_id.into(), avatar_version: eff_version, display_name: display_name.into(), color, sprite: sprite.clone() });
         Some(sprite)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn badges_are_held_until_the_avatar_or_the_name_changes() {
+        let mut cache = BadgeCache::new(CommandSender::new().0);
+        let plain = cache.get_badge("u1", 3, "Ana", 0x38bdf8).unwrap();
+        assert!(Arc::ptr_eq(&plain, &cache.get_badge("u1", 3, "Ana", 0x38bdf8).unwrap()));
+        assert!(!Arc::ptr_eq(&plain, &cache.get_badge("u1", 3, "Bia", 0x38bdf8).unwrap()));
+        assert!(!Arc::ptr_eq(&plain, &cache.get_badge("u2", 3, "Ana", 0x38bdf8).unwrap()));
+        assert!(cache.get_badge("u1", 3, "  ", 0x38bdf8).is_none());
+
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        cache.ingest_avatar("u1", 3, Some(&Arc::new(png.into_inner())));
+        let custom = cache.get_badge("u1", 3, "Ana", 0x38bdf8).unwrap();
+        assert!(custom.pixels != plain.pixels);
+        assert!(Arc::ptr_eq(&custom, &cache.get_badge("u1", 3, "Ana", 0x38bdf8).unwrap()));
+        assert!(Arc::ptr_eq(&plain, &cache.get_badge("u1", 4, "Ana", 0x38bdf8).unwrap()));
     }
 }
