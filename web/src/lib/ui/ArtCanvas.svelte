@@ -139,6 +139,7 @@
     return kind === 'nameplate' && byTheme(id) ? `placa|${id}|${radius}|${flat}|${box.w}|${box.h}` : '';
   });
   let painted = false;
+  let shownLook = '';
 
   $effect(() => {
     if (!canvas) return;
@@ -158,7 +159,8 @@
     const dpr = canvasScale(app.layout.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     const resized = canvas.width !== pw || canvas.height !== ph;
-    if (!still && painted && !resized && holdFrame()) return;
+    if (!still && painted && !resized && look === shownLook && holdFrame()) return;
+    shownLook = look;
     if (resized) {
       canvas.width = pw;
       canvas.height = ph;
