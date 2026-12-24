@@ -1,5 +1,6 @@
 import { invoke } from './api';
 import { cutBackdrop, solidBackdrop } from './gifCutout';
+import { Keeper, type Held } from './keeper';
 import { app } from './state.svelte';
 
 export interface GifClip {
@@ -23,7 +24,7 @@ export const gifSpeed = { min: 0.25, max: 3, fallback: 1 };
 
 const clipPixelBudget = () => (app.layout.mobile ? 3_500_000 : 12_000_000);
 const clipsKept = () => (app.layout.mobile ? 2 : 4);
-const clips = new Map<string, Promise<GifClip | null>>();
+const clips = new Keeper<GifClip>(clipsKept, 30_000, (clip) => clip.frames.forEach((frame) => frame.close()));
 
 export function clipLimit(style: GifStyle): number {
   return Math.min(15, Math.max(1, Math.ceil(style.seconds * style.speed))) * 1000;
@@ -93,27 +94,9 @@ async function decodeClip(url: string, cutout: boolean, limit: number): Promise<
   }
 }
 
-function evict(key: string) {
-  const old = clips.get(key);
-  clips.delete(key);
-  void old?.then((loaded) => {
-    if (loaded) setTimeout(() => { for (const f of loaded.frames) f.close(); }, gifSeconds.max * 1000 + 1500);
-  });
-}
-
-export function gifClip(url: string, style: GifStyle): Promise<GifClip | null> {
+export function gifClip(url: string, style: GifStyle): Held<GifClip> {
   const limit = clipLimit(style);
-  const key = `${style.cutout ? 1 : 0}|${limit}|${url}`;
-  let clip = clips.get(key);
-  if (!clip) {
-    clip = decodeClip(url, style.cutout, limit).catch(() => null);
-    clips.set(key, clip);
-    void clip.then((loaded) => {
-      if (!loaded && clips.get(key) === clip) clips.delete(key);
-    });
-    while (clips.size > clipsKept()) evict(clips.keys().next().value as string);
-  }
-  return clip;
+  return clips.hold(`${style.cutout ? 1 : 0}|${limit}|${url}`, () => decodeClip(url, style.cutout, limit));
 }
 
 export function clipFrameAt(clip: GifClip, ms: number): number {

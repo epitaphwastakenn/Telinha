@@ -115,6 +115,10 @@ export class GifStore {
     void invoke('room_signal', { room, payload: JSON.stringify({ type: 'stage.gif', target, gif, ...style, x: at.x, y: at.y }) }).catch(() => {});
   }
 
+  private onScreen(target: string): boolean {
+    return this.stage.video.frames[target] != null || this.stage.pip.user() === target;
+  }
+
   private spawn(target: string, userId: string, gif: ChatGif, style: GifStyle, at: { x: number; y: number }, roomId: string) {
     const info = resolveStageUser(roomId, userId);
     if (app.rooms.sharing && target === app.account.me() && app.rooms.sharingGroup === roomId && app.settings.show_screen_annotations) {
@@ -131,8 +135,10 @@ export class GifStore {
         showLabel: app.settings.show_annotation_labels,
       }).catch(() => {});
     }
-    if (!app.settings.show_stage_annotations) return;
-    void gifClip(gif.url, style).then((clip) => {
+    if (!app.settings.show_stage_annotations || !this.onScreen(target)) return;
+    const held = gifClip(gif.url, style);
+    void held.value.then((clip) => {
+      held.release();
       const [width, height] = clip ? [clip.width, clip.height] : [gif.width, gif.height];
       const ms = clipSpan(clip, style);
       if (width <= 0 || height <= 0) return;
