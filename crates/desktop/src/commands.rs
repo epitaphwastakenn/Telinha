@@ -303,18 +303,9 @@ pub fn log(line: String) {
     }
 }
 
-/// Where a crash leaves its message for the next start to show (see `crash_report`).
+/// Where a crash leaves its message.
 pub fn crash_path() -> PathBuf {
     sealscreen_cloud::data_dir().join("crash.txt")
-}
-
-/// What made the app crash last time, once: a phone has no console to read it from.
-#[tauri::command]
-pub fn crash_report() -> Option<String> {
-    let path = crash_path();
-    let text = fs::read_to_string(&path).ok()?;
-    let _ = fs::remove_file(&path);
-    Some(text)
 }
 
 /// `TELINHA_DUMP` (for comparing layouts): what to dump, if anything.

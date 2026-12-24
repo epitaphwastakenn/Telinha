@@ -12,14 +12,6 @@ pub mod gpu;
 pub mod hdr;
 #[cfg(windows)]
 pub mod layers;
-#[cfg(windows)]
-pub mod media;
-/// What watched streams sound through: WASAPI on Windows, AAudio on Android.
-#[cfg(windows)]
-pub mod playback;
-#[cfg(not(windows))]
-#[path = "playback_android.rs"]
-pub mod playback;
 pub mod realtime;
 #[cfg(windows)]
 pub mod resize;

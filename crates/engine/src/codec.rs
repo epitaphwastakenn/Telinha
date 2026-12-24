@@ -742,10 +742,6 @@ impl SoftwareH264Decoder {
         Ok(())
     }
 
-    pub fn has_parameter_sets(&self) -> bool {
-        self.has_sps && self.has_pps
-    }
-
     pub fn decode(&mut self, access_unit: &[u8]) -> Result<Option<DecodedFrame>> {
         if !self.ready {
             if contains_nalu_type(access_unit, 7) {

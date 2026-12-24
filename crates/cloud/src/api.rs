@@ -5,7 +5,6 @@ use crate::{Appearance, secret, server};
 use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::Read;
-use std::sync::Arc;
 
 fn api_url() -> String {
     server::current().unwrap_or_default()
@@ -679,35 +678,6 @@ Content-Type: application/octet-stream").as_bytes());
     ) -> Result<serde_json::Value> {
         self.send_json(agent().request("DELETE", &format!("{}/v1/groups/{group_id}/realtime/sessions/{session_id}/tracks", self.base)),
             &serde_json::json!({ "tracks": mids.iter().map(|mid| serde_json::json!({ "mid": mid })).collect::<Vec<_>>(), "subscription_id": subscription_id, "publisher_id": publisher_id, "paused": true }))
-    }
-
-    pub fn live_events(&self, group_id: &str) -> Result<crossbeam_channel::Receiver<Result<RoomEvent, String>>> {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?.detach();
-        Ok(rx)
-    }
-
-    /// The live connection as channels (the GPUI app): events in, payloads out. The
-    /// connection ends when the receiver is dropped; the flag is kept for the old
-    /// signature and does nothing, sends go out as soon as they are queued.
-    pub fn live_room(
-        &self,
-        group_id: &str,
-    ) -> Result<(
-        crossbeam_channel::Receiver<Result<RoomEvent, String>>,
-        crossbeam_channel::Sender<String>,
-        Arc<std::sync::atomic::AtomicBool>,
-    )> {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let handle = self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?;
-        let (out_tx, out_rx) = crossbeam_channel::bounded::<String>(64);
-        std::thread::spawn(move || {
-            while let Ok(payload) = out_rx.recv() {
-                handle.send(payload);
-            }
-            handle.detach();
-        });
-        Ok((rx, out_tx, Arc::new(std::sync::atomic::AtomicBool::new(false))))
     }
 
     /// Opens the live connection of `group_id` on the shared live runtime: every event

@@ -3,8 +3,8 @@
 
 use crate::commands::State;
 use sealscreen_cloud::{
-    Api, ChatMessage, FriendAdded, FriendList, GifPage, GifResult, Group, GroupList, GroupSummary, InviteAccepted,
-    MessagePage, ProfileUpdate, Session, User,
+    Api, ChatMessage, FriendAdded, FriendList, GifPage, GifResult, Group, GroupSummary, InviteAccepted,
+    MessagePage, Session,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -78,16 +78,6 @@ pub async fn api_logout(state: tauri::State<'_, State>) -> Out<()> {
         state.forget();
     }
     result
-}
-
-#[tauri::command]
-pub async fn api_me(state: tauri::State<'_, State>) -> Out<User> {
-    run(&state, |api| api.me()).await
-}
-
-#[tauri::command]
-pub async fn api_groups(state: tauri::State<'_, State>) -> Out<GroupList> {
-    run(&state, |api| api.groups()).await
 }
 
 #[tauri::command]
@@ -252,16 +242,6 @@ pub async fn api_appearance(state: tauri::State<'_, State>) -> Out<Option<sealsc
 #[tauri::command]
 pub async fn api_save_appearance(state: tauri::State<'_, State>, appearance: sealscreen_cloud::Appearance) -> Out<()> {
     run(&state, move |api| api.save_appearance(&appearance)).await
-}
-
-#[tauri::command]
-pub async fn api_update_profile(state: tauri::State<'_, State>, profile: ProfileUpdate) -> Out<User> {
-    run(&state, move |api| api.update_profile(&profile)).await
-}
-
-#[tauri::command]
-pub async fn api_remove_banner(state: tauri::State<'_, State>) -> Out<()> {
-    run(&state, |api| api.remove_banner()).await
 }
 
 #[tauri::command]

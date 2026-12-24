@@ -182,22 +182,6 @@ impl ScreenShareAudio {
     }
 }
 
-/// `None` captures every process with an audio session except `BLOCKED_APPS`,
-/// picking up new processes as they appear. `Some` captures and mixes only the
-/// selected process trees. An empty selection disables shared audio.
-pub fn start_screen_share_audio(
-    process_ids: Option<Vec<u32>>,
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-) -> Result<Option<std::thread::JoinHandle<()>>> {
-    let Some(process_ids) = process_ids else {
-        return start_process_mix(Vec::new(), true, tx).map(Some);
-    };
-    if process_ids.is_empty() {
-        return Ok(None);
-    }
-    start_process_mix(process_ids, false, tx).map(Some)
-}
-
 /// Refreshes names and parents only, which the process snapshot carries anyway: the
 /// plain `refresh_processes` also reads memory, CPU, disk usage, executable and tasks
 /// of every process, none of which is looked at here.
@@ -207,11 +191,6 @@ fn refresh_process_names(system: &mut sysinfo::System) {
         true,
         sysinfo::ProcessRefreshKind::nothing(),
     );
-}
-
-fn desktop_process_ids(system: &mut sysinfo::System) -> Vec<u32> {
-    refresh_process_names(system);
-    desktop_candidates(system, &audio_session_pids())
 }
 
 fn audio_session_pids() -> Vec<u32> {
@@ -638,94 +617,6 @@ fn start_live_mix(
                 chunk.extend_from_slice(&soft_clip(*sample * g).to_le_bytes());
             }
             gain = target_gain;
-            if !push(&tx, chunk) {
-                break;
-            }
-            ticker.wait();
-        }
-        for source in sources {
-            drop(source.rx);
-            let _ = source.handle.join();
-        }
-    }))
-}
-
-/// Mixes process loopbacks into a steady stream of 20 ms frames. The stream never
-/// pauses, so the encoder and the viewer's jitter buffer see a constant clock.
-fn start_process_mix(
-    process_ids: Vec<u32>,
-    dynamic: bool,
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-) -> Result<std::thread::JoinHandle<()>> {
-    let mut system = sysinfo::System::new();
-    refresh_process_names(&mut system);
-    let mut sources = select_sources(&system, process_ids)
-        .into_iter()
-        .map(open_source)
-        .collect::<Result<Vec<_>>>()?;
-
-    let (source_tx, source_rx) = crossbeam_channel::unbounded::<SourceChange>();
-    let (stop_tx, stop_rx) = crossbeam_channel::bounded::<()>(0);
-    if dynamic {
-        std::thread::spawn(move || {
-            let mut open: Vec<u32> = Vec::new();
-            loop {
-                // Recompute the whole selection each scan: a new session can be an
-                // ancestor or a descendant of one already captured.
-                let candidates = desktop_process_ids(&mut system);
-                let desired = select_sources(&system, candidates);
-                for pid in open.iter().filter(|pid| !desired.contains(pid)) {
-                    let _ = source_tx.send(SourceChange::Remove(*pid));
-                }
-                open.retain(|pid| desired.contains(pid));
-                for pid in desired {
-                    if !open.contains(&pid)
-                        && let Ok(source) = open_source(pid)
-                    {
-                        open.push(pid);
-                        let _ = source_tx.send(SourceChange::Add(source));
-                    }
-                }
-                if stop_rx.recv_timeout(Duration::from_secs(2))
-                    == Err(crossbeam_channel::RecvTimeoutError::Disconnected)
-                {
-                    return;
-                }
-            }
-        });
-    }
-
-    Ok(std::thread::spawn(move || {
-        boost_thread_priority();
-        let _stop = stop_tx;
-        let mut ticker = Ticker::new();
-        let mut mix = vec![0.0f32; FRAME_SAMPLES];
-        loop {
-            mix.fill(0.);
-            for change in source_rx.try_iter() {
-                match change {
-                    SourceChange::Add(source) => sources.push(source),
-                    SourceChange::Remove(pid) => {
-                        for source in sources.iter_mut().filter(|s| s.pid == pid) {
-                            source.retiring = true;
-                        }
-                    }
-                }
-            }
-            sources.retain_mut(|source| {
-                if source.retiring {
-                    // Dropping the receiver stops its capture thread.
-                    source.fade_out(&mut mix, 0);
-                    return false;
-                }
-                let alive = source.pull();
-                source.mix_into(&mut mix);
-                alive || !source.queue.is_empty()
-            });
-            let mut chunk = Vec::with_capacity(AUDIO_FRAME_BYTES);
-            for sample in &mix {
-                chunk.extend_from_slice(&soft_clip(*sample).to_le_bytes());
-            }
             if !push(&tx, chunk) {
                 break;
             }

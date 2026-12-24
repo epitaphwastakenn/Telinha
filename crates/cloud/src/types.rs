@@ -167,12 +167,6 @@ pub struct Channel {
     pub roles: Vec<String>,
 }
 
-impl Channel {
-    pub fn is_stream(&self) -> bool {
-        self.kind == "stream"
-    }
-}
-
 /// A role created by the group, on top of the built-in Admin.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct Role {
@@ -204,12 +198,6 @@ pub struct Group {
 
 fn group_kind() -> String {
     "group".into()
-}
-
-impl Group {
-    pub fn is_dm(&self) -> bool {
-        self.kind == "dm"
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -368,23 +356,6 @@ pub struct ChatGif {
     pub sig: String,
 }
 
-impl ChatGif {
-    /// The GIF as a picker entry, for favorites; None without a signature.
-    pub fn gif_result(&self) -> Option<GifResult> {
-        (!self.sig.is_empty()).then(|| GifResult {
-            id: self.url.clone(),
-            title: self.title.clone(),
-            url: self.url.clone(),
-            width: self.width,
-            height: self.height,
-            preview: self.url.clone(),
-            preview_width: self.width,
-            preview_height: self.height,
-            sig: self.sig.clone(),
-        })
-    }
-}
-
 /// A GIF from the picker (Klipy through the Worker), signed so it can be sent.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct GifResult {
@@ -398,18 +369,6 @@ pub struct GifResult {
     pub preview_width: u32,
     pub preview_height: u32,
     pub sig: String,
-}
-
-impl GifResult {
-    pub fn chat_gif(&self) -> ChatGif {
-        ChatGif {
-            url: self.url.clone(),
-            width: self.width,
-            height: self.height,
-            title: self.title.clone(),
-            sig: self.sig.clone(),
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
