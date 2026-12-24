@@ -31,7 +31,7 @@ struct Entry {
 #[derive(Default)]
 struct Files {
     entries: HashMap<String, Entry>,
-    total: usize,
+    remote: usize,
     clock: u64,
 }
 
@@ -40,16 +40,16 @@ impl Files {
         let mut freed = 0;
         self.entries.retain(|path, entry| {
             let gone = doomed(path);
-            if gone {
+            if gone && is_remote(path) {
                 freed += entry.bytes.len();
             }
             !gone
         });
-        self.total -= freed;
+        self.remote -= freed;
     }
 
     fn evict(&mut self, keep: &str) {
-        while self.total > MAX_RAM_BYTES {
+        while self.remote > MAX_RAM_BYTES {
             let oldest = self
                 .entries
                 .iter()
@@ -58,14 +58,14 @@ impl Files {
                 .map(|(path, _)| path.clone());
             let Some(oldest) = oldest else { break };
             if let Some(entry) = self.entries.remove(&oldest) {
-                self.total -= entry.bytes.len();
+                self.remote -= entry.bytes.len();
             }
         }
     }
 }
 
-/// Pictures by path, up to `MAX_RAM_BYTES`: past it the least recently served of those
-/// fetched from the Worker go (they come back from the disk cache); the ones Rust made
+/// Pictures by path. Those fetched from the Worker take up to `MAX_RAM_BYTES`: past it the
+/// least recently served go (they come back from the disk cache); the ones Rust made
 /// stay until replaced.
 #[derive(Default)]
 pub struct Store {
@@ -82,9 +82,10 @@ impl Store {
         let mut files = self.files.lock().unwrap();
         files.clock += 1;
         let stamp = files.clock;
-        files.total += bytes.len();
-        if let Some(old) = files.entries.insert(path.clone(), Entry { mime, bytes, stamp }) {
-            files.total -= old.bytes.len();
+        let size = if is_remote(&path) { bytes.len() } else { 0 };
+        files.remote += size;
+        if let Some(old) = files.entries.insert(path.clone(), Entry { mime, bytes, stamp }).filter(|_| size > 0) {
+            files.remote -= old.bytes.len();
         }
         files.evict(&path);
     }
@@ -267,4 +268,28 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_made_here_do_not_push_fetched_ones_out() {
+        let store = Store::default();
+        store.put("avatar/ana/1".into(), "image/png", vec![1; 1000]);
+        store.put("backdrop/1/photo".into(), "image/png", vec![2; MAX_RAM_BYTES + 1]);
+        assert!(store.get("avatar/ana/1").is_some() && store.get("backdrop/1/photo").is_some());
+        store.put("avatar/bia/1".into(), "image/png", vec![3; MAX_RAM_BYTES - 1500]);
+        assert!(store.get("avatar/ana/1").is_some());
+        store.put("banner/bia/1".into(), "image/gif", vec![4; 1000]);
+        assert!(store.get("avatar/bia/1").is_none());
+        assert!(store.get("avatar/ana/1").is_some() && store.get("banner/bia/1").is_some());
+        assert!(store.get("backdrop/1/photo").is_some());
+        store.put("avatar/ana/1".into(), "image/png", vec![5; 10]);
+        assert_eq!(store.files.lock().unwrap().remote, 1010);
+        store.remove_prefix("avatar/");
+        store.remove_prefix("backdrop/");
+        assert_eq!(store.files.lock().unwrap().remote, 1000);
+    }
 }
