@@ -132,6 +132,7 @@ pub struct MediaFoundationH264Encoder {
     pace: Duration,
     misses: u32,
     in_flight: usize,
+    refused: bool,
     rate_mode: &'static str,
     nv12_buffer: Vec<u8>,
     out_buf_size: u32,
@@ -313,6 +314,7 @@ impl MediaFoundationH264Encoder {
                 pace: Duration::ZERO,
                 misses: 0,
                 in_flight: 0,
+                refused: false,
                 rate_mode,
                 nv12_buffer: vec![0u8; nv12_size],
                 out_buf_size,
@@ -342,6 +344,26 @@ impl MediaFoundationH264Encoder {
         announced
     }
 
+    fn patience(&self) -> Duration {
+        Duration::from_secs_f64(1. / (self.fps.max(1) * 3) as f64).min(Duration::from_millis(8))
+    }
+
+    fn offer(&mut self, sample: &IMFSample, output: &mut Vec<Vec<u8>>) -> bool {
+        let start = Instant::now();
+        let mut again = false;
+        while unsafe { self.transform.ProcessInput(0, sample, 0) }.is_err() {
+            self.drain_output_buffers(output);
+            if again {
+                if start.elapsed() >= self.patience() {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_micros(500));
+            }
+            again = true;
+        }
+        true
+    }
+
     fn await_output(&mut self, output: &mut Vec<Vec<u8>>) {
         if self.events.is_none() {
             return;
@@ -351,7 +373,7 @@ impl MediaFoundationH264Encoder {
             return;
         }
         let ready = output.len();
-        let patience = Duration::from_secs_f64(1. / (self.fps.max(1) * 3) as f64).min(Duration::from_millis(8));
+        let patience = self.patience();
         let start = Instant::now();
         std::thread::sleep(self.pace.mul_f32(0.8));
         loop {
@@ -448,7 +470,7 @@ impl MediaFoundationH264Encoder {
     }
 
     fn settled(&self) -> bool {
-        self.in_flight == 0 && !self.force_key && !self.key_sent
+        self.in_flight == 0 && !self.refused && !self.force_key && !self.key_sent
     }
 
     fn maybe_key(&mut self) {
@@ -483,16 +505,13 @@ impl MediaFoundationH264Encoder {
         let mut encoded = Vec::new();
         self.output_announced();
         self.drain_output_buffers(&mut encoded);
-        if unsafe { self.transform.ProcessInput(0, sample, 0) }.is_err() {
-            self.drain_output_buffers(&mut encoded);
-            let _ = unsafe { self.transform.ProcessInput(0, sample, 0) };
-        }
+        self.refused = !self.offer(sample, &mut encoded);
         let before = encoded.len();
         self.drain_output_buffers(&mut encoded);
-        if encoded.len() == before {
+        if encoded.len() == before && !self.refused {
             self.await_output(&mut encoded);
         }
-        self.in_flight = (self.in_flight + 1).saturating_sub(encoded.len());
+        self.in_flight = (self.in_flight + !self.refused as usize).saturating_sub(encoded.len());
         let idr = encoded.iter().any(|unit| contains_nalu_type(unit, 5));
         self.frames_since_key = if idr { 0 } else { self.frames_since_key + 1 };
         self.idr_streak = match (idr, encoded.is_empty()) {
