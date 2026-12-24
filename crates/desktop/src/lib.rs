@@ -43,6 +43,10 @@ pub fn run() {
     }
     #[cfg(desktop)]
     sealscreen_cloud::adopt_built_in();
+    #[cfg(desktop)]
+    if let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build() {
+        tauri::async_runtime::set(Box::leak(Box::new(runtime)).handle().clone());
+    }
     // A panic's message and place go to a file.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

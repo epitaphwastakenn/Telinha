@@ -294,11 +294,16 @@ pub fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
 pub const NOT_ON_PHONE: &str = "Indisponível no celular";
 
 /// A line in `port.log` beside the settings, for what the Svelte side reports.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn log(line: String) {
+    write_log(&line);
+}
+
+pub fn write_log(line: &str) {
     use std::io::Write;
     let path = settings_path().with_file_name("port.log");
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+    let full = fs::metadata(&path).is_ok_and(|meta| meta.len() > 1024 * 1024);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).write(true).append(!full).truncate(full).open(path) {
         let _ = writeln!(file, "{line}");
     }
 }

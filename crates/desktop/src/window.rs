@@ -129,6 +129,8 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     }
     #[cfg(windows)]
     allow_camera(&window);
+    #[cfg(windows)]
+    note_failures(&window);
     if !std::env::args().any(|arg| arg == "--tray") {
         window.show()?;
         let _ = window.set_focus();
@@ -162,6 +164,25 @@ fn allow_camera(window: &tauri::WebviewWindow) {
         }));
         let mut token = Default::default();
         let _ = core.add_PermissionRequested(&handler, &mut token);
+    });
+}
+
+#[cfg(windows)]
+fn note_failures(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND;
+    use webview2_com::ProcessFailedEventHandler;
+    let _ = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let handler = ProcessFailedEventHandler::create(Box::new(|_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(args) = args {
+                args.ProcessFailedKind(&mut kind)?;
+            }
+            crate::commands::write_log(&format!("[WebView2] processo caiu: tipo {}", kind.0));
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_ProcessFailed(&handler, &mut token);
     });
 }
 
