@@ -5,6 +5,7 @@ export interface PhotoMask {
 
 const side = 32;
 const maskSide = 128;
+const mostFrames = 240;
 const solidMask: PhotoMask = { id: 0, image: null };
 const known = new Map<string, Promise<PhotoMask | null>>();
 const knownLimit = 1000;
@@ -21,23 +22,50 @@ export function solidDisc(data: Uint8ClampedArray, width: number): boolean {
   return true;
 }
 
-function covered(bitmap: ImageBitmap, size: number): OffscreenCanvasRenderingContext2D {
+function covered(picture: ImageBitmap | VideoFrame, size: number): OffscreenCanvasRenderingContext2D {
   const ctx = new OffscreenCanvas(size, size).getContext('2d', { willReadFrequently: size === side })!;
-  const scale = size / Math.min(bitmap.width, bitmap.height);
-  const [w, h] = [bitmap.width * scale, bitmap.height * scale];
+  const [width, height] = 'width' in picture ? [picture.width, picture.height] : [picture.displayWidth, picture.displayHeight];
+  const scale = size / Math.min(width, height);
+  const [w, h] = [width * scale, height * scale];
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, (size - w) / 2, (size - h) / 2, w, h);
+  ctx.drawImage(picture, (size - w) / 2, (size - h) / 2, w, h);
   return ctx;
+}
+
+function solid(picture: ImageBitmap | VideoFrame): boolean {
+  return solidDisc(covered(picture, side).getImageData(0, 0, side, side).data, side);
+}
+
+async function alwaysSolid(blob: Blob): Promise<boolean> {
+  if (typeof ImageDecoder === 'undefined') return false;
+  const decoder = new ImageDecoder({ data: blob.stream(), type: blob.type });
+  try {
+    await decoder.completed;
+    const frames = decoder.tracks.selectedTrack?.frameCount ?? 0;
+    if (!frames || frames > mostFrames) return false;
+    for (let frameIndex = 0; frameIndex < frames; frameIndex++) {
+      const { image } = await decoder.decode({ frameIndex });
+      const opaque = solid(image);
+      image.close();
+      if (!opaque) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    decoder.close();
+  }
 }
 
 async function make(url: string, animated: (url: string) => Promise<boolean>): Promise<PhotoMask | null> {
   try {
     const response = await fetch(url);
     if (!response.ok) return null;
-    const bitmap = await createImageBitmap(await response.blob());
+    const blob = await response.blob();
+    const bitmap = await createImageBitmap(blob);
     try {
-      if (solidDisc(covered(bitmap, side).getImageData(0, 0, side, side).data, side)) return solidMask;
-      if (await animated(url)) return null;
+      if (await animated(url)) return solid(bitmap) && (await alwaysSolid(blob)) ? solidMask : null;
+      if (solid(bitmap)) return solidMask;
       const ctx = covered(bitmap, maskSide);
       ctx.globalCompositeOperation = 'destination-in';
       ctx.beginPath();
