@@ -211,10 +211,6 @@ impl MonitorCanvas {
         }
     }
 
-    pub(super) unsafe fn present_alpha(&mut self, alpha: u8) {
-        unsafe { self.present_part(alpha, None) }
-    }
-
     pub(super) unsafe fn present_part(&mut self, alpha: u8, dirty: Option<Rect>) {
         unsafe {
             let dirty = dirty.filter(|_| self.visible);

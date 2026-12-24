@@ -39,6 +39,10 @@ pub(super) fn blend_premul(dst: u32, src: u32, opacity: f32) -> u32 {
     if sa <= 0.5 { dst } else { (mix(24) | mix(16) | mix(8) | mix(0)) as u32 }
 }
 
+pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
+    a.0 <= b.2 && b.0 <= a.2 && a.1 <= b.3 && b.1 <= a.3
+}
+
 pub(super) fn clear_rect(pixels: &mut [u32], width: usize, rect: Rect) {
     let (left, right) = (rect.0 as usize, rect.2 as usize);
     for y in rect.1 as usize..=rect.3 as usize {

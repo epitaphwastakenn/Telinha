@@ -1,5 +1,7 @@
 use super::canvas::{MonitorCanvas, idle_keep};
+use super::draw::union_rect;
 use super::overlay::CommandSender;
+use super::raster::{BadgeSprite, Rect};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,9 +11,23 @@ pub(super) struct GifFrames {
     pub(super) height: usize,
     pub(super) frames: Vec<Vec<u32>>,
     pub(super) ends: Vec<f32>,
+    changes: Vec<Option<Rect>>,
 }
 
 impl GifFrames {
+    pub(super) fn new(width: usize, height: usize, frames: Vec<Vec<u32>>, ends: Vec<f32>) -> Self {
+        let changes = frames.windows(2).map(|pair| changed_rect(&pair[0], &pair[1], width)).collect();
+        Self { width, height, frames, ends, changes }
+    }
+
+    pub(super) fn changed(&self, painted: usize, index: usize) -> Option<Rect> {
+        let mut changed = None;
+        for rect in self.changes[painted.min(index)..painted.max(index)].iter().flatten() {
+            union_rect(&mut changed, *rect);
+        }
+        changed
+    }
+
     pub(super) fn index_at(&self, seconds: f32) -> usize {
         self.ends.partition_point(|&end| end <= seconds).min(self.frames.len() - 1)
     }
@@ -22,6 +38,18 @@ impl GifFrames {
         }
         (self.ends.last().copied().unwrap_or(0.0) / speed).clamp(0.1, seconds)
     }
+}
+
+fn changed_rect(before: &[u32], after: &[u32], width: usize) -> Option<Rect> {
+    let mut changed = None;
+    for (y, (before, after)) in before.chunks_exact(width).zip(after.chunks_exact(width)).enumerate() {
+        if before != after {
+            let first = before.iter().zip(after).position(|(a, b)| a != b)?;
+            let last = before.iter().zip(after).rposition(|(a, b)| a != b)?;
+            union_rect(&mut changed, (first as i32, y as i32, last as i32, y as i32));
+        }
+    }
+    changed
 }
 
 pub(super) struct ActiveGif {
@@ -41,8 +69,8 @@ pub(super) struct ActiveGif {
     pub(super) requested: Instant,
     pub(super) started: Option<Instant>,
     pub(super) frames: Option<Arc<GifFrames>>,
-    pub(super) canvas: Option<MonitorCanvas>,
-    pub(super) painted: Option<usize>,
+    pub(super) canvas: Option<(MonitorCanvas, GifScale)>,
+    pub(super) painted: Option<(usize, Option<Arc<BadgeSprite>>)>,
 }
 
 impl ActiveGif {
@@ -116,7 +144,7 @@ fn decode_gif_frames(bytes: &[u8], cutout: bool, limit: u32) -> Option<GifFrames
             cut_backdrop(&mut still, color);
         }
         let (width, height) = (still.width() as usize, still.height() as usize);
-        return (width > 0 && height > 0).then(|| GifFrames { width, height, frames: vec![premultiplied(&still)], ends: vec![3.0] });
+        return (width > 0 && height > 0).then(|| GifFrames::new(width, height, vec![premultiplied(&still)], vec![3.0]));
     };
     let (width, height) = shrunk(animation.size.0, animation.size.1, side);
     let (width, height) = (width as usize, height as usize);
@@ -140,7 +168,7 @@ fn decode_gif_frames(bytes: &[u8], cutout: bool, limit: u32) -> Option<GifFrames
         frames.push(pixels);
         ends.push(total);
     }
-    Some(GifFrames { width, height, frames, ends })
+    Some(GifFrames::new(width, height, frames, ends))
 }
 
 pub(super) fn gif_placement(mw: i32, mh: i32, fw: usize, fh: usize, cover: f32, center: (f32, f32)) -> (i32, i32, i32, i32, (f32, f32, f32, f32)) {
@@ -191,30 +219,104 @@ fn mix_rows(out: &mut [u32], top: &[u32], bottom: &[u32], weight: u32) {
     }
 }
 
-pub(super) fn paint_gif_frame(dst: &mut [u32], dw: usize, dh: usize, src: &[u32], sw: usize, sh: usize, crop: (f32, f32, f32, f32)) {
-    if dw == 0 || dh == 0 || sw == 0 || sh == 0 || dst.len() < dw * dh || src.len() < sw * sh {
-        return;
+pub(super) struct GifScale {
+    cols: Vec<(usize, usize, u32)>,
+    rows: Vec<(usize, usize, u32)>,
+    stride: usize,
+}
+
+impl GifScale {
+    pub(super) fn new(dw: usize, dh: usize, sw: usize, sh: usize, crop: (f32, f32, f32, f32)) -> Self {
+        Self { cols: sample_axis(sw, crop.0, crop.2, dw), rows: sample_axis(sh, crop.1, crop.3, dh), stride: sw }
     }
-    let cols = sample_axis(sw, crop.0, crop.2, dw);
-    let rows = sample_axis(sh, crop.1, crop.3, dh);
-    let (mut top, mut bottom) = ((usize::MAX, vec![0u32; dw]), (usize::MAX, vec![0u32; dw]));
-    for (line, &(y0, y1, wy)) in dst.chunks_exact_mut(dw).zip(&rows) {
-        if top.0 != y0 {
-            std::mem::swap(&mut top, &mut bottom);
-        }
-        for (held, y) in [(&mut top, y0), (&mut bottom, y1)] {
-            if held.0 != y {
-                stretch_row(&mut held.1, &src[y * sw..(y + 1) * sw], &cols);
-                held.0 = y;
+
+    pub(super) fn whole(&self) -> Rect {
+        (0, 0, self.cols.len() as i32 - 1, self.rows.len() as i32 - 1)
+    }
+
+    pub(super) fn part(&self, changed: Rect) -> Option<Rect> {
+        let start = |axis: &[(usize, usize, u32)], low: i32| axis.partition_point(|at| at.1 < low as usize) as i32;
+        let end = |axis: &[(usize, usize, u32)], high: i32| axis.partition_point(|at| at.0 <= high as usize) as i32 - 1;
+        let part = (start(&self.cols, changed.0), start(&self.rows, changed.1), end(&self.cols, changed.2), end(&self.rows, changed.3));
+        (part.0 <= part.2 && part.1 <= part.3).then_some(part)
+    }
+
+    pub(super) fn paint(&self, dst: &mut [u32], src: &[u32], part: Rect) {
+        let width = self.cols.len();
+        let (left, right) = (part.0 as usize, part.2 as usize + 1);
+        let cols = &self.cols[left..right];
+        let (mut top, mut bottom) = ((usize::MAX, vec![0u32; cols.len()]), (usize::MAX, vec![0u32; cols.len()]));
+        for y in part.1 as usize..=part.3 as usize {
+            let (y0, y1, wy) = self.rows[y];
+            if top.0 != y0 {
+                std::mem::swap(&mut top, &mut bottom);
             }
+            for (held, y) in [(&mut top, y0), (&mut bottom, y1)] {
+                if held.0 != y {
+                    stretch_row(&mut held.1, &src[y * self.stride..(y + 1) * self.stride], cols);
+                    held.0 = y;
+                }
+            }
+            mix_rows(&mut dst[y * width + left..y * width + right], &top.1, &bottom.1, wy);
         }
-        mix_rows(line, &top.1, &bottom.1, wy);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn paint_gif_frame(dst: &mut [u32], dw: usize, dh: usize, src: &[u32], sw: usize, sh: usize, crop: (f32, f32, f32, f32)) {
+        let scale = GifScale::new(dw, dh, sw, sh, crop);
+        scale.paint(dst, src, scale.whole());
+    }
+
+    fn reference_lerp(a: u32, b: u32, weight: u32) -> u32 {
+        let rest = 256 - weight;
+        let rb = (((a & 0x00FF_00FF) * rest + (b & 0x00FF_00FF) * weight) >> 8) & 0x00FF_00FF;
+        let ag = ((((a >> 8) & 0x00FF_00FF) * rest + ((b >> 8) & 0x00FF_00FF) * weight) >> 8) & 0x00FF_00FF;
+        rb | (ag << 8)
+    }
+
+    fn reference_gif_frame(dst: &mut [u32], dw: usize, dh: usize, src: &[u32], sw: usize, sh: usize, crop: (f32, f32, f32, f32)) {
+        let (cols, rows) = (sample_axis(sw, crop.0, crop.2, dw), sample_axis(sh, crop.1, crop.3, dh));
+        for (line, &(y0, y1, wy)) in dst.chunks_exact_mut(dw).zip(&rows) {
+            let (top, bottom) = (&src[y0 * sw..(y0 + 1) * sw], &src[y1 * sw..(y1 + 1) * sw]);
+            for (out, &(x0, x1, wx)) in line.iter_mut().zip(&cols) {
+                *out = reference_lerp(reference_lerp(top[x0], top[x1], wx), reference_lerp(bottom[x0], bottom[x1], wx), wy);
+            }
+        }
+    }
+
+    #[test]
+    fn painting_only_what_changed_matches_whole_reference_frames() {
+        let (sw, sh) = (90usize, 60usize);
+        let mut frame: Vec<u32> = (0..(sw * sh) as u32).map(|i| i.wrapping_mul(2654435761)).collect();
+        let mut frames = vec![frame.clone()];
+        for (x, y, w, h) in [(0, 0, 1, 1), (40, 20, 9, 7), (0, 0, 0, 0), (89, 59, 1, 1), (3, 50, 80, 4), (0, 0, 90, 60)] {
+            for at in (y..y + h).flat_map(|y| (x..x + w).map(move |x| y * sw + x)) {
+                frame[at] = !frame[at];
+            }
+            frames.push(frame.clone());
+        }
+        let gif = GifFrames::new(sw, sh, frames, vec![0.1; 7]);
+        assert_eq!(gif.changed(2, 3), None);
+        assert_eq!(gif.changed(1, 3), Some((40, 20, 48, 26)));
+        for (dw, dh, crop) in [(300usize, 200usize, (0.0, 0.0, 90.0, 60.0)), (41, 33, (0.0, 0.0, 90.0, 60.0)), (320, 90, (0.0, 17.3, 90.0, 25.3))] {
+            let scale = GifScale::new(dw, dh, sw, sh, crop);
+            for step in [1, 2, 3] {
+                let (mut painted, mut expected) = (vec![0u32; dw * dh], vec![0u32; dw * dh]);
+                scale.paint(&mut painted, &gif.frames[0], scale.whole());
+                for index in (step..gif.frames.len()).step_by(step) {
+                    if let Some(part) = gif.changed(index - step, index).and_then(|changed| scale.part(changed)) {
+                        scale.paint(&mut painted, &gif.frames[index], part);
+                    }
+                    reference_gif_frame(&mut expected, dw, dh, &gif.frames[index], sw, sh, crop);
+                    assert!(painted == expected, "{dw}x{dh}, step {step}, frame {index}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn gif_placement_fits_inside_or_covers_the_monitor() {
@@ -233,7 +335,7 @@ mod tests {
     #[test]
     fn unused_gifs_are_forgotten_and_playing_ones_stay() {
         let old = Instant::now() - idle_keep();
-        let frames = || Arc::new(GifFrames { width: 1, height: 1, frames: vec![vec![0]], ends: vec![3.0] });
+        let frames = || Arc::new(GifFrames::new(1, 1, vec![vec![0]], vec![3.0]));
         let playing = frames();
         let cache = vec![("playing".into(), playing.clone(), old), ("old".into(), frames(), old), ("recent".into(), frames(), Instant::now())];
         let mut gifs = GifState { active: Vec::new(), cache, loading: HashSet::new(), tx: CommandSender::new().0 };
@@ -248,7 +350,7 @@ mod tests {
     #[test]
     fn a_gif_rests_until_its_next_frame_or_fade_step() {
         let now = Instant::now();
-        let frames = Arc::new(GifFrames { width: 1, height: 1, frames: vec![vec![0]; 3], ends: vec![0.5, 1.0, 1.5] });
+        let frames = Arc::new(GifFrames::new(1, 1, vec![vec![0]; 3], vec![0.5, 1.0, 1.5]));
         let mut gif = ActiveGif { monitor: 0, user_id: String::new(), display_name: String::new(), avatar_version: 0, color: 0, show_label: false, key: String::new(), cover: 0.5, x: 0.5, y: 0.5, seconds: 5.0, speed: 1.0, duration: 1.5, requested: now, started: Some(now), frames: Some(frames), canvas: None, painted: None };
         let rest = |gif: &ActiveGif, ms: u64| gif.rest(now + Duration::from_millis(ms)).unwrap();
         assert!((rest(&gif, 50) - 0.014).abs() < 0.0001);
@@ -272,17 +374,17 @@ mod tests {
         assert_eq!(dst[dw * dh - 1], 0xFFF0_E0D0);
         assert!(dst.iter().all(|p| p >> 24 == 0xFF));
 
-        let frames = GifFrames { width: 2, height: 2, frames: vec![src.clone(), src], ends: vec![0.1, 0.3] };
+        let frames = GifFrames::new(2, 2, vec![src.clone(), src], vec![0.1, 0.3]);
         assert_eq!(frames.index_at(0.05), 0);
         assert_eq!(frames.index_at(0.2), 1);
         assert_eq!(frames.index_at(0.35), 1);
         assert!((frames.span(1.0, 5.0) - 0.3).abs() < 0.001);
         assert!((frames.span(0.5, 5.0) - 0.6).abs() < 0.001);
         assert!((frames.span(1.0, 0.2) - 0.2).abs() < 0.001);
-        let long = GifFrames { width: 2, height: 2, frames: vec![vec![0; 4], vec![0; 4]], ends: vec![4.0, 40.0] };
+        let long = GifFrames::new(2, 2, vec![vec![0; 4], vec![0; 4]], vec![4.0, 40.0]);
         assert!((long.span(1.0, 5.0) - 5.0).abs() < 0.001);
         assert!((long.span(3.0, 5.0) - 5.0).abs() < 0.001);
-        let still = GifFrames { width: 2, height: 2, frames: vec![vec![0; 4]], ends: vec![3.0] };
+        let still = GifFrames::new(2, 2, vec![vec![0; 4]], vec![3.0]);
         assert!((still.span(2.0, 1.5) - 1.5).abs() < 0.001);
     }
 }

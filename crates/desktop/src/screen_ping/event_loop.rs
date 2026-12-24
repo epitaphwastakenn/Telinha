@@ -1,12 +1,12 @@
 use super::badge::BadgeCache;
 use super::canvas::{MonitorCanvas, wnd_proc};
 use super::commands::apply_command;
-use super::draw::{DrawStroke, paint_draw_rect};
-use super::gif::{GifState, gif_placement, paint_gif_frame};
+use super::draw::{DrawStroke, paint_draw_rect, union_rect};
+use super::gif::{GifScale, GifState, gif_placement};
 use super::laser::{ActiveLaser, StillLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
 use super::overlay::{Command, CommandSender};
 use super::ping::{ActivePing, PING_SIDE, paint_ping_frame};
-use super::raster::{BadgeSprite, blit_sprite};
+use super::raster::{BadgeSprite, blit_sprite, overlaps};
 use super::reaction::{
     ActiveReaction, REACTION_BOX_H, REACTION_BOX_W, REACTION_DURATION, paint_reactions_frame,
 };
@@ -223,32 +223,41 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
                     continue;
                 };
                 let (x, y, w, h, crop) = gif_placement(mw as i32, mh as i32, frames.width, frames.height, gif.cover, (gif.x, gif.y));
-                if gif.canvas.as_ref().is_none_or(|canvas| !canvas.matches(mx + x, my + y, w, h)) {
-                    gif.canvas = MonitorCanvas::create(class_name, mx + x, my + y, w, h);
+                if gif.canvas.as_ref().is_none_or(|(canvas, _)| !canvas.matches(mx + x, my + y, w, h)) {
+                    gif.canvas = MonitorCanvas::create(class_name, mx + x, my + y, w, h).map(|canvas| (canvas, GifScale::new(w as usize, h as usize, frames.width, frames.height, crop)));
                     gif.painted = None;
                 }
-                let Some(canvas) = &mut gif.canvas else {
+                let Some((canvas, scale)) = &mut gif.canvas else {
                     continue;
                 };
                 let elapsed = now.duration_since(started).as_secs_f32();
                 let index = frames.index_at(elapsed * gif.speed);
                 let fade = (elapsed / 0.12).min((gif.duration - elapsed) / 0.2).clamp(0.0, 1.0);
                 let alpha = (fade * 255.0).round() as u8;
-                if gif.painted == Some(index) {
-                    canvas.present_unchanged(alpha);
+                let badge = if gif.show_label {
+                    cache.get_badge(&gif.user_id, gif.avatar_version, &gif.display_name, gif.color)
                 } else {
-                    paint_gif_frame(canvas.pixels_mut(), w as usize, h as usize, &frames.frames[index], frames.width, frames.height, crop);
-                    let badge = if gif.show_label {
-                        cache.get_badge(&gif.user_id, gif.avatar_version, &gif.display_name, gif.color)
-                    } else {
-                        None
-                    };
-                    if let Some(badge) = badge {
-                        blit_sprite(canvas.pixels_mut(), w as usize, h as usize, &badge, 12, 12);
-                    }
-                    gif.painted = Some(index);
-                    canvas.present_alpha(alpha);
+                    None
+                };
+                let mut part = match &gif.painted {
+                    Some((painted, shown)) if *shown == badge => frames.changed(*painted, index).and_then(|changed| scale.part(changed)),
+                    _ => Some(scale.whole()),
+                };
+                let label = badge.as_ref().map(|badge| (12, 12, 11 + badge.width as i32, 11 + badge.height as i32));
+                let label = label.filter(|label| label.2 < w && label.3 < h && part.is_some_and(|part| overlaps(part, *label)));
+                if let Some(label) = label {
+                    union_rect(&mut part, label);
                 }
+                if let Some(part) = part {
+                    scale.paint(canvas.pixels_mut(), &frames.frames[index], part);
+                    if let Some(badge) = badge.as_ref().filter(|_| label.is_some()) {
+                        blit_sprite(canvas.pixels_mut(), w as usize, h as usize, badge, 12, 12);
+                    }
+                    canvas.present_part(alpha, Some(part));
+                } else {
+                    canvas.present_unchanged(alpha);
+                }
+                gif.painted = Some((index, badge));
             }
 
             ping_canvases.retain(|canvas| canvas.wanted());
