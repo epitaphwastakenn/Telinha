@@ -855,7 +855,8 @@ pub async fn backdrop_fetch_gif(link: String) -> Result<String, String> {
 
 /// Deletes the copy of a photo that is no longer the backdrop.
 #[tauri::command]
-pub fn backdrop_forget(file: String) {
+pub fn backdrop_forget(store: tauri::State<'_, std::sync::Arc<crate::media::Store>>, file: String) {
+    crate::commands::forget_photo(&store, &file);
     if !file.contains(['/', '\\']) && !file.contains("..") {
         let _ = std::fs::remove_file(backdrop_dir().join(file));
     }
