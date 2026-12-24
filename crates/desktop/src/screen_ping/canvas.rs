@@ -28,7 +28,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-unsafe fn update_layered(hwnd: HWND, mem_dc: HDC, position: (i32, i32), size: (i32, i32), alpha: u8, dirty: Option<Rect>) {
+unsafe fn update_layered(hwnd: HWND, mem_dc: Option<HDC>, position: (i32, i32), size: (i32, i32), alpha: u8, dirty: Option<Rect>) {
     let dst = POINT { x: position.0, y: position.1 };
     let size = SIZE { cx: size.0, cy: size.1 };
     let src = POINT { x: 0, y: 0 };
@@ -38,9 +38,9 @@ unsafe fn update_layered(hwnd: HWND, mem_dc: HDC, position: (i32, i32), size: (i
         cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
         hdcDst: HDC::default(),
         pptDst: &dst,
-        psize: &size,
-        hdcSrc: mem_dc,
-        pptSrc: &src,
+        psize: if mem_dc.is_some() { &size } else { null() },
+        hdcSrc: mem_dc.unwrap_or_default(),
+        pptSrc: if mem_dc.is_some() { &src } else { null() },
         crKey: COLORREF(0),
         pblend: &blend,
         dwFlags: ULW_ALPHA,
@@ -68,6 +68,7 @@ pub(super) struct MonitorCanvas {
     height: i32,
     painted: Option<Rect>,
     dirty: Option<Rect>,
+    sent: Option<(i32, i32, u8)>,
     moving: bool,
     visible: bool,
     raised: Option<Instant>,
@@ -152,6 +153,7 @@ impl MonitorCanvas {
                 height,
                 painted: None,
                 dirty: None,
+                sent: None,
                 moving: false,
                 visible: false,
                 raised: None,
@@ -189,8 +191,17 @@ impl MonitorCanvas {
 
     pub(super) unsafe fn present(&mut self) {
         unsafe {
-            let dirty = self.dirty.take().unwrap_or((0, 0, 0, 0));
-            self.present_part(255, Some(dirty));
+            match self.dirty.take() {
+                None if self.visible => self.present_unchanged(255),
+                dirty => self.present_part(255, dirty),
+            }
+        }
+    }
+
+    pub(super) unsafe fn present_unchanged(&mut self, alpha: u8) {
+        if self.sent != Some((self.mx, self.my, alpha)) {
+            self.sent = Some((self.mx, self.my, alpha));
+            unsafe { update_layered(self.hwnd, None, (self.mx, self.my), (self.width, self.height), alpha, None) }
         }
     }
 
@@ -201,7 +212,8 @@ impl MonitorCanvas {
     pub(super) unsafe fn present_part(&mut self, alpha: u8, dirty: Option<Rect>) {
         unsafe {
             let dirty = dirty.filter(|_| self.visible);
-            update_layered(self.hwnd, self.mem_dc, (self.mx, self.my), (self.width, self.height), alpha, dirty);
+            self.sent = Some((self.mx, self.my, alpha));
+            update_layered(self.hwnd, Some(self.mem_dc), (self.mx, self.my), (self.width, self.height), alpha, dirty);
             if !self.visible || !self.moving && self.raised.is_none_or(|raised| raised.elapsed() >= Duration::from_millis(500)) {
                 let _ = SetWindowPos(
                     self.hwnd,

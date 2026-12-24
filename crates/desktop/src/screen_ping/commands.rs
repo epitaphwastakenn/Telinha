@@ -342,7 +342,6 @@ pub(super) fn apply_command(
                 frames,
                 canvas: None,
                 painted: None,
-                presented: None,
             });
         }
         Command::GifLoaded { key, frames } => {

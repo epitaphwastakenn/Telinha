@@ -45,7 +45,6 @@ pub(super) struct ActiveGif {
     pub(super) frames: Option<Arc<GifFrames>>,
     pub(super) canvas: Option<MonitorCanvas>,
     pub(super) painted: Option<usize>,
-    pub(super) presented: Option<(usize, u8)>,
 }
 
 pub(super) struct GifState {

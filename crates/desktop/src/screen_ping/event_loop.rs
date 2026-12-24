@@ -279,7 +279,6 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 if gif.canvas.as_ref().is_none_or(|canvas| !canvas.matches(mx + x, my + y, w, h)) {
                     gif.canvas = MonitorCanvas::create(class_name, mx + x, my + y, w, h);
                     gif.painted = None;
-                    gif.presented = None;
                 }
                 let Some(canvas) = &mut gif.canvas else {
                     continue;
@@ -288,7 +287,9 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 let index = frames.index_at(elapsed * gif.speed);
                 let fade = (elapsed / 0.12).min((gif.duration - elapsed) / 0.2).clamp(0.0, 1.0);
                 let alpha = (fade * 255.0).round() as u8;
-                if gif.painted != Some(index) {
+                if gif.painted == Some(index) {
+                    canvas.present_unchanged(alpha);
+                } else {
                     paint_gif_frame(canvas.pixels_mut(), w as usize, h as usize, &frames.frames[index], frames.width, frames.height, crop);
                     let badge = if gif.show_label {
                         cache.get_badge(&gif.user_id, gif.avatar_version, &gif.display_name, gif.color)
@@ -299,10 +300,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                         blit_sprite(canvas.pixels_mut(), w as usize, h as usize, &badge, 12, 12);
                     }
                     gif.painted = Some(index);
-                }
-                if gif.presented != Some((index, alpha)) {
                     canvas.present_alpha(alpha);
-                    gif.presented = Some((index, alpha));
                 }
             }
 
