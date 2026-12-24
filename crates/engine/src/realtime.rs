@@ -13,6 +13,7 @@ use webrtc::{
         API, APIBuilder, interceptor_registry::register_default_interceptors,
         media_engine::MediaEngine, setting_engine::SettingEngine,
     },
+    ice::mdns::MulticastDnsMode,
     ice_transport::ice_server::RTCIceServer,
     interceptor::{nack::responder::Responder, registry::Registry, report::sender::SenderReport},
     media::{Sample, io::sample_builder::SampleBuilder},
@@ -35,7 +36,7 @@ use webrtc::{
 
 fn rtc_runtime() -> Result<Runtime> {
     Ok(Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(1)
         .thread_name("sealscreen-rtc")
         .enable_all()
         .build()?)
@@ -53,6 +54,7 @@ fn build_api(sending: bool) -> Result<API> {
     // Link-local and loopback addresses can never reach the SFU; every extra host
     // candidate is another pair ICE has to try before connecting.
     let mut settings = SettingEngine::default();
+    settings.set_ice_multicast_dns_mode(MulticastDnsMode::Disabled);
     settings.set_ip_filter(Box::new(|ip: std::net::IpAddr| match ip {
         std::net::IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local(),
         std::net::IpAddr::V6(v6) => {
