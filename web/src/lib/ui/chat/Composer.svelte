@@ -49,8 +49,10 @@
     void tick().then(() => input?.setSelectionRange(wrapped.start, wrapped.end));
   }
 
+  const growsAlone = CSS.supports('field-sizing', 'content');
+
   function grow() {
-    if (!input) return;
+    if (!input || growsAlone) return;
     input.style.height = '0px';
     input.style.height = `${Math.min(input.scrollHeight, 220)}px`;
   }
@@ -314,6 +316,7 @@
     flex: 1 1 0%;
     min-width: 0;
     max-height: 220px;
+    field-sizing: content;
     resize: none;
     border: none;
     outline: none;
