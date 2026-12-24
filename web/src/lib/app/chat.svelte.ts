@@ -159,7 +159,8 @@ export class ChatStore {
 
   private keepShort(room: string, chat: RoomChat) {
     const open = this.activeRoom() === room;
-    if (chat.loading || chat.messages.length <= longRoom || (open && !this.stick)) return;
+    if (chat.loading || chat.messages.length <= longRoom || this.mentions[room] || this.replying?.room === room) return;
+    if (open && (!this.stick || this.editing)) return;
     chat.messages = chat.messages.slice(open ? -openRoomKeeps : -roomTrimTo);
     chat.hasMore = true;
   }
