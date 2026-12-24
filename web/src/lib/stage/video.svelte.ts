@@ -3,7 +3,7 @@ import { extras } from '../chatExtras.svelte';
 import { app } from '../state.svelte';
 import { toast } from '../toasts.svelte';
 import { getVideoElement } from '../ui/stage/FrameView.svelte';
-import { h264Decoder, videoChannel, type Decoder } from '../videoDecode';
+import { h264Decoder, videoChannel, type Decoder, type Picture } from '../videoDecode';
 import { buildCssFilter } from '../videoFilters';
 import type { Stage } from './stage.svelte';
 import type { Frame } from './types';
@@ -126,11 +126,11 @@ export class VideoStore {
    *  with WebCodecs. */
   frameChannel(user: string): Channel<ArrayBuffer> {
     this.decoders[user]?.close();
-    const decoder = h264Decoder(user, (bitmap) => {
-      if (!app.rooms.watching.has(user)) return bitmap.close();
-      this.countFrame(user, 0, 1);
-      this.setFrame(user, bitmap);
-    });
+    const show = (picture: Picture) => {
+      if (app.rooms.watching.has(user)) this.setFrame(user, picture);
+      else if (picture instanceof ImageBitmap) picture.close();
+    };
+    const decoder = h264Decoder(user, show, () => this.countFrame(user, 0, 1));
     this.decoders[user] = decoder;
     this.startStats();
     return videoChannel((data) => {

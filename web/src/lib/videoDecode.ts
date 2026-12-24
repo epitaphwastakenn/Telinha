@@ -36,12 +36,42 @@ function codecOf(data: Uint8Array): string | null {
   return null;
 }
 
-/** Decodes `user`'s H.264 stream; `show` owns (and closes) each frame. */
-export function h264Decoder(user: string, show: (bitmap: ImageBitmap) => void): Decoder {
+export type Picture = ImageBitmap | MediaStream;
+
+interface FrameTrack extends MediaStreamTrack {
+  readonly writable: WritableStream<VideoFrame>;
+}
+
+type FrameTrackMaker = new (init: { kind: 'video' }) => FrameTrack;
+
+function framePlayer(show: (picture: Picture) => void) {
+  const maker = (globalThis as unknown as { MediaStreamTrackGenerator?: FrameTrackMaker }).MediaStreamTrackGenerator;
+  if (!maker) return null;
+  const track = new maker({ kind: 'video' });
+  const writer = track.writable.getWriter();
+  let shown = false;
+  return {
+    write(frame: VideoFrame) {
+      writer.write(frame).catch(() => frame.close());
+      if (shown) return;
+      shown = true;
+      show(new MediaStream([track]));
+    },
+    stop() {
+      track.stop();
+      writer.close().catch(() => {});
+    },
+  };
+}
+
+/** Decodes `user`'s H.264 stream. `show` gets a stream once, which a `<video>` plays with
+ *  no copies, or each frame (to own and close) where the browser cannot make one. */
+export function h264Decoder(user: string, show: (picture: Picture) => void, counted: () => void = () => {}): Decoder {
   let decoder: VideoDecoder | null = null;
   let waitingKey = true;
   let timestamp = 0;
   let closed = false;
+  const player = framePlayer(show);
   let currentCodec: string | null = null;
   let lastAsk = -Infinity;
   const askKeyframe = () => {
@@ -65,6 +95,8 @@ export function h264Decoder(user: string, show: (bitmap: ImageBitmap) => void): 
     release();
     decoder = new VideoDecoder({
       output: (frame) => {
+        counted();
+        if (player) return player.write(frame);
         void createImageBitmap(frame).then((bitmap) => {
           frame.close();
           if (closed) return bitmap.close();
@@ -114,6 +146,7 @@ export function h264Decoder(user: string, show: (bitmap: ImageBitmap) => void): 
     close() {
       closed = true;
       release();
+      player?.stop();
     },
   };
 }

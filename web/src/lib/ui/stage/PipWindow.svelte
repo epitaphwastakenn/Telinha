@@ -47,10 +47,13 @@
     let decoder: Decoder | null = null;
     let gone = false;
     if (isSelf) {
-      decoder = h264Decoder(user, (bitmap) => {
-        if (gone) return bitmap.close();
+      decoder = h264Decoder(user, (picture) => {
+        if (gone) {
+          if (picture instanceof ImageBitmap) picture.close();
+          return;
+        }
         const old = frame;
-        frame = bitmap;
+        frame = picture;
         if (old instanceof ImageBitmap) old.close();
       });
       void invoke('pip_frames', { user, onFrame: videoChannel((data) => decoder?.push(data)) }).catch((e) => {
