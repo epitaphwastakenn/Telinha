@@ -303,7 +303,7 @@ pub fn share_start(
                                 encoder.force_keyframe();
                             }
                             let encoded = encoder.encode_frame(&frame)?;
-                            if let Some(bps) = guard.observe(encoded.len()) {
+                            if let Some(bps) = guard.observe(encoded.iter().map(Vec::len).sum()) {
                                 windows += 1;
                                 if guard.tripped() && !software {
                                     stream_log(&format!("{} gerou {:.1} Mbps (limite {} kbps): trocando para OpenH264", encoder.describe(), bps / 1e6, bitrate(width, height, fps, quality)));
@@ -329,10 +329,10 @@ pub fn share_start(
                                     if publisher.wants_low_keyframe() {
                                         encoder.force_keyframe();
                                     }
-                                    if let Some(small) = encoder.encode(&frame)?
-                                        && !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.fps.max(1) as f64))
-                                    {
-                                        encoder.force_keyframe();
+                                    for small in encoder.encode(&frame)? {
+                                        if !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.fps.max(1) as f64)) {
+                                            encoder.force_keyframe();
+                                        }
                                     }
                                     Ok(())
                                 })();
@@ -342,31 +342,30 @@ pub fn share_start(
                                     low_encoder = None;
                                 }
                             }
-                            if encoded.is_empty() {
-                                continue;
-                            }
-                            if preview_visible {
-                                let (stage, pip) = (stage_gate.pass(&encoded), pip_gate.pass(&encoded));
-                                if (stage || pip)
-                                    && let Some((user, id)) = shared.preview_send(&encoded, stage, pip)
-                                    && shared.finished(&user, id)
-                                {
-                                    let _ = app.emit("watch", WatchEnded { user, error: None });
-                                }
-                            }
-                            match publisher.send_h264(encoded, frame_dur) {
-                                Ok(()) => {
-                                    send_failing = None;
-                                    if !activated && publisher.ready_to_activate() {
-                                        api.activate_publisher(&group_id, &stream)?;
-                                        let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
-                                        started = true;
-                                        activated = true;
+                            for unit in encoded {
+                                if preview_visible {
+                                    let (stage, pip) = (stage_gate.pass(&unit), pip_gate.pass(&unit));
+                                    if (stage || pip)
+                                        && let Some((user, id)) = shared.preview_send(&unit, stage, pip)
+                                        && shared.finished(&user, id)
+                                    {
+                                        let _ = app.emit("watch", WatchEnded { user, error: None });
                                     }
                                 }
-                                Err(e) => {
-                                    if send_failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
-                                        return Err(e.context("conexão WebRTC perdida"));
+                                match publisher.send_h264(unit, frame_dur) {
+                                    Ok(()) => {
+                                        send_failing = None;
+                                        if !activated && publisher.ready_to_activate() {
+                                            api.activate_publisher(&group_id, &stream)?;
+                                            let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
+                                            started = true;
+                                            activated = true;
+                                        }
+                                    }
+                                    Err(e) => {
+                                        if send_failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
+                                            return Err(e.context("conexão WebRTC perdida"));
+                                        }
                                     }
                                 }
                             }

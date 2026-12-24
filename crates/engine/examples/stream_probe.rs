@@ -107,7 +107,7 @@ fn main() -> Result<()> {
             if publisher.wants_low_keyframe() {
                 low.force_keyframe();
             }
-            if let Some(small) = low.encode(&frame)? {
+            for small in low.encode(&frame)? {
                 low_bytes += small.len();
                 if !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.size().fps as f64)) {
                     low_dropped += 1;
@@ -119,7 +119,9 @@ fn main() -> Result<()> {
             println!("camada leve: {:.0} kbps, {low_dropped} descartes", low_bytes as f64 * 8. / 1000. / low_tick.elapsed().as_secs_f64());
             (low_bytes, low_dropped, low_tick) = (0, 0, Instant::now());
         }
-        publisher.send_h264(encoded, frame_time)?;
+        for unit in encoded {
+            publisher.send_h264(unit, frame_time)?;
+        }
         if !activated {
             sharer.activate_publisher(&group, &stream)?;
             activated = true;

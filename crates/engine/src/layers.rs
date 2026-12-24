@@ -64,12 +64,12 @@ impl LowEncoder {
         Ok(Some(self.cpu.scale(copy)?))
     }
 
-    pub fn encode(&mut self, frame: &VideoFrame) -> Result<Option<Vec<u8>>> {
+    pub fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
         self.count += 1;
         if self.count % self.every != 0 {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        let Some(small) = self.scaled(frame)? else { return Ok(None) };
+        let Some(small) = self.scaled(frame)? else { return Ok(Vec::new()) };
         let encoded = match self.encoder.encode_frame(&small) {
             Err(_) if self.encoder.is_hardware() => {
                 self.fall_back()?;
@@ -77,10 +77,10 @@ impl LowEncoder {
             }
             encoded => encoded?,
         };
-        self.guard.observe(encoded.len());
+        self.guard.observe(encoded.iter().map(Vec::len).sum());
         if self.guard.tripped() && self.encoder.is_hardware() {
             self.fall_back()?;
         }
-        Ok((!encoded.is_empty()).then_some(encoded))
+        Ok(encoded)
     }
 }

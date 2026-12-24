@@ -9,6 +9,7 @@ use openh264::{
     formats::{BgraSliceU8, YUVBuffer, YUVSource},
 };
 use std::mem::ManuallyDrop;
+use std::time::{Duration, Instant};
 
 /// Seconds between scheduled keyframes. Viewers joining or losing packets ask for one
 /// right away (PLI), so the periodic ones only need to be rare: every full picture of
@@ -127,6 +128,9 @@ pub struct MediaFoundationH264Encoder {
     frames_since_key: u32,
     key_sent: bool,
     idr_streak: u32,
+    events: Option<IMFMediaEventGenerator>,
+    pace: Duration,
+    misses: u32,
     rate_mode: &'static str,
     nv12_buffer: Vec<u8>,
     out_buf_size: u32,
@@ -201,6 +205,7 @@ impl MediaFoundationH264Encoder {
                 context = device.GetImmediateContext().ok();
                 stored_device = Some(device.clone());
             }
+            let events = transform.cast::<IMFMediaEventGenerator>().ok().filter(|_| hardware);
             let mut rate_mode = "padrão";
             let codec_api = transform.cast::<ICodecAPI>().ok();
             if let Some(codec_api) = &codec_api {
@@ -303,6 +308,9 @@ impl MediaFoundationH264Encoder {
                 frames_since_key: 0,
                 key_sent: false,
                 idr_streak: 0,
+                events,
+                pace: Duration::ZERO,
+                misses: 0,
                 rate_mode,
                 nv12_buffer: vec![0u8; nv12_size],
                 out_buf_size,
@@ -323,8 +331,48 @@ impl MediaFoundationH264Encoder {
         }
     }
 
-    fn drain_output_buffers(&mut self, output: &mut Vec<u8>) {
+    fn output_announced(&self) -> bool {
+        let Some(events) = &self.events else { return false };
+        let mut announced = false;
+        while let Ok(event) = unsafe { events.GetEvent(MF_EVENT_FLAG_NO_WAIT) } {
+            announced |= unsafe { event.GetType() }.is_ok_and(|kind| kind == METransformHaveOutput.0 as u32);
+        }
+        announced
+    }
+
+    fn await_output(&mut self, output: &mut Vec<Vec<u8>>) {
+        if self.events.is_none() {
+            return;
+        }
+        if self.misses >= 10 {
+            self.misses = if self.misses < 10 + self.fps * 5 { self.misses + 1 } else { 0 };
+            return;
+        }
+        let ready = output.len();
+        let patience = Duration::from_secs_f64(1. / (self.fps.max(1) * 3) as f64).min(Duration::from_millis(8));
+        let start = Instant::now();
+        std::thread::sleep(self.pace.mul_f32(0.8));
         loop {
+            if self.output_announced() {
+                self.drain_output_buffers(output);
+            }
+            let waited = start.elapsed();
+            if output.len() > ready {
+                self.pace = (self.pace * 7 + waited.min(patience)) / 8;
+                self.misses = 0;
+                return;
+            }
+            if waited >= patience {
+                self.misses += 1;
+                return;
+            }
+            std::thread::sleep(Duration::from_micros(500));
+        }
+    }
+
+    fn drain_output_buffers(&mut self, output: &mut Vec<Vec<u8>>) {
+        loop {
+            let mut unit = Vec::new();
             unsafe {
                 let sample = if self.provides_output_samples {
                     None
@@ -373,7 +421,7 @@ impl MediaFoundationH264Encoder {
                                 let mut len = 0u32;
                                 if buf.Lock(&mut p, None, Some(&mut len)).is_ok() {
                                     if len > 0 && !p.is_null() {
-                                        output.extend_from_slice(std::slice::from_raw_parts(
+                                        unit.extend_from_slice(std::slice::from_raw_parts(
                                             p,
                                             len as usize,
                                         ));
@@ -386,6 +434,9 @@ impl MediaFoundationH264Encoder {
                 }
                 let _ = ManuallyDrop::into_inner(out_data.pSample);
                 let _ = ManuallyDrop::into_inner(out_data.pEvents);
+            }
+            if !unit.is_empty() {
+                output.push(unit);
             }
         }
     }
@@ -415,7 +466,7 @@ impl MediaFoundationH264Encoder {
         }
     }
 
-    fn submit_sample(&mut self, sample: &IMFSample) -> Result<Vec<u8>> {
+    fn submit_sample(&mut self, sample: &IMFSample) -> Result<Vec<Vec<u8>>> {
         self.maybe_key();
         let frame_duration_hns = 10_000_000 / self.fps.max(1) as i64;
         unsafe {
@@ -424,13 +475,18 @@ impl MediaFoundationH264Encoder {
         }
         self.frame_idx += 1;
         let mut encoded = Vec::new();
+        self.output_announced();
         self.drain_output_buffers(&mut encoded);
         if unsafe { self.transform.ProcessInput(0, sample, 0) }.is_err() {
             self.drain_output_buffers(&mut encoded);
             let _ = unsafe { self.transform.ProcessInput(0, sample, 0) };
         }
+        let before = encoded.len();
         self.drain_output_buffers(&mut encoded);
-        let idr = contains_nalu_type(&encoded, 5);
+        if encoded.len() == before {
+            self.await_output(&mut encoded);
+        }
+        let idr = encoded.iter().any(|unit| contains_nalu_type(unit, 5));
         self.frames_since_key = if idr { 0 } else { self.frames_since_key + 1 };
         self.idr_streak = match (idr, encoded.is_empty()) {
             (true, _) => self.idr_streak + 1,
@@ -443,7 +499,7 @@ impl MediaFoundationH264Encoder {
         Ok(encoded)
     }
 
-    fn encode_nv12_bytes(&mut self) -> Result<Vec<u8>> {
+    fn encode_nv12_bytes(&mut self) -> Result<Vec<Vec<u8>>> {
         let nv12_size = self.nv12_buffer.len();
         unsafe {
             let mut ptr = std::ptr::null_mut();
@@ -456,7 +512,7 @@ impl MediaFoundationH264Encoder {
         self.submit_sample(&sample)
     }
 
-    pub fn encode_bgra(&mut self, bgra: &[u8]) -> Result<Vec<u8>> {
+    pub fn encode_bgra(&mut self, bgra: &[u8]) -> Result<Vec<Vec<u8>>> {
         bgra_to_nv12(
             bgra,
             self.width as usize,
@@ -466,12 +522,12 @@ impl MediaFoundationH264Encoder {
         self.encode_nv12_bytes()
     }
 
-    pub fn encode_nv12(&mut self, nv12: &[u8]) -> Result<Vec<u8>> {
+    pub fn encode_nv12(&mut self, nv12: &[u8]) -> Result<Vec<Vec<u8>>> {
         self.nv12_buffer.copy_from_slice(nv12);
         self.encode_nv12_bytes()
     }
 
-    pub fn encode_texture(&mut self, tex: &ID3D11Texture2D) -> Result<Vec<u8>> {
+    pub fn encode_texture(&mut self, tex: &ID3D11Texture2D) -> Result<Vec<Vec<u8>>> {
         if self.dxgi {
             let sample = unsafe {
                 let buf = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, tex, 0, false)?;
@@ -495,6 +551,10 @@ impl MediaFoundationH264Encoder {
         }
         anyhow::bail!("sem dispositivo D3D para ler NV12")
     }
+}
+
+fn access_unit(data: Vec<u8>) -> Vec<Vec<u8>> {
+    if data.is_empty() { Vec::new() } else { vec![data] }
 }
 
 pub struct SoftwareH264Encoder {
@@ -529,15 +589,15 @@ impl SoftwareH264Encoder {
         self.inner.force_intra_frame();
     }
 
-    pub fn encode_bgra(&mut self, data: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    pub fn encode_bgra(&mut self, data: &[u8], width: u32, height: u32) -> Result<Vec<Vec<u8>>> {
         let source = BgraSliceU8::new(data, (width as usize, height as usize));
         let yuv = YUVBuffer::from_bgra8_source(source);
-        Ok(self.inner.encode(&yuv)?.to_vec())
+        Ok(access_unit(self.inner.encode(&yuv)?.to_vec()))
     }
 
-    pub fn encode_nv12(&mut self, nv12: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    pub fn encode_nv12(&mut self, nv12: &[u8], width: u32, height: u32) -> Result<Vec<Vec<u8>>> {
         let yuv = nv12_to_i420(nv12, width as usize, height as usize);
-        Ok(self.inner.encode(&yuv)?.to_vec())
+        Ok(access_unit(self.inner.encode(&yuv)?.to_vec()))
     }
 }
 
@@ -637,7 +697,7 @@ impl H264Encoder {
         }
     }
 
-    pub fn encode_frame(&mut self, frame: &VideoFrame) -> Result<Vec<u8>> {
+    pub fn encode_frame(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
         match self {
             Self::Hardware(hw) => {
                 if let Some(tex) = &frame.texture {
@@ -674,14 +734,14 @@ impl H264Encoder {
 
 pub struct RateGuard {
     peak_bps: f64,
-    since: std::time::Instant,
+    since: Instant,
     bytes: usize,
     strikes: u32,
 }
 
 impl RateGuard {
     pub fn new(bitrate_kbps: u32) -> Self {
-        Self { peak_bps: bitrate_kbps as f64 * 1000., since: std::time::Instant::now(), bytes: 0, strikes: 0 }
+        Self { peak_bps: bitrate_kbps as f64 * 1000., since: Instant::now(), bytes: 0, strikes: 0 }
     }
 
     pub fn observe(&mut self, len: usize) -> Option<f64> {
@@ -693,7 +753,7 @@ impl RateGuard {
         let bps = self.bytes as f64 * 8. / elapsed;
         self.strikes = if bps > self.peak_bps * 2. { self.strikes + 1 } else { 0 };
         self.bytes = 0;
-        self.since = std::time::Instant::now();
+        self.since = Instant::now();
         Some(bps)
     }
 
