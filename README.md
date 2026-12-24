@@ -61,7 +61,7 @@ App (Tauri 2 + Svelte 5)  ──HTTPS/WebSocket──▶  Worker da comunidade (
 
 ## Desenvolvimento
 
-Requisitos: Rust, Node.js, CMake e as ferramentas de C++ do Visual Studio (o codec de áudio libopus é compilado junto).
+Requisitos: Rust, Node.js, CMake e as ferramentas de C++ do Visual Studio (o codec de áudio libopus é compilado junto). Com o [NASM](https://nasm.us) no `PATH`, o OpenH264 (o codificador de vídeo reserva, para computadores sem um na placa de vídeo) é compilado com instruções SIMD; sem ele, funciona, mas gasta bem mais processador.
 
 ```powershell
 cd cloudflare\worker

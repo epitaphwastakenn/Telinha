@@ -1,4 +1,4 @@
-import { Pen, PI, bezier, grad, hash, linear, solid, wave, type Pt, type Shape, type Sprite } from '../pen';
+import { Pen, PI, bezier, hash, linear, solid, wave, type Pt, type Shape, type Sprite } from '../pen';
 import { cardUnit, edgeFlash, span } from '../kit';
 
 export const entranceTime = 3.7;

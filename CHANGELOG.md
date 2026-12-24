@@ -11,6 +11,23 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.2.0 · 24/12/2026
+> O Telinha ficou bem mais leve: gasta menos processador, memória e placa de vídeo para transmitir, assistir e ficar aberto.
+### Melhorias
+- **Transmitir pesa menos** — Compartilhar a tela gasta cerca de metade do processador de antes, com a mesma qualidade, e a memória volta ao normal quando a transmissão acaba.
+- **App mais leve o tempo todo** — Os temas, as luzes, os fundos e os avatares animados foram redesenhados para gastar menos processador, memória e placa de vídeo, com o mesmo visual.
+- **Descanso ao minimizar** — Minimizado ou na bandeja, o Telinha quase não usa o computador. Se você estiver assistindo, o som continua e o vídeo volta em cerca de 1 segundo quando você reabre a janela.
+- **Efeito de perfil no palco** — O efeito de abertura agora toca só quando você começa a assistir e cobre o carregamento da tela.
+- **GIFs pausam onde estão** — Ao sair da janela, os GIFs param no quadro que estavam mostrando, em vez de voltar ao começo.
+- **Atualização do servidor** — Prévias de GIF mais leves e a correção de quem é removido do grupo dependem do servidor da comunidade. Quem criou a comunidade atualiza em Configurações → Minha conta → Servidor da comunidade.
+### Correções
+- **Vídeo que sumia com o som tocando** — Depois de fechar a janela e reabrir pela bandeja, a transmissão podia ficar só com o som até reiniciar o app.
+- **Transmissão que caía ao trocar a qualidade** — Trocar a qualidade várias vezes na mesma transmissão podia encerrá-la.
+- **Tela parada sem imagem** — Quem começava a assistir a uma tela sem movimento podia ficar sem imagem. Agora ela aparece em cerca de 1 segundo.
+- **Placa de vídeo que para de responder** — Se a placa de vídeo parar de entregar a imagem durante a transmissão, o Telinha continua pelo processador.
+- **Removido durante a transmissão** — Quando alguém é removido do grupo enquanto transmite, a transmissão termina para todos.
+- **Avisos** — Clicar em uma notificação ou em voltar na janelinha abre o Telinha na frente das outras janelas.
+
 ## 1.1.1 · 22/12/2026
 > Transmissões de jogos em HDR chegam com as cores certas, sem a imagem estourada.
 ### Correções

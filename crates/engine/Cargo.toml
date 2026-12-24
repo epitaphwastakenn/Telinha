@@ -10,12 +10,12 @@ sealscreen-cloud = { path = "../cloud" }
 serde_json = "1"
 tokio = { version = "1.48", features = ["rt-multi-thread", "sync", "time"] }
 webrtc = "0.14"
-opus = "0.4.0"
 
 # Sharing and the chat's video previews exist only on Windows: screen capture, the
 # Media Foundation encoder and decoder, WASAPI audio.
 [target.'cfg(windows)'.dependencies]
 fast_image_resize = "6.1.0"
+opus = "0.4.0"
 wasapi = "0.24.0"
 windows-capture = "2.0.1"
 windows = { version = "0.62", features = [
@@ -37,10 +37,6 @@ windows = { version = "0.62", features = [
 ] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 openh264 = "0.9.8"
-
-# Watched streams' sound plays through AAudio (oboe); libopus is built with the NDK.
-[target.'cfg(target_os = "android")'.dependencies]
-cpal = "0.15"
 
 [dev-dependencies]
 tokio = { version = "1.48", features = ["net", "io-util"] }

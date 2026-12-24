@@ -204,7 +204,8 @@ button {
 }
 
 .view-enter {
-  animation: telinha-view-enter var(--view-time, 170ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+  contain: layout;
+  animation: telinha-view-enter var(--view-time, 170ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 @keyframes telinha-view-enter {
   from {

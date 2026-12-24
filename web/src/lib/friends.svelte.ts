@@ -308,14 +308,6 @@ export function presenceIn(friend: Friend, groups: Whereabouts): Presence {
 
 export const presenceRank = (p: Presence) => (p.kind === 'live' ? 0 : p.kind === 'online' ? 1 : 2);
 
-/** Anyone we know from the friends list or a pending request (`known_user`). */
-export function knownUser(userId: string): User | undefined {
-  return (
-    app.friends.friend(userId)?.user ??
-    [...app.friends.list.incoming, ...app.friends.list.outgoing].find((r) => r.user.id === userId)?.user
-  );
-}
-
 /** What `apply_friends` announces: new requests and accepted ones, as toasts. Call it
  *  with the old and the new list before replacing `app.friends.list`, once `friends_loaded`. */
 export function announceFriends(old: FriendList, list: FriendList) {

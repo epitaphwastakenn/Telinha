@@ -52,7 +52,7 @@ fn main() -> anyhow::Result<()> {
         if std::env::var_os("PROBE_ALLKEY").is_some() {
             encoder.force_keyframe();
         }
-        let out = encoder.encode_frame(&frame)?;
+        let out = encoder.encode_frame(&frame)?.concat();
         if let Some(bps) = guard.observe(out.len()) {
             if guard.tripped() {
                 println!("protecao disparou em {:.1} Mbps: trocando para OpenH264", bps / 1e6);

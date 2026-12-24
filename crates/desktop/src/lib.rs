@@ -43,7 +43,11 @@ pub fn run() {
     }
     #[cfg(desktop)]
     sealscreen_cloud::adopt_built_in();
-    // A panic's message and place go to a file, shown at the next start (`crash_report`).
+    #[cfg(desktop)]
+    if let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build() {
+        tauri::async_runtime::set(Box::leak(Box::new(runtime)).handle().clone());
+    }
+    // A panic's message and place go to a file.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = std::fs::create_dir_all(sealscreen_cloud::data_dir());
@@ -66,10 +70,11 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("telinha", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
+            let range = request.headers().get("range").and_then(|range| range.to_str().ok()).map(str::to_string);
             tauri::async_runtime::spawn_blocking(move || {
                 let store = app.state::<Arc<media::Store>>().inner().clone();
                 let api = app.state::<commands::State>().api();
-                responder.respond(media::serve(&store, api, &path));
+                responder.respond(media::serve(&store, api, &path, range.as_deref()));
             });
         })
         .on_window_event(window::on_event)
@@ -103,6 +108,7 @@ pub fn run() {
             provision::community_admin,
             provision::community_update,
             shell::shell_prefs,
+            shell::show_window,
             hotkeys::hotkeys_set,
             shell::tray_state,
             shell::autostart_get,
@@ -122,7 +128,6 @@ pub fn run() {
             commands::open_url,
             commands::log,
             commands::debug_dump,
-            commands::crash_report,
             updater::update_check,
             updater::update_install,
             updater::updated_from,
@@ -140,7 +145,6 @@ pub fn run() {
             stream::share_set_muted,
             stream::share_quality,
             window::window_fullscreen,
-            stream::watch_start,
             stream::watch_stop,
             stream::watch_ready,
             stream::watch_keyframe,
@@ -149,7 +153,6 @@ pub fn run() {
             stream::pip_release,
             stream::streams_stop_all,
             stream::share_sources_cancel,
-            stream::watch_volume,
             stream::watch_self,
             stream::rtc_session,
             stream::rtc_subscribe,
@@ -164,8 +167,6 @@ pub fn run() {
             api::api_recover,
             api::api_renew_recovery_code,
             api::api_logout,
-            api::api_me,
-            api::api_groups,
             api::api_group,
             api::api_friends,
             api::api_add_friend,
@@ -191,8 +192,6 @@ pub fn run() {
             api::api_accept_invite,
             api::api_appearance,
             api::api_save_appearance,
-            api::api_update_profile,
-            api::api_remove_banner,
             api::api_rename_group,
             api::api_remove_member,
             api::api_delete_group,

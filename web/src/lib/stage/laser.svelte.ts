@@ -3,7 +3,7 @@ import { invoke } from '../api';
 import { app } from '../state.svelte';
 import type { RoomEvent } from '../types';
 import { annotationScaleOf, clampNormalizedTrail, laserTrailConfigOf } from './annotationMath';
-import { laserSendMs, stageLaserTtlMs } from './constants';
+import { laserSendMs, stageLaserTtlMs, sweepMs } from './constants';
 import { resolveStageUser } from './lookup';
 import type { Stage } from './stage.svelte';
 import type { StageLaser } from './types';
@@ -15,11 +15,20 @@ export class LaserStore {
   mode = $state<string | null>(null);
   private lastSent: { target: string; x: number; y: number; at: number } | null = null;
   private pendingPts: { target: string; pts: [number, number][] } | null = null;
+  private sweep: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private stage: Stage) {}
 
   private put(key: string, laser: StageLaser) {
     this.lasers = { ...this.lasers, [key]: laser };
+    this.expireLater();
+  }
+
+  private expireLater() {
+    this.sweep ??= setTimeout(() => {
+      this.sweep = null;
+      if (this.step(performance.now())) this.expireLater();
+    }, sweepMs);
   }
 
   private remove(key: string) {

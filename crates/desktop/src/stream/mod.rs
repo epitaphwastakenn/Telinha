@@ -21,7 +21,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -46,9 +46,6 @@ pub use share::*;
 #[cfg(windows)]
 pub use sources::*;
 pub use watch::*;
-
-/// Hidden this long, a stream's video is paused (its audio keeps playing).
-const HIDDEN_PAUSE: Duration = Duration::from_secs(4);
 
 /// Bits of where a watched stream is shown (the GPUI app's `ON_STAGE` / `IN_PIP`).
 const ON_STAGE: u8 = 1;
@@ -76,7 +73,6 @@ pub struct Streams {
     #[cfg(windows)]
     share_ctrl: Mutex<Option<Sender<ShareControl>>>,
     watches: Mutex<HashMap<String, Watch>>,
-    volumes: Mutex<HashMap<String, Arc<AtomicU32>>>,
     /// The main window is minimized (`window_minimized`): a stream shown only on the stage
     /// is not on screen then.
     pub minimized: AtomicBool,
@@ -117,10 +113,6 @@ struct SelfPreview {
 struct Watch {
     /// Tells this watch from the one that replaced it for the same person.
     id: u64,
-    stop: Sender<()>,
-    /// The web view decoded a frame of this connection (the GPUI app's `received_frame`,
-    /// which starts over with every connection).
-    shown: Arc<AtomicBool>,
     /// The room has been told the stream is being watched (`stream_ready`, once).
     announced: AtomicBool,
     /// Where the stream is shown (`ON_STAGE` / `IN_PIP`).
@@ -129,35 +121,19 @@ struct Watch {
     /// The picture-in-picture window's own channel: it gets the same frames as the main
     /// window (`pip_frames`).
     pip: Arc<Mutex<Option<Frames>>>,
-    /// What the frames are: `h264` (a watched stream) or `jpeg` (the local preview).
-    kind: &'static str,
 }
 
 impl Watch {
-    fn new(stop: Sender<()>, kind: &'static str) -> Self {
+    fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
-            stop,
-            shown: Arc::new(AtomicBool::new(kind == "jpeg")),
             announced: AtomicBool::new(false),
             visible: Arc::new(AtomicU8::new(ON_STAGE)),
             keyframe: Arc::new(AtomicBool::new(false)),
             pip: Arc::new(Mutex::new(None)),
-            kind,
         }
     }
-}
-
-/// Sends one message to the main window's channel and to the picture-in-picture window's,
-/// if it has one. False when the main window's is gone.
-fn forward(video: &Frames, pip: &Mutex<Option<Frames>>, body: InvokeResponseBody) -> bool {
-    let mut pip = pip.lock().unwrap();
-    if pip.as_ref().is_some_and(|channel| channel.send(body.clone()).is_err()) {
-        *pip = None;
-    }
-    drop(pip);
-    video.send(body).is_ok()
 }
 
 fn has_idr(data: &[u8]) -> bool {
@@ -225,12 +201,6 @@ impl Streams {
     }
 }
 
-/// What a reconnect sends ahead of the new connection's video: the decoders start over
-/// (a new connection has its own parameter sets and keyframe, and announces itself again).
-fn reconnected() -> InvokeResponseBody {
-    InvokeResponseBody::Json("\"reconnected\"".into())
-}
-
 #[cfg(windows)]
 impl Streams {
     fn preview_outputs(&self) -> Option<(bool, bool, bool)> {
@@ -256,17 +226,6 @@ impl Streams {
             return preview.take().map(|dead| (dead.user, dead.id));
         }
         None
-    }
-}
-
-impl Streams {
-    fn volume(&self, user: &str) -> Arc<AtomicU32> {
-        self.volumes
-            .lock()
-            .unwrap()
-            .entry(user.to_string())
-            .or_insert_with(|| Arc::new(AtomicU32::new(1f32.to_bits())))
-            .clone()
     }
 }
 

@@ -28,8 +28,6 @@ const RECENT_EMOJIS = 27;
 const MAX_FAVORITE_GIFS = 500;
 /** The filled star of a favorite GIF. */
 export const FAVORITE_GOLD = 0xfacc15;
-/** Messages that mention you (or reply to you) are lit in this, like on Discord. */
-export const MENTION_GOLD = 0xf0b232;
 /** Pictures attached to one message at most. */
 export const MAX_ATTACHMENTS = 4;
 /** Previews under one message, at most. */

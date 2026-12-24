@@ -117,8 +117,8 @@ fn main() -> anyhow::Result<()> {
         for n in 0..seconds * fps as usize {
             let bgra = frame(&base, scenario, n, width, height);
             let out = match &mut encoder {
-                H264Encoder::Hardware(hw) => hw.encode_bgra(&bgra)?,
-                H264Encoder::Software(sw) => sw.encode_bgra(&bgra, width as u32, height as u32)?,
+                H264Encoder::Hardware(hw) => hw.encode_bgra(&bgra)?.concat(),
+                H264Encoder::Software(sw) => sw.encode_bgra(&bgra, width as u32, height as u32)?.concat(),
             };
             bytes += out.len();
             biggest = biggest.max(out.len());

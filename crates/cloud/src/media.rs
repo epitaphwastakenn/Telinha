@@ -1,10 +1,47 @@
 //! Downloads GIFs for animated avatars from Tenor share links or direct URLs.
 
 use anyhow::{Context, Result, bail, ensure};
-use std::{io::Read, sync::OnceLock, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    sync::{Arc, Mutex, OnceLock, PoisonError},
+    time::{Duration, Instant},
+};
 
 const MAX_GIF_BYTES: u64 = 16_000_000;
+#[allow(non_upper_case_globals)]
+const recentBytes: usize = 16 << 20;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Telinha";
+
+pub struct Flights<T>(Mutex<BTreeMap<String, Arc<OnceLock<T>>>>);
+
+impl<T> Default for Flights<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Flights<T> {
+    pub const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+
+    fn going(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<OnceLock<T>>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<T: Clone> Flights<T> {
+    pub fn run(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let flight = self.going().entry(name.to_string()).or_default().clone();
+        let answer = flight.get_or_init(work).clone();
+        let mut going = self.going();
+        if going.get(name).is_some_and(|current| Arc::ptr_eq(current, &flight)) {
+            going.remove(name);
+        }
+        answer
+    }
+}
 
 fn agent() -> ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -84,9 +121,77 @@ pub fn fetch_gif(url: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[derive(Default)]
+struct Recent {
+    kept: Vec<(String, Instant, Arc<Vec<u8>>)>,
+    sweeping: bool,
+}
+
+impl Recent {
+    fn find(&mut self, url: &str, now: Instant) -> Option<Arc<Vec<u8>>> {
+        let at = self.kept.iter().position(|(kept, ..)| kept == url)?;
+        let (url, _, bytes) = self.kept.remove(at);
+        self.kept.push((url, now, bytes.clone()));
+        Some(bytes)
+    }
+
+    fn keep(&mut self, url: &str, bytes: &Arc<Vec<u8>>, now: Instant) {
+        self.kept.retain(|(kept, ..)| kept != url);
+        self.kept.push((url.to_string(), now, bytes.clone()));
+        let mut held: usize = self.kept.iter().map(|(.., bytes)| bytes.len()).sum();
+        while held > recentBytes {
+            held -= self.kept.remove(0).2.len();
+        }
+    }
+
+    fn forget_old(&mut self, now: Instant) {
+        self.kept.retain(|&(_, used, _)| now.duration_since(used) < Duration::from_secs(60));
+    }
+}
+
+fn recent() -> std::sync::MutexGuard<'static, Recent> {
+    #[allow(non_upper_case_globals)]
+    static recentMedia: Mutex<Recent> = Mutex::new(Recent { kept: Vec::new(), sweeping: false });
+    recentMedia.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn sweep() {
+    if std::mem::replace(&mut recent().sweeping, true) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let mut recent = recent();
+            recent.forget_old(Instant::now());
+            if recent.kept.is_empty() {
+                recent.sweeping = false;
+                return;
+            }
+        }
+    });
+}
+
 /// Downloads a chat GIF (or its picker preview); only https, at most `max_bytes`.
 pub fn fetch_media(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
+    #[allow(non_upper_case_globals)]
+    static loading: Flights<Result<Arc<Vec<u8>>, String>> = Flights::new();
     ensure!(url.starts_with("https://"), "endereço de mídia inválido");
+    let loaded = loading.run(&format!("{max_bytes}|{url}"), || {
+        if let Some(bytes) = recent().find(url, Instant::now()) {
+            return Ok(bytes);
+        }
+        let bytes = Arc::new(download(url, max_bytes).map_err(|error| format!("{error:#}"))?);
+        recent().keep(url, &bytes, Instant::now());
+        sweep();
+        Ok(bytes)
+    });
+    let bytes = loaded.map_err(anyhow::Error::msg)?;
+    ensure!(bytes.len() as u64 <= max_bytes, "GIF grande demais");
+    Ok(Arc::unwrap_or_clone(bytes))
+}
+
+fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
     let response = agent().get(url).call().context("não foi possível baixar o GIF")?;
     let mut bytes = Vec::new();
     response
@@ -100,6 +205,40 @@ pub fn fetch_media(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_asked_for_at_once_runs_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (flights, runs) = (Flights::new(), AtomicUsize::new(0));
+        let work = || {
+            std::thread::sleep(Duration::from_millis(150));
+            runs.fetch_add(1, Ordering::SeqCst)
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| assert_eq!(flights.run("a", work), 0));
+            }
+        });
+        assert_eq!(flights.run("a", work), 1);
+        assert!(flights.going().is_empty());
+    }
+
+    #[test]
+    fn media_stays_a_minute_after_its_last_use_within_the_budget() {
+        let (mut recent, start) = (Recent::default(), Instant::now());
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let bytes = |size: usize| Arc::new(vec![0u8; size]);
+        recent.keep("a", &bytes(9 << 20), at(0));
+        recent.keep("b", &bytes(5 << 20), at(1));
+        assert!(recent.find("a", at(40)).is_some());
+        recent.keep("c", &bytes(4 << 20), at(41));
+        assert!(recent.find("b", at(41)).is_none());
+        assert!(recent.find("a", at(41)).is_some() && recent.find("c", at(50)).is_some());
+        recent.forget_old(at(105));
+        assert!(recent.find("a", at(105)).is_none() && recent.find("c", at(105)).is_some());
+        recent.keep("big", &bytes(17 << 20), at(106));
+        assert!(recent.kept.is_empty());
+    }
 
     #[test]
     fn extracts_gif_from_tenor_markup() {

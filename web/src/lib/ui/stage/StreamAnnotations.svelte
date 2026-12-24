@@ -625,7 +625,7 @@
                     stroke-linejoin="round"
                   />
                 {/if}
-                {#each laser.trail.slice(1) as pt, i (pt.at)}
+                {#each laser.trail.slice(1) as pt, i (i)}
                   {@const prev = laser.trail[i]}
                   {@const age = Math.min(1, Math.max(0, (clock - pt.at) / laserTrailMs))}
                   {@const posFrac = (i + 1) / Math.max(1, laser.trail.length - 1)}

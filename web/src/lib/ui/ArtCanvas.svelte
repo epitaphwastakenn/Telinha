@@ -41,11 +41,18 @@
     return isWindowPaused() || (typeof document !== 'undefined' && document.hidden);
   }
 
+  export function wipe(ctx: CanvasRenderingContext2D, pw: number, ph: number) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, pw, ph);
+  }
+
   const frameLimit = 32;
   const stillLimit = 48;
   let frameAt = NaN;
   const frameSources = new Map<string, HTMLCanvasElement>();
-  const holding = new WeakMap<HTMLCanvasElement, string>();
+  const holding = new WeakMap<HTMLCanvasElement, { key: string; at: number }>();
   const stillFrames = new Map<string, HTMLCanvasElement>();
 
   function frameSource(key: string, at: number): HTMLCanvasElement | undefined {
@@ -55,11 +62,18 @@
       return undefined;
     }
     const source = frameSources.get(key);
-    return source && holding.get(source) === `${key}@${at}` ? source : undefined;
+    const held = source && holding.get(source);
+    return held && held.at === at && held.key === key ? source : undefined;
+  }
+
+  function hold(key: string, at: number, canvas: HTMLCanvasElement) {
+    const held = holding.get(canvas);
+    if (!held) holding.set(canvas, { key, at });
+    else [held.key, held.at] = [key, at];
   }
 
   function keepFrame(key: string, at: number, canvas: HTMLCanvasElement) {
-    holding.set(canvas, `${key}@${at}`);
+    hold(key, at, canvas);
     if (frameSources.size < frameLimit) frameSources.set(key, canvas);
   }
 
@@ -89,13 +103,16 @@
   import { artTime } from '../anim.svelte';
   import { app } from '../state.svelte';
   import { Pen } from '../art/pen';
+  import type { PhotoMask } from '../art/photoMask';
   import { decorationPending, paintDecoration, MARGIN } from '../art/decorations';
   import { paintNameplate } from '../art/nameplates';
+  import { byTheme } from '../art/registry';
 
   let {
     kind,
     id,
     front = false,
+    mask = null,
     size = 0,
     radius = 0,
     t,
@@ -105,6 +122,7 @@
     kind: 'decoration' | 'nameplate' | 'ambience';
     id: string;
     front?: boolean;
+    mask?: PhotoMask | null;
     size?: number;
     radius?: number;
     t: number;
@@ -116,7 +134,12 @@
   let box = $state({ w: 0, h: 0 });
   let visible = $state(true);
   const time = $derived(artTime(t));
+  const look = $derived.by(() => {
+    if (kind === 'decoration') return decorationPending(id) ? '' : `${id}|${mask ? `m${mask.id}` : front ? 1 : 0}|${size}|${box.w}|${box.h}`;
+    return kind === 'nameplate' && byTheme(id) ? `placa|${id}|${radius}|${flat}|${box.w}|${box.h}` : '';
+  });
   let painted = false;
+  let shownLook = '';
 
   $effect(() => {
     if (!canvas) return;
@@ -130,12 +153,14 @@
   });
 
   $effect(() => {
-    const [w, h, at, still] = [box.w, box.h, time, t < 0];
+    const [w, h] = [box.w, box.h];
     if (!canvas || !visible || !(w > 0 && h > 0)) return;
+    const [at, still] = [time, t < 0];
     const dpr = canvasScale(app.layout.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     const resized = canvas.width !== pw || canvas.height !== ph;
-    if (!still && painted && !resized && holdFrame()) return;
+    if (!still && painted && !resized && look === shownLook && holdFrame()) return;
+    shownLook = look;
     if (resized) {
       canvas.width = pw;
       canvas.height = ph;
@@ -145,24 +170,27 @@
     const paint = (target: CanvasRenderingContext2D) => {
       target.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (kind === 'decoration') {
-        const pen = new Pen(target, w, h);
+        const pen = new Pen(target, w, h, dpr);
         pen.shift(size * MARGIN, size * MARGIN);
+        if (mask) {
+          paintDecoration(id, pen, false, size, at);
+          pen.punch(size, mask.image);
+        }
         paintDecoration(id, pen, front, size, at);
       } else if (kind === 'nameplate') {
-        const pen = new Pen(target, w, h);
+        const pen = new Pen(target, w, h, dpr);
         if (flat) pen.flatBottom();
         paintNameplate(id, pen, radius, at);
       }
     };
-    const key = kind === 'decoration' && !decorationPending(id) ? `${id}|${front ? 1 : 0}|${size}|${w}|${h}|${pw}|${ph}` : '';
+    const key = look;
     if (key && !still) {
       const source = frameSource(key, at);
       if (source === canvas) return;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, pw, ph);
+      wipe(ctx, pw, ph);
       if (source && source.width === pw && source.height === ph) {
         ctx.drawImage(source, 0, 0);
-        holding.set(canvas, `${key}@${at}`);
+        hold(key, at, canvas);
       } else {
         paint(ctx);
         keepFrame(key, at, canvas);
@@ -171,9 +199,8 @@
       return;
     }
     holding.delete(canvas);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
-    if (key) ctx.drawImage(stillFrame(key, pw, ph, paint), 0, 0);
+    wipe(ctx, pw, ph);
+    if (key && kind === 'decoration') ctx.drawImage(stillFrame(`${key}|${pw}|${ph}`, pw, ph, paint), 0, 0);
     else paint(ctx);
     painted = true;
   });

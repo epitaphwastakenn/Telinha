@@ -142,6 +142,7 @@
       y: ((H - h) * Math.min(b.y, 100)) / 100 - dy * H * drift,
       w,
       h,
+      moves: b.parallax || shown.animated,
       shown: (Math.min(b.strength, 100) / 100) * fadeIn,
     };
   });
@@ -161,7 +162,7 @@
         src={media(shown.path)}
         data-animated={shown.animated ? 'true' : 'false'}
         alt=""
-        style="left:0;top:0;transform:translate3d({frame.x}px,{frame.y}px,0);width:{frame.w}px;height:{frame.h}px;opacity:{frame.shown};max-width:none"
+        style="left:0;top:0;transform:{frame.moves ? `translate3d(${frame.x}px,${frame.y}px,0)` : `translate(${frame.x}px,${frame.y}px)`};width:{frame.w}px;height:{frame.h}px;opacity:{frame.shown};max-width:none"
       />
       {#if fade && fade.degrees === fadeDegrees(s.backdrop)}
         <img class="inset0" src={media(fade.path)} alt="" data-animated="false" style="width:100%;height:100%;opacity:{frame.shown}" />

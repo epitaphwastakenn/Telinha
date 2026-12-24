@@ -13,7 +13,7 @@
   import DecoratedAvatar from '../DecoratedAvatar.svelte';
   import LoadingDots from '../LoadingDots.svelte';
 
-  let { stream, palette = null }: { stream: StreamInfo; palette?: Palette | null } = $props();
+  let { stream, covered = false, palette = null }: { stream: StreamInfo; covered?: boolean; palette?: Palette | null } = $props();
   useClockWhen(() => app.settings.motion !== 0 && (!app.settings.still_art || stage.tiles.hovered === stream.user_id));
   const p = $derived(palette ?? app.palette);
   const id = $derived(stream.user_id);
@@ -42,7 +42,7 @@
     </div>
   </div>
   {#if connecting}
-    <div class="action">
+    <div class="action" class:covered>
       <div style="display:flex;align-items:center;gap:8px;font-size:{ts(FONT_SM)}px;color:{rgb(p.text)}">
         <LoadingDots color={p.accent} />
         Conectando ao vídeo
@@ -89,5 +89,10 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    transition: opacity 0.25s;
+  }
+  .action.covered {
+    opacity: 0;
+    pointer-events: none;
   }
 </style>

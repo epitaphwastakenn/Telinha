@@ -22,16 +22,17 @@ function flies(p: Pen, t: number, count: number, size: number, salt = 83, fade: 
   });
 }
 
-function comet(p: Pen, at: (v: number) => Pt, width: number, a: number) {
-  const points = Array.from({ length: 22 }, (_, j) => at(j / 21));
+function comet(p: Pen, at: (v: number) => Pt, width: number, a: number, small = false) {
+  const points = Array.from({ length: small ? 13 : 22 }, (_, j) => at(j / (small ? 12 : 21)));
+  const core = small ? Array.from({ length: 5 }, (_, j) => at((j * 2) / 21)) : points.slice(0, 9);
   p.add(() => {
     p.taper(points, width * 2.6, 0, solid(lime, a * 0.22));
     p.taper(points, width, 0, solid(lime, a * 0.7));
-    p.taper(points.slice(0, 9), width * 0.4, 0, solid(pale, a));
+    p.taper(core, width * 0.4, 0, solid(pale, a));
   });
 }
 
-function bug(p: Pen, t: number, pulse: number) {
+function bug(p: Pen, t: number, pulse: number, many: boolean) {
   const flap = Math.sin(t * 24);
   p.add(() => {
     p.glow(19, 5, 85, lime, 0.7 * pulse);
@@ -43,14 +44,27 @@ function bug(p: Pen, t: number, pulse: number) {
       q.outline((s) => s.ellipse(22, 0, 24, 8), 0.9, solid(pale, alpha));
     });
   }
+  if (!many) {
+    shell(p);
+    p.add(() => rim(p));
+    return;
+  }
+  const [w, h] = [96, 48];
+  const place = (q: Pen, draw: (z: Pen) => void) => q.placed(48, 24, 1, 0, draw);
+  p.part(p.sprite('vagalumes-corpo', w, h, (q) => place(q, shell), 2), [0, 0, w, h], [48, 24], 0, 0);
+  p.add(() => p.part(p.sprite('vagalumes-aro', w, h, (q) => place(q, (z) => z.add(() => rim(z))), 2), [0, 0, w, h], [48, 24], 0, 0));
+}
+
+function rim(p: Pen) {
+  p.arc(-6, 0, 10.5, -2.6, -0.6, 1.3, solid(lime, 0.8));
+  p.arc(-19, -1, 5.6, -2.8, -0.8, 1.1, solid(lime, 0.7));
+}
+
+function shell(p: Pen) {
   p.fill((s) => s.ellipse(18, 4, 21, 10, 0.15), radial(0.55, 0.5, 1, [[0, 0xffffff, 1], [0.35, pale, 1], [0.75, lime, 1], [1, 0x4d9a2a, 1]]));
   for (const x of [8, 16, 24]) p.line([[x, -4], [x + 2, 13]], 1, solid(0x3d7a22, 0.55));
   p.fill((s) => s.ellipse(-6, 0, 12, 9.5), solid(0x06170f, 1));
   p.circle(-19, -1, 6.5, solid(0x06170f, 1));
-  p.add(() => {
-    p.arc(-6, 0, 10.5, -2.6, -0.6, 1.3, solid(lime, 0.8));
-    p.arc(-19, -1, 5.6, -2.8, -0.8, 1.1, solid(lime, 0.7));
-  });
   p.taper(bezier([-23, -5], [-28, -14], [-36, -15], [-41, -9], 10), 1.4, 0.3, solid(0x06170f, 1));
   p.taper(bezier([-24, -2], [-32, -8], [-40, -5], [-43, 1], 10), 1.4, 0.3, solid(0x06170f, 1));
 }
@@ -106,7 +120,7 @@ function woods(p: Pen, focus: number, size: number, light = 1) {
 function hero(p: Pen, x: number, y: number, size: number, t: number) {
   const cx = x + size * 0.08 * Math.sin(t * 0.5);
   const cy = y + size * 0.05 * Math.sin(t * 1.1);
-  p.placed(cx, cy, size * 0.0095, -0.25 + Math.sin(t * 0.6) * 0.1, (q) => bug(q, t, 0.7 + 0.3 * wave(t * 1.3)));
+  p.placed(cx, cy, size * 0.0095, -0.25 + Math.sin(t * 0.6) * 0.1, (q) => bug(q, t, 0.7 + 0.3 * wave(t * 1.3), size < 64));
 }
 
 export function nameplate(p: Pen, r: number, t: number) {
@@ -154,7 +168,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number) {
     const angle = dir * t * (0.5 + i * 0.13) + (i * TAU) / 3;
     const orbit = (v: number): Pt => polar(c, c, angle - dir * v * 1.7, s * (0.66 + 0.035 * Math.sin(v * 7 + t * 1.8 + i) + i * 0.02));
     const blink = 0.55 + 0.45 * wave(t * 1.7 + i * 2);
-    comet(p, orbit, s * 0.045, blink);
+    comet(p, orbit, s * 0.045, blink, small);
     const [x, y] = orbit(0);
     fly(p, x, y, s * 0.028, blink);
     if (!small) p.glint(x, y, s * (0.06 + 0.07 * blink), pale, 0.9 * blink);

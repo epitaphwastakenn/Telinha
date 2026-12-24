@@ -81,8 +81,9 @@ pub fn share_start(
             let warm = (|| -> anyhow::Result<_> {
                 let (capture, frames) = capture::start_pipeline(monitor, fps, (width, height))
                     .context("falha ao iniciar captura do monitor")?;
-                let encoder = match frames.recv_timeout(Duration::from_secs(3)) {
-                    Ok(frame) => Some(
+                let first = frames.recv_timeout(Duration::from_secs(3)).ok();
+                let encoder = match &first {
+                    Some(frame) => Some(
                         sealscreen_engine::codec::H264Encoder::new_with_device(
                             width,
                             height,
@@ -92,18 +93,18 @@ pub fn share_start(
                         )
                         .context("falha ao iniciar encoder H.264")?,
                     ),
-                    Err(_) => None,
+                    None => None,
                 };
-                Ok((capture, frames, encoder))
+                Ok((capture, frames, encoder, first))
             })();
             let connected = connecting.join().unwrap_or_else(|_| Err(anyhow::anyhow!("a conexão foi interrompida")));
-            let (publisher, (mut capture, mut frames, mut encoder)) = match (connected, warm) {
+            let (publisher, (mut capture, mut frames, mut encoder, mut last)) = match (connected, warm) {
                 (Ok(publisher), Ok(warm)) => (Arc::new(publisher), warm),
                 (Ok(publisher), Err(error)) => {
                     let _ = publisher.stop();
                     return Err(error);
                 }
-                (Err(error), Ok((capture, _, _))) => {
+                (Err(error), Ok((capture, ..))) => {
                     let _ = capture.stop();
                     return Err(error);
                 }
@@ -161,8 +162,9 @@ pub fn share_start(
                 let mut windows = 0u32;
                 let mut stage_gate = Gate::new(false);
                 let mut pip_gate = Gate::new(false);
+                let (mut calm, mut mute) = (0u32, 0u32);
                 loop {
-                    crossbeam_channel::select! {
+                    let fresh = crossbeam_channel::select! {
                         recv(stop_rx) -> _ => break,
                         recv(ctrl_rx) -> cmd => {
                             let Ok(cmd) = cmd else { continue };
@@ -234,6 +236,7 @@ pub fn share_start(
                                         fps = next_fps;
                                         frame_dur = Duration::from_secs_f64(1.0 / fps as f64);
                                         encoder = None;
+                                        last = None;
                                         force_idr = true;
                                         guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
                                         stream.width = width;
@@ -257,115 +260,140 @@ pub fn share_start(
                                     }
                                 }
                             }
+                            continue;
                         }
-                        recv(frames) -> frame => {
-                            let frame = match frame {
-                                Ok(frame) => frame,
-                                Err(_) => {
-                                    encoder = None;
-                                    force_idr = true;
-                                    let mut restarted = capture::start_pipeline(monitor, fps, (width, height));
-                                    for _ in 0..4 {
-                                        if restarted.is_ok() {
-                                            break;
-                                        }
-                                        thread::sleep(Duration::from_millis(500));
-                                        restarted = capture::start_pipeline(monitor, fps, (width, height));
+                        recv(frames) -> frame => match frame {
+                            Ok(frame) => Some(frame),
+                            Err(_) => {
+                                encoder = None;
+                                low_encoder = None;
+                                last = None;
+                                force_idr = true;
+                                let mut restarted = capture::start_pipeline(monitor, fps, (width, height));
+                                for _ in 0..4 {
+                                    if restarted.is_ok() {
+                                        break;
                                     }
-                                    (capture, frames) = restarted.context("captura de tela interrompida")?;
-                                    continue;
+                                    thread::sleep(Duration::from_millis(500));
+                                    restarted = capture::start_pipeline(monitor, fps, (width, height));
                                 }
-                            };
-                            if publisher.connection_dead() {
-                                anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
-                            }
-                            let wanted = publisher.wants_keyframe();
-                            let (preview_stage, preview_pip, preview_key) = shared.preview_outputs().unwrap_or_default();
-                            let preview_rising = stage_gate.set(preview_stage) | pip_gate.set(preview_pip);
-                            let preview_visible = preview_stage || preview_pip;
-                            if encoder.is_none() {
-                                let kbps = bitrate(width, height, fps, quality);
-                                let mut enc = if software {
-                                    sealscreen_engine::codec::H264Encoder::software(fps, kbps)
-                                } else {
-                                    sealscreen_engine::codec::H264Encoder::new_with_device(width, height, fps, kbps, frame.d3d_device().as_ref())
-                                }
-                                .context("falha ao iniciar encoder H.264")?;
-                                stream_log(&format!("encoder {width}x{height}@{fps}, {kbps} kbps: {}", enc.describe()));
-                                if force_idr {
-                                    enc.force_keyframe();
-                                    force_idr = false;
-                                }
-                                encoder = Some(enc);
-                            }
-                            let encoder = encoder.as_mut().unwrap();
-                            if wanted || preview_key || preview_rising {
-                                encoder.force_keyframe();
-                            }
-                            let encoded = encoder.encode_frame(&frame)?;
-                            if let Some(bps) = guard.observe(encoded.len()) {
-                                windows += 1;
-                                if guard.tripped() && !software {
-                                    stream_log(&format!("{} gerou {:.1} Mbps (limite {} kbps): trocando para OpenH264", encoder.describe(), bps / 1e6, bitrate(width, height, fps, quality)));
-                                    software = true;
-                                    *encoder = sealscreen_engine::codec::H264Encoder::software(fps, bitrate(width, height, fps, quality))
-                                        .context("falha ao iniciar encoder H.264")?;
-                                    encoder.force_keyframe();
-                                    guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
-                                    continue;
-                                }
-                                if windows % 15 == 1 {
-                                    stream_log(&format!("enviando {:.2} Mbps ({})", bps / 1e6, encoder.describe()));
-                                }
-                            }
-                            if let Some(low) = stream.low.as_ref().filter(|_| !low_failed) {
-                                let sent = (|| -> anyhow::Result<()> {
-                                    if low_encoder.is_none() {
-                                        low_encoder = Some(sealscreen_engine::layers::LowEncoder::new(sealscreen_engine::realtime::LowSpec { width: low.width, height: low.height, fps: low.fps, bitrate_kbps: low.bitrate_kbps }, fps)?);
-                                    }
-                                    let encoder = low_encoder.as_mut().unwrap();
-                                    if publisher.wants_low_keyframe() {
-                                        encoder.force_keyframe();
-                                    }
-                                    if let Some(small) = encoder.encode(&frame)?
-                                        && !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.fps.max(1) as f64))
-                                    {
-                                        encoder.force_keyframe();
-                                    }
-                                    Ok(())
-                                })();
-                                if let Err(error) = sent {
-                                    stream_log(&format!("camada leve desligada: {error:#}"));
-                                    low_failed = true;
-                                    low_encoder = None;
-                                }
-                            }
-                            if encoded.is_empty() {
+                                (capture, frames) = restarted.context("captura de tela interrompida")?;
                                 continue;
                             }
-                            if preview_visible {
-                                let (stage, pip) = (stage_gate.pass(&encoded), pip_gate.pass(&encoded));
-                                if (stage || pip)
-                                    && let Some((user, id)) = shared.preview_send(&encoded, stage, pip)
-                                    && shared.finished(&user, id)
-                                {
-                                    let _ = app.emit("watch", WatchEnded { user, error: None });
+                        },
+                        default(Duration::from_millis(100)) => None,
+                    };
+                    if publisher.connection_dead() {
+                        anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
+                    }
+                    let quiet = fresh.is_none();
+                    if fresh.is_some() {
+                        last = fresh;
+                    }
+                    let Some(frame) = &last else { continue };
+                    let (preview_stage, preview_pip, preview_key) = shared.preview_outputs().unwrap_or_default();
+                    let preview_rising = stage_gate.set(preview_stage) | pip_gate.set(preview_pip);
+                    let preview_visible = preview_stage || preview_pip;
+                    let wanted = publisher.wants_keyframe() || preview_key || preview_rising;
+                    let low_wanted = publisher.wants_low_keyframe();
+                    calm = if quiet && !wanted && !low_wanted { calm.saturating_add(1) } else { 0 };
+                    let activating = !activated && publisher.ready_to_activate();
+                    let mut encoded = Vec::new();
+                    if !quiet || wanted || activating || encoder.as_ref().is_none_or(|encoder| calm <= 5 && !encoder.settled()) {
+                        if encoder.is_none() {
+                            let kbps = bitrate(width, height, fps, quality);
+                            let mut enc = if software {
+                                sealscreen_engine::codec::H264Encoder::software(fps, kbps)
+                            } else {
+                                sealscreen_engine::codec::H264Encoder::new_with_device(width, height, fps, kbps, frame.d3d_device().as_ref())
+                            }
+                            .context("falha ao iniciar encoder H.264")?;
+                            stream_log(&format!("encoder {width}x{height}@{fps}, {kbps} kbps: {}", enc.describe()));
+                            if force_idr {
+                                enc.force_keyframe();
+                                force_idr = false;
+                            }
+                            encoder = Some(enc);
+                        }
+                        let encoder = encoder.as_mut().unwrap();
+                        if wanted {
+                            encoder.force_keyframe();
+                        }
+                        encoded = match encoder.encode_frame(frame) {
+                            Err(error) if quiet => {
+                                stream_log(&format!("não deu para reenviar a tela parada: {error:#}"));
+                                last = None;
+                                continue;
+                            }
+                            encoded => encoded?,
+                        };
+                        let rate = guard.observe(encoded.iter().map(Vec::len).sum());
+                        mute = if encoded.is_empty() { mute + 1 } else { 0 };
+                        if mute > fps * 2 && encoder.is_hardware() || rate.is_some() && guard.tripped() && !software {
+                            stream_log(&format!("{} gerou {:.1} Mbps em {mute} quadros vazios (limite {} kbps): trocando para OpenH264", encoder.describe(), rate.unwrap_or(0.) / 1e6, bitrate(width, height, fps, quality)));
+                            software = true;
+                            mute = 0;
+                            low_encoder = None;
+                            *encoder = sealscreen_engine::codec::H264Encoder::software(fps, bitrate(width, height, fps, quality))
+                                .context("falha ao iniciar encoder H.264")?;
+                            encoder.force_keyframe();
+                            guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
+                            continue;
+                        }
+                        if let Some(bps) = rate {
+                            windows += 1;
+                            if windows % 15 == 1 {
+                                stream_log(&format!("enviando {:.2} Mbps ({})", bps / 1e6, encoder.describe()));
+                            }
+                        }
+                    }
+                    let low_due = !quiet || low_wanted || low_encoder.as_ref().is_none_or(|low| calm <= 5 && !low.settled());
+                    if let Some(low) = stream.low.as_ref().filter(|_| !low_failed && low_due) {
+                        let sent = (|| -> anyhow::Result<()> {
+                            if low_encoder.is_none() {
+                                low_encoder = Some(sealscreen_engine::layers::LowEncoder::new(sealscreen_engine::realtime::LowSpec { width: low.width, height: low.height, fps: low.fps, bitrate_kbps: low.bitrate_kbps }, fps, frame, software)?);
+                                stream_log(&format!("camada leve {}x{}@{}: {}", low.width, low.height, low.fps, low_encoder.as_ref().unwrap().describe()));
+                            }
+                            let encoder = low_encoder.as_mut().unwrap();
+                            if low_wanted {
+                                encoder.force_keyframe();
+                            }
+                            for small in if quiet { encoder.refresh(frame)? } else { encoder.encode(frame)? } {
+                                if !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.fps.max(1) as f64)) {
+                                    encoder.force_keyframe();
                                 }
                             }
-                            match publisher.send_h264(encoded, frame_dur) {
-                                Ok(()) => {
-                                    send_failing = None;
-                                    if !activated && publisher.ready_to_activate() {
-                                        api.activate_publisher(&group_id, &stream)?;
-                                        let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
-                                        started = true;
-                                        activated = true;
-                                    }
+                            Ok(())
+                        })();
+                        if let Err(error) = sent {
+                            stream_log(&format!("camada leve desligada: {error:#}"));
+                            low_failed = true;
+                            low_encoder = None;
+                        }
+                    }
+                    for unit in encoded {
+                        if preview_visible {
+                            let (stage, pip) = (stage_gate.pass(&unit), pip_gate.pass(&unit));
+                            if (stage || pip)
+                                && let Some((user, id)) = shared.preview_send(&unit, stage, pip)
+                                && shared.finished(&user, id)
+                            {
+                                let _ = app.emit("watch", WatchEnded { user, error: None });
+                            }
+                        }
+                        match publisher.send_h264(unit, frame_dur) {
+                            Ok(()) => {
+                                send_failing = None;
+                                if !activated && publisher.ready_to_activate() {
+                                    api.activate_publisher(&group_id, &stream)?;
+                                    let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
+                                    started = true;
+                                    activated = true;
                                 }
-                                Err(e) => {
-                                    if send_failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
-                                        return Err(e.context("conexão WebRTC perdida"));
-                                    }
+                            }
+                            Err(e) => {
+                                if send_failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
+                                    return Err(e.context("conexão WebRTC perdida"));
                                 }
                             }
                         }

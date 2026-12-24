@@ -19,11 +19,6 @@ export function boxShadow(list: Shadow[]): string {
   return list.map((s) => `${s.x}px ${s.y}px ${Math.min(s.blur * 2, cap)}px ${s.spread}px ${s.color}`).join(', ');
 }
 
-/** Soft colored glow, used for primary actions and live elements. */
-export function glow(color: number, alpha: number, blur: number): Shadow[] {
-  return [{ color: withAlpha(color, alpha), x: 0, y: blur * 0.25, blur, spread: 0 }];
-}
-
 /** Layered drop shadow for floating surfaces. */
 export function elevation(strength: number): Shadow[] {
   return [
@@ -33,7 +28,6 @@ export function elevation(strength: number): Shadow[] {
 }
 
 export const ringCss = (color: number, alpha = 0.32) => `0 0 0 3px ${withAlpha(color, alpha)}`;
-export const glowCss = (color: number, alpha: number, blur: number) => boxShadow(glow(color, alpha, blur));
 export const elevationCss = (strength: number) => boxShadow(elevation(strength));
 
 /**
@@ -60,10 +54,6 @@ export function gradient(angle: number, c0: string, s0: number, c1: string, s1: 
   const at = (s: number) => ((s * span + (line - span) / 2) / line) * 100;
   return `linear-gradient(${css}deg, ${c0} ${at(s0)}%, ${c1} ${at(s1)}%)`;
 }
-
-/** `gradient` with GPUI's usual 0 → 1 stops of two RGB colors. */
-export const gradientRgb = (angle: number, from: number, to: number, w = 0, h = 0) =>
-  gradient(angle, rgb(from), 0, rgb(to), 1, w, h);
 
 export { rgb, rgba, withAlpha, mix };
 

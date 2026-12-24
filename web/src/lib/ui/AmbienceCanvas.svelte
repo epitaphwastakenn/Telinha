@@ -7,9 +7,9 @@
   import { byTheme } from '../art/registry';
   import { baseOf } from '../art/variant';
   import { app } from '../state.svelte';
-  import { observeSize, observeVisible, canvasScale, holdFrame } from './ArtCanvas.svelte';
+  import { observeSize, observeVisible, canvasScale, holdFrame, wipe } from './ArtCanvas.svelte';
 
-  let { id, radius = 0, t, front = false, enter = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean; style?: string } = $props();
+  let { id, radius = 0, t, front = false, enter = false }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean } = $props();
 
   const entranceTime = 1.9;
   const longestStep = 0.05;
@@ -35,8 +35,9 @@
   });
 
   $effect(() => {
-    const [w, h, at, themeId, r] = [box.w, box.h, time, id, radius];
+    const [w, h] = [box.w, box.h];
     if (!canvas || !visible || !(w > 0 && h > 0)) return;
+    const [at, themeId, r] = [time, id, radius];
     const dpr = canvasScale(app.layout.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     const resized = canvas.width !== pw || canvas.height !== ph;
@@ -47,12 +48,11 @@
       canvas.height = ph;
     }
     const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
+    wipe(ctx, pw, ph);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const theme = findTheme(themeId);
     if (!theme || !(w >= 8 && h >= 8)) return;
-    const pen = new Pen(ctx, w, h);
+    const pen = new Pen(ctx, w, h, dpr);
     if (front) {
       pen.hue = theme.hue;
       const art = byTheme(themeId);
@@ -84,6 +84,6 @@
   });
 </script>
 
-<div class="inset0" style="overflow:hidden;pointer-events:none;{front ? `inset:-1px;border-radius:${radius}px;` : ''}{style}">
+<div class="inset0" style="overflow:hidden;pointer-events:none;{front ? `inset:-1px;border-radius:${radius}px;` : ''}">
   <canvas bind:this={canvas} style="position:absolute;inset:0;width:100%;height:100%"></canvas>
 </div>

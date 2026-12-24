@@ -10,6 +10,7 @@
   import { nudgeCss } from '../gpuiFonts';
   import { FONT, FONT_SM, rad, rgb, ts, withAlpha } from '../theme';
   import { line } from '../icons';
+  import { onScreen } from '../onScreen';
   import EmbedVideo from './EmbedVideo.svelte';
   import LineIcon from './LineIcon.svelte';
   import LoadingDots from './LoadingDots.svelte';
@@ -44,6 +45,8 @@
 
   /** Natural sizes of the pictures loaded, by address. */
   let loaded = $state<Record<string, [number, number]>>({});
+  let seen = $state<Record<string, true>>({});
+  let failed = $state<Record<string, true>>({});
   const onload = (url: string) => (e: Event) => {
     const img = e.currentTarget as HTMLImageElement;
     loaded[url] = [img.naturalWidth, img.naturalHeight];
@@ -71,15 +74,16 @@
   <div
     class="clip pointer"
     role="presentation"
+    use:onScreen={() => (seen[embed.url] = true)}
     onclick={() => {
       if (image) extras.openImage(image.url, embed.url);
     }}
     style="width:{w}px;height:{h}px;border-radius:{rad(8)}px;background:{withAlpha(p.elevated, 0.5)}"
   >
     {#if image}
-      <img src={image.url} alt="" draggable="false" loading="lazy" decoding="async" onload={onload(image.url)} style="opacity:{loaded[image.url] ? 1 : 0}" />
+      <img src={image.url} alt="" draggable="false" loading="lazy" decoding="async" onload={onload(image.url)} onerror={() => (failed[image.url] = true)} style="opacity:{loaded[image.url] ? 1 : 0}" />
     {/if}
-    {#if !image || !loaded[image.url]}
+    {#if seen[embed.url] && image && !loaded[image.url] && !failed[image.url]}
       <div class="abs center" style="inset:0"><LoadingDots color={p.accent} /></div>
     {/if}
   </div>

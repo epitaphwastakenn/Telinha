@@ -25,7 +25,7 @@ export function installStage(): () => void {
   const visibility = () => stage.watch.setWindowHidden(document.hidden, document.hidden);
   document.addEventListener('visibilitychange', visibility);
   stops.push(() => document.removeEventListener('visibilitychange', visibility));
-  unlisten.push(listen<boolean>('window-minimized', ({ payload }) => stage.watch.setWindowHidden(payload)));
+  unlisten.push(listen<boolean>('window-minimized', ({ payload }) => payload || stage.watch.setWindowHidden(false)));
 
   if (!app.layout.mobile) {
     try {
@@ -35,8 +35,10 @@ export function installStage(): () => void {
       };
       unlisten.push(
         win.onFocusChanged(({ payload }) => {
-          if (payload) stage.pip.windowFocused();
-          else setTimeout(hiddenCheck, 300);
+          if (payload) {
+            stage.watch.setWindowHidden(false);
+            stage.pip.windowFocused();
+          } else setTimeout(hiddenCheck, 300);
         }),
         win.onResized(hiddenCheck),
         listen('hidden-to-tray', () => stage.pip.windowHidden()),
@@ -68,8 +70,7 @@ export function installStage(): () => void {
       if (!user) return;
       if (payload.kind === 'mute') stage.volume.toggleMute(user);
       else if (payload.kind === 'back') {
-        void getCurrentWindow().unminimize().catch(() => {});
-        void getCurrentWindow().setFocus().catch(() => {});
+        void invoke('show_window').catch(() => {});
         stage.pip.bringBack(user);
       } else void stage.pip.toggle(user);
     }),
@@ -173,9 +174,8 @@ export function installStage(): () => void {
  *  invoke('watch_self', { user, monitor, fps, onFrame })
  *  invoke('watch_stop', { user })
  *  invoke('watch_ready', { room, user })                               (first frame of a connection)
- *  invoke('watch_volume', { user, volume })
  *  invoke('watch_visibility', { user, bits })
- *  invoke('pip_frames', { user, onFrame }) -> 'h264' | 'jpeg'          (picture-in-picture window's own channel)
+ *  invoke('pip_frames', { user, onFrame })                             (picture-in-picture window's own channel)
  *  invoke('pip_release', { user })                                     (the window is gone)
  *  invoke('streams_stop_all')                                          (logging out)
  *  events: 'share' { kind: 'started' | 'failed' | 'stopped' }, 'watch' { user, error }, 'window-minimized' boolean

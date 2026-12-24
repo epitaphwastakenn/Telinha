@@ -245,6 +245,25 @@ pub fn connect(input: &str) -> Result<Joined> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn normalizing_twice_changes_nothing(input in prop_oneof![any::<String>(), "(https?://|HTTP://|)(localhost|127.0.0.1|[a-zA-Z0-9.-]{1,20})(:[0-9:]{0,6})?(/[a-z?#]{0,5})?"]) {
+            if let Some(once) = normalize(&input) {
+                prop_assert_eq!(normalize(&once), Some(once.clone()));
+            }
+            let _ = parse(&input);
+        }
+
+        #[test]
+        fn every_invite_link_opens(host in "[a-z0-9]{1,12}(\\.[a-z0-9]{1,8}){1,3}(:[1-9][0-9]{1,3})?", code in "[A-Za-z0-9_-]{1,24}") {
+            let server = normalize(&host).unwrap();
+            let link = invite_link(&server, &code);
+            prop_assert_eq!(parse(&link), Target { server: Some(server.clone()), code: Some(code.clone()) });
+            prop_assert_eq!(parse(&format!("  {link}?ref=1 ")), Target { server: Some(server), code: Some(code) });
+        }
+    }
 
     #[test]
     fn normalizes_addresses() {

@@ -2,9 +2,16 @@
 //! `sealscreen_cloud::Api`, the same code (and the same saved session and settings)
 //! the GPUI app uses.
 
-use sealscreen_cloud::{Api, FriendList, GroupList, LiveRoomHandle, Usage, User, server};
+use sealscreen_cloud::{Api, FriendList, GroupList, LiveRoomHandle, Usage, User, media::Flights, server};
 use serde::Serialize;
-use std::{fs, path::PathBuf, sync::Mutex};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 #[derive(Default)]
 pub struct State {
@@ -76,12 +83,17 @@ pub struct AppInfo {
     mobile: bool,
     server: Option<String>,
     servers: Vec<String>,
+    browser_args: Option<&'static str>,
 }
 
 #[tauri::command]
 pub fn app_info() -> AppInfo {
     let (server, servers) = server::listing();
-    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server, servers }
+    #[cfg(windows)]
+    let browser_args = Some(crate::window::browser_args());
+    #[cfg(not(windows))]
+    let browser_args = None;
+    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server, servers, browser_args }
 }
 
 #[tauri::command]
@@ -196,9 +208,68 @@ pub struct Picture {
     animated: bool,
 }
 
-/// The last two photos styled, by (file, look): the app's backdrop and Settings → Fundo's
-/// preview ask for the same one, which is then made (and held in memory) once.
-static PHOTOS: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
+struct Look {
+    key: String,
+    asked: u64,
+    bytes: usize,
+    picture: Picture,
+}
+
+/// The last photos styled, by (file, look): the app's backdrop and Settings → Fundo's
+/// preview ask for the same one, which is then made (and held in memory) once. A few more
+/// than two stay for a moment, while a slider is dragged.
+static PHOTOS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
+#[allow(non_upper_case_globals)]
+static styling: Flights<Result<Picture, String>> = Flights::new();
+
+fn photo_made(key: &str, asked: u64) -> Option<Picture> {
+    let mut kept = PHOTOS.lock().unwrap();
+    let look = kept.iter_mut().find(|look| look.key == key)?;
+    look.asked = look.asked.max(asked);
+    Some(look.picture.clone())
+}
+
+pub fn forget_photo(store: &crate::media::Store, file: &str) {
+    PHOTOS.lock().unwrap().retain(|look| {
+        let gone = look.key.split_once('|').is_some_and(|(name, _)| name == file);
+        if gone {
+            store.remove_prefix(&look.picture.path);
+        }
+        !gone
+    });
+}
+
+fn excess(looks: &mut Vec<Look>, most: usize, budget: usize) -> Vec<Look> {
+    looks.sort_by_key(|look| look.asked);
+    let mut held: usize = looks.iter().map(|look| look.bytes).sum();
+    let mut gone = 0;
+    while looks.len() - gone > 1 && (looks.len() - gone > most || held > budget) {
+        held -= looks[gone].bytes;
+        gone += 1;
+    }
+    looks.drain(..gone).collect()
+}
+
+fn trim_photos(store: &crate::media::Store, most: usize, budget: usize) {
+    for look in excess(&mut PHOTOS.lock().unwrap(), most, budget) {
+        store.remove_prefix(&look.picture.path);
+    }
+}
+
+fn keep_photo(store: &Arc<crate::media::Store>, look: Look) {
+    #[allow(non_upper_case_globals)]
+    static settling: AtomicBool = AtomicBool::new(false);
+    PHOTOS.lock().unwrap().push(look);
+    trim_photos(store, 6, 256 << 20);
+    if !settling.swap(true, Ordering::Relaxed) {
+        let store = store.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            settling.store(false, Ordering::Relaxed);
+            trim_photos(&store, 2, 64 << 20);
+        });
+    }
+}
 
 /// The backdrop photo (or animated GIF) `file` styled with `look`, served at a fresh path.
 #[tauri::command]
@@ -209,34 +280,31 @@ pub async fn backdrop_photo(
 ) -> Result<Picture, String> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let key = format!("{file}|{look:?}");
-        if let Some((_, picture)) = PHOTOS.lock().unwrap().iter().find(|(k, _)| *k == key) {
-            return Ok(picture.clone());
-        }
-        let styled = crate::backdrop::load_photo(&file, look)?;
-        let mut kept = PHOTOS.lock().unwrap();
-        if let Some((_, existing)) = kept.iter().find(|(k, _)| *k == key) {
-            return Ok(existing.clone());
-        }
-        let path = format!("backdrop/photo-{}.png", next_id());
-        store.put(path.clone(), "image/png", styled.png);
-        let picture = Picture {
-            path,
-            width: styled.size.0,
-            height: styled.size.1,
-            edges: styled.edges,
-            animated: styled.animated,
-        };
-        kept.push((key, picture.clone()));
-        while kept.len() > 6 {
-            let (_, old) = kept.remove(0);
-            store.remove_prefix(&old.path);
-        }
-        Ok(picture)
+        let (key, asked) = (format!("{file}|{look:?}"), next_id());
+        styling.run(&key, || {
+            if let Some(picture) = photo_made(&key, asked) {
+                return Ok(picture);
+            }
+            let styled = crate::backdrop::load_photo(&file, look)?;
+            let (path, bytes) = (format!("backdrop/{}/photo", next_id()), styled.bytes.len());
+            store.put(path.clone(), styled.mime, styled.bytes);
+            let picture = Picture {
+                path,
+                width: styled.size.0,
+                height: styled.size.1,
+                edges: styled.edges,
+                animated: styled.animated,
+            };
+            keep_photo(&store, Look { key: key.clone(), asked, bytes, picture: picture.clone() });
+            Ok(picture)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[allow(non_upper_case_globals)]
+static fades: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The fade laid over the photo, drawn in the window's shape.
 #[tauri::command]
@@ -250,8 +318,12 @@ pub fn backdrop_fade(
 ) -> String {
     let image = crate::backdrop::fade_picture(degrees, f32::from(size) / 100., color, (width, height));
     let path = format!("backdrop/fade-{}.png", next_id());
-    store.remove_prefix("backdrop/fade-");
     store.put(path.clone(), "image/png", crate::backdrop::png(&image));
+    let mut kept = fades.lock().unwrap();
+    kept.push(path.clone());
+    while kept.len() > 8 {
+        store.remove_prefix(&kept.remove(0));
+    }
     path
 }
 
@@ -294,27 +366,23 @@ pub fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
 pub const NOT_ON_PHONE: &str = "Indisponível no celular";
 
 /// A line in `port.log` beside the settings, for what the Svelte side reports.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn log(line: String) {
+    write_log(&line);
+}
+
+pub fn write_log(line: &str) {
     use std::io::Write;
     let path = settings_path().with_file_name("port.log");
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+    let full = fs::metadata(&path).is_ok_and(|meta| meta.len() > 1024 * 1024);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).write(true).append(!full).truncate(full).open(path) {
         let _ = writeln!(file, "{line}");
     }
 }
 
-/// Where a crash leaves its message for the next start to show (see `crash_report`).
+/// Where a crash leaves its message.
 pub fn crash_path() -> PathBuf {
     sealscreen_cloud::data_dir().join("crash.txt")
-}
-
-/// What made the app crash last time, once: a phone has no console to read it from.
-#[tauri::command]
-pub fn crash_report() -> Option<String> {
-    let path = crash_path();
-    let text = fs::read_to_string(&path).ok()?;
-    let _ = fs::remove_file(&path);
-    Some(text)
 }
 
 /// `TELINHA_DUMP` (for comparing layouts): what to dump, if anything.
@@ -377,7 +445,24 @@ pub fn body_bytes(request: &tauri::ipc::Request<'_>) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_base64;
+    use super::*;
+
+    #[test]
+    fn the_looks_asked_for_last_stay_within_the_budget() {
+        let left = |sizes: &[(u64, usize)], most: usize, budget: usize| {
+            let picture = Picture { path: String::new(), width: 1, height: 1, edges: [0; 4], animated: false };
+            let look = |&(asked, bytes): &(u64, usize)| Look { key: String::new(), asked, bytes, picture: picture.clone() };
+            let mut looks: Vec<_> = sizes.iter().map(look).collect();
+            let gone = excess(&mut looks, most, budget).len();
+            assert_eq!(gone + looks.len(), sizes.len());
+            looks.iter().map(|look| look.asked).collect::<Vec<_>>()
+        };
+        assert_eq!(left(&[(5, 1), (1, 1), (4, 1), (2, 1)], 2, 100), [4, 5]);
+        assert_eq!(left(&[(1, 60), (2, 50)], 2, 100), [2]);
+        assert_eq!(left(&[(1, 10), (2, 500)], 2, 100), [2]);
+        assert_eq!(left(&[(1, 10), (2, 20)], 2, 100), [1, 2]);
+        assert_eq!(left(&[], 2, 100), [0u64; 0]);
+    }
 
     #[test]
     fn decodes_base64() {

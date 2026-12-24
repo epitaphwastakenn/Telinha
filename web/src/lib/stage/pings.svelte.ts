@@ -3,7 +3,7 @@ import { invoke } from '../api';
 import { app, playPingSound } from '../state.svelte';
 import type { RoomEvent } from '../types';
 import { annotationScaleOf, pingDurationMsOf } from './annotationMath';
-import { pingCooldownMs } from './constants';
+import { pingCooldownMs, sweepMs } from './constants';
 import { resolveStageUser } from './lookup';
 import type { Stage } from './stage.svelte';
 import type { StagePing } from './types';
@@ -13,6 +13,7 @@ export class PingStore {
   items = $state<Record<string, StagePing[]>>({});
   private nextId = 1;
   private lastSent = 0;
+  private sweep: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private stage: Stage) {}
 
@@ -29,6 +30,13 @@ export class PingStore {
       }
     }
     return active;
+  }
+
+  private expireLater() {
+    this.sweep ??= setTimeout(() => {
+      this.sweep = null;
+      if (this.step(performance.now())) this.expireLater();
+    }, sweepMs);
   }
 
   clear() {
@@ -71,6 +79,7 @@ export class PingStore {
           at: now,
         },
       ];
+      this.expireLater();
       if (app.settings.ping_sound) playPingSound(app.settings);
     }
     if (app.rooms.sharing && target === me && app.settings.show_screen_annotations) {
@@ -143,6 +152,7 @@ export class PingStore {
           at: now,
         },
       ];
+      this.expireLater();
     }
     if (app.settings.ping_sound && (onSharerScreen || (inRoom && app.rooms.watching.has(target)))) {
       playPingSound(app.settings);

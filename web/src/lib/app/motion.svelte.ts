@@ -3,10 +3,14 @@ import { motionSpeed } from '../theme';
 import type { App } from './app.svelte';
 import type { RailPill, RailTarget } from './types';
 
+export const parallaxReach = 0.06;
+const finestDrift = 0.12;
+
 export class MotionStore {
   photoFade = $state(1);
   parallax = $state.raw<[number, number]>([0, 0]);
   parallaxTarget: [number, number] = [0, 0];
+  private drift: [number, number] = [0, 0];
   railPop = $state<{ key: string; at: number } | null>(null);
   groupDir = 1;
   artHover = $state<string | null>(null);
@@ -19,7 +23,7 @@ export class MotionStore {
   /** Follows the mouse for the photo's drift (`track_parallax`). */
   trackParallax(x: number, y: number) {
     const b = this.app.settings.backdrop;
-    if (!b || !b.parallax) return;
+    if (!b || !b.parallax || this.app.window.fullscreen) return;
     // Where the mouse is, -1 to 1 across the window.
     const target: [number, number] = [
       Math.min(1, Math.max(-1, (x / Math.max(this.app.layout.viewportW, 1)) * 2 - 1)),
@@ -53,10 +57,19 @@ export class MotionStore {
     boot.splashAnim = approach(boot.splashAnim, on(boot.booting || downloading), 8, dt, m);
     this.photoFade = approach(this.photoFade, 1, 5, dt, m);
     if (boot.booting) animating();
-    const nx = approach(this.parallax[0], this.parallaxTarget[0], 4, dt, m);
-    const ny = approach(this.parallax[1], this.parallaxTarget[1], 4, dt, m);
-    if (nx !== this.parallax[0] || ny !== this.parallax[1]) this.parallax = [nx, ny];
+    this.stepParallax(dt, m);
     if (this.railPop && (performance.now() - this.railPop.at) / 1000 * (m ?? 1) < 0.5) animating();
+  }
+
+  private stepParallax(dt: number, m: number | null) {
+    const [to, from, shown] = [this.parallaxTarget, this.drift, this.parallax];
+    if (to[0] === from[0] && to[1] === from[1] && shown === from) return;
+    const { viewportW, viewportH } = this.app.layout;
+    const reach = (parallaxReach * Math.min(this.app.settings.backdrop?.parallax_amount ?? 0, 100)) / 100;
+    const pixels = (a: [number, number], b: [number, number]) => Math.max(Math.abs(a[0] - b[0]) * viewportW, Math.abs(a[1] - b[1]) * viewportH) * reach;
+    const settled = pixels(from, to) < finestDrift;
+    this.drift = settled ? [to[0], to[1]] : [approach(from[0], to[0], 4, dt, m), approach(from[1], to[1], 4, dt, m)];
+    if (settled || pixels(this.drift, shown) >= finestDrift) this.parallax = this.drift;
   }
 
   /** The rail's pill springs to the selected tile (`Slider::step` at 900/300). */

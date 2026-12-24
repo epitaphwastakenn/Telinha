@@ -3,24 +3,24 @@
 //! vignette) and ones fetched from the Worker with the session (avatars, banners, group
 //! icons), kept in memory (up to a budget) and on disk once fetched.
 
-use sealscreen_cloud::Api;
+use sealscreen_cloud::{Api, media::Flights};
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 use tauri::http::{Response, StatusCode};
 
-#[cfg(mobile)]
 const MAX_RAM_BYTES: usize = 32 * 1024 * 1024;
-#[cfg(not(mobile))]
-const MAX_RAM_BYTES: usize = 128 * 1024 * 1024;
 #[cfg(mobile)]
 const MAX_DISK_BYTES: u64 = 64 * 1024 * 1024;
 #[cfg(not(mobile))]
 const MAX_DISK_BYTES: u64 = 256 * 1024 * 1024;
+
+type Picture = (&'static str, Arc<Vec<u8>>);
 
 struct Entry {
     mime: &'static str,
@@ -31,7 +31,7 @@ struct Entry {
 #[derive(Default)]
 struct Files {
     entries: HashMap<String, Entry>,
-    total: usize,
+    remote: usize,
     clock: u64,
 }
 
@@ -40,16 +40,16 @@ impl Files {
         let mut freed = 0;
         self.entries.retain(|path, entry| {
             let gone = doomed(path);
-            if gone {
+            if gone && is_remote(path) {
                 freed += entry.bytes.len();
             }
             !gone
         });
-        self.total -= freed;
+        self.remote -= freed;
     }
 
     fn evict(&mut self, keep: &str) {
-        while self.total > MAX_RAM_BYTES {
+        while self.remote > MAX_RAM_BYTES {
             let oldest = self
                 .entries
                 .iter()
@@ -58,18 +58,19 @@ impl Files {
                 .map(|(path, _)| path.clone());
             let Some(oldest) = oldest else { break };
             if let Some(entry) = self.entries.remove(&oldest) {
-                self.total -= entry.bytes.len();
+                self.remote -= entry.bytes.len();
             }
         }
     }
 }
 
-/// Pictures by path, up to `MAX_RAM_BYTES`: past it the least recently served of those
-/// fetched from the Worker go (they come back from the disk cache); the ones Rust made
+/// Pictures by path. Those fetched from the Worker take up to `MAX_RAM_BYTES`: past it the
+/// least recently served go (they come back from the disk cache); the ones Rust made
 /// stay until replaced.
 #[derive(Default)]
 pub struct Store {
     files: Mutex<Files>,
+    fetching: Flights<Result<Option<Picture>, String>>,
 }
 
 impl Store {
@@ -81,9 +82,10 @@ impl Store {
         let mut files = self.files.lock().unwrap();
         files.clock += 1;
         let stamp = files.clock;
-        files.total += bytes.len();
-        if let Some(old) = files.entries.insert(path.clone(), Entry { mime, bytes, stamp }) {
-            files.total -= old.bytes.len();
+        let size = if is_remote(&path) { bytes.len() } else { 0 };
+        files.remote += size;
+        if let Some(old) = files.entries.insert(path.clone(), Entry { mime, bytes, stamp }).filter(|_| size > 0) {
+            files.remote -= old.bytes.len();
         }
         files.evict(&path);
     }
@@ -97,7 +99,7 @@ impl Store {
         self.files.lock().unwrap().remove_where(|path| !keep(path));
     }
 
-    pub fn get(&self, path: &str) -> Option<(&'static str, Arc<Vec<u8>>)> {
+    pub fn get(&self, path: &str) -> Option<Picture> {
         let mut files = self.files.lock().unwrap();
         files.clock += 1;
         let stamp = files.clock;
@@ -133,8 +135,13 @@ fn disk_file(path: &str) -> PathBuf {
 
 fn disk_read(path: &str) -> Option<Vec<u8>> {
     let file = disk_file(path);
-    let bytes = fs::read(&file).ok().filter(|bytes| !bytes.is_empty())?;
-    if let Ok(handle) = fs::OpenOptions::new().write(true).open(&file) {
+    let mut handle = fs::File::open(&file).ok()?;
+    let meta = handle.metadata().ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    handle.read_to_end(&mut bytes).ok().filter(|&length| length > 0)?;
+    let day = Duration::from_secs(24 * 60 * 60);
+    let stale = meta.modified().ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > day);
+    if stale && let Ok(handle) = fs::OpenOptions::new().write(true).open(&file) {
         let _ = handle.set_modified(SystemTime::now());
     }
     Some(bytes)
@@ -149,7 +156,7 @@ fn disk_write(path: &str, bytes: &[u8]) {
     }
 }
 
-/// Trims the disk cache to `MAX_DISK_BYTES`, the least recently served first.
+/// Trims the disk cache to `MAX_DISK_BYTES`, the least recently served (to the day) first.
 pub fn trim_disk_cache() {
     let Ok(entries) = fs::read_dir(disk_dir()) else { return };
     let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
@@ -192,25 +199,55 @@ fn respond(status: StatusCode, mime: &str, body: Vec<u8>) -> Response<Vec<u8>> {
         .status(status)
         .header("Content-Type", mime)
         .header("Access-Control-Allow-Origin", "*")
+        .header("Access-Control-Allow-Headers", "range")
+        .header("Accept-Ranges", "bytes")
         .header("Cache-Control", cache)
         .body(body)
         .unwrap()
 }
 
+fn requested(range: &str, length: usize) -> Option<(usize, usize)> {
+    let (first, last) = range.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let first = first.trim().parse().ok().filter(|&first: &usize| first < length)?;
+    let last = if last.trim().is_empty() { length - 1 } else { last.trim().parse().ok()? };
+    (last >= first).then_some((first, last.min(length - 1)))
+}
+
+fn deliver(mime: &str, bytes: &[u8], range: Option<&str>) -> Response<Vec<u8>> {
+    let Some((first, last)) = range.and_then(|range| requested(range, bytes.len())) else {
+        return respond(StatusCode::OK, mime, bytes.to_vec());
+    };
+    let mut response = respond(StatusCode::PARTIAL_CONTENT, mime, bytes[first..=last].to_vec());
+    let span = format!("bytes {first}-{last}/{}", bytes.len());
+    response.headers_mut().insert("Content-Range", span.parse().unwrap());
+    response
+}
+
 /// Answers a request for `path` ("avatar/<user>/<version>", "banner/…", "icon/…", or
-/// something put in the store).
-pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
+/// something put in the store), whole or the one `range` of bytes asked for.
+pub fn serve(store: &Store, api: Api, path: &str, range: Option<&str>) -> Response<Vec<u8>> {
     let path = path.trim_start_matches('/');
     if let Some((mime, bytes)) = store.get(path) {
-        return respond(StatusCode::OK, mime, bytes.to_vec());
+        return deliver(mime, &bytes, range);
     }
-    if is_remote(path) {
-        if let Some(bytes) = disk_read(path) {
-            let mime = sniff(&bytes);
-            let body = bytes.clone();
-            store.put(path.to_string(), mime, bytes);
-            return respond(StatusCode::OK, mime, body);
-        }
+    if !is_remote(path) {
+        return respond(StatusCode::NOT_FOUND, "text/plain", Vec::new());
+    }
+    match store.fetching.run(path, || store.get(path).map_or_else(|| fetch(store, &api, path), |found| Ok(Some(found)))) {
+        Ok(Some((mime, bytes))) => deliver(mime, &bytes, range),
+        Ok(None) => respond(StatusCode::NOT_FOUND, "text/plain", Vec::new()),
+        Err(error) => respond(StatusCode::BAD_GATEWAY, "text/plain", error.into_bytes()),
+    }
+}
+
+fn fetch(store: &Store, api: &Api, path: &str) -> Result<Option<Picture>, String> {
+    let keep = |bytes: Vec<u8>| {
+        let (mime, bytes) = (sniff(&bytes), Arc::new(bytes));
+        store.put_shared(path.to_string(), mime, bytes.clone());
+        Some((mime, bytes))
+    };
+    if let Some(bytes) = disk_read(path) {
+        return Ok(keep(bytes));
     }
     let parts: Vec<&str> = path.split('/').collect();
     let fetched = match parts.as_slice() {
@@ -225,16 +262,10 @@ pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
         ["icon", group, version] => version.parse().ok().map(|v| api.group_icon(group, v)),
         _ => None,
     };
-    match fetched {
-        Some(Ok(bytes)) => {
-            let mime = sniff(&bytes);
-            disk_write(path, &bytes);
-            store.put(path.to_string(), mime, bytes.clone());
-            respond(StatusCode::OK, mime, bytes)
-        }
-        Some(Err(error)) => respond(StatusCode::BAD_GATEWAY, "text/plain", error.to_string().into_bytes()),
-        None => respond(StatusCode::NOT_FOUND, "text/plain", Vec::new()),
-    }
+    let Some(fetched) = fetched else { return Ok(None) };
+    let bytes = fetched.map_err(|error| error.to_string())?;
+    disk_write(path, &bytes);
+    Ok(keep(bytes))
 }
 
 /// `text` with its `%XX` escapes decoded (what `encodeURIComponent` made of it).
@@ -256,4 +287,44 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_of_a_picture_is_served_alone() {
+        let bytes: Vec<u8> = (0..100).collect();
+        let served = |range: Option<&str>| {
+            let answer = deliver("image/gif", &bytes, range);
+            let span = answer.headers().get("Content-Range").map(|span| span.to_str().unwrap().to_string());
+            (answer.status().as_u16(), span, answer.into_body())
+        };
+        assert_eq!(served(Some("bytes=0-9")), (206, Some("bytes 0-9/100".into()), bytes[..10].to_vec()));
+        assert_eq!(served(Some("bytes=90-4095")), (206, Some("bytes 90-99/100".into()), bytes[90..].to_vec()));
+        assert_eq!(served(Some("bytes=40-")), (206, Some("bytes 40-99/100".into()), bytes[40..].to_vec()));
+        for whole in [None, Some("bytes=-5"), Some("bytes=100-"), Some("bytes=9-3"), Some("bytes=0-1,4-5"), Some("x")] {
+            assert_eq!(served(whole), (200, None, bytes.clone()), "{whole:?}");
+        }
+    }
+
+    #[test]
+    fn pictures_made_here_do_not_push_fetched_ones_out() {
+        let store = Store::default();
+        store.put("avatar/ana/1".into(), "image/png", vec![1; 1000]);
+        store.put("backdrop/1/photo".into(), "image/png", vec![2; MAX_RAM_BYTES + 1]);
+        assert!(store.get("avatar/ana/1").is_some() && store.get("backdrop/1/photo").is_some());
+        store.put("avatar/bia/1".into(), "image/png", vec![3; MAX_RAM_BYTES - 1500]);
+        assert!(store.get("avatar/ana/1").is_some());
+        store.put("banner/bia/1".into(), "image/gif", vec![4; 1000]);
+        assert!(store.get("avatar/bia/1").is_none());
+        assert!(store.get("avatar/ana/1").is_some() && store.get("banner/bia/1").is_some());
+        assert!(store.get("backdrop/1/photo").is_some());
+        store.put("avatar/ana/1".into(), "image/png", vec![5; 10]);
+        assert_eq!(store.files.lock().unwrap().remote, 1010);
+        store.remove_prefix("avatar/");
+        store.remove_prefix("backdrop/");
+        assert_eq!(store.files.lock().unwrap().remote, 1000);
+    }
 }

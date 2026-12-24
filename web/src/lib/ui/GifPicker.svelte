@@ -93,7 +93,7 @@
     onclick={() => extras.pickGif(gif)}
     style="width:{GIF_TILE[0]}px;height:{GIF_TILE[1]}px;border-radius:{rad(8)}px;background:{rgba(p.glass_elevated)};--accent:{rgb(p.accent)}"
   >
-    <img src={gif.preview} alt="" loading="lazy" draggable="false" />
+    <img src={gif.preview} alt="" data-animated="true" loading="lazy" draggable="false" />
     <GifStar {gif} always />
   </div>
 {/snippet}

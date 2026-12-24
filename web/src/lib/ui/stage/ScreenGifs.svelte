@@ -1,5 +1,6 @@
 <script lang="ts">
   import { clipFrameAt, clipSpan, gifClip, type GifClip, type GifStyle } from '../../gifClip';
+  import type { Held } from '../../keeper';
   import { app } from '../../state.svelte';
   import { stage, type Frame, type StageGif } from '../../stage.svelte';
   import { rad, rgb, ts } from '../../theme';
@@ -97,11 +98,13 @@
       };
       tick();
     };
-    if (plain) run(null);
-    else void gifClip(url, gif).then((clip) => clip && run(clip));
+    const held = plain ? null : gifClip(url, gif);
+    if (held) void held.value.then((clip) => clip && run(clip));
+    else run(null);
     return {
       destroy() {
         gone = true;
+        held?.release();
         cancelAnimationFrame(raf);
       },
     };
@@ -111,11 +114,18 @@
     const ctx = node.getContext('2d');
     let raf = 0;
     let run = 0;
+    let held: Held<GifClip> | null = null;
+    let playing: Held<GifClip> | null = null;
     const play = ({ url, style }: { url: string; style: GifStyle }) => {
       const mine = ++run;
-      void gifClip(url, style).then((clip) => {
+      if (held !== playing) held?.release();
+      const next = gifClip(url, style);
+      held = next;
+      void next.value.then((clip) => {
         if (mine !== run || !clip || !ctx) return;
         cancelAnimationFrame(raf);
+        playing?.release();
+        playing = next;
         node.width = clip.width;
         node.height = clip.height;
         const span = clipSpan(clip, style);
@@ -141,6 +151,8 @@
       destroy() {
         run++;
         cancelAnimationFrame(raf);
+        held?.release();
+        playing?.release();
         previewOn = false;
         uncut = false;
       },
@@ -155,7 +167,7 @@
         {@const at = place(gif.width, gif.height, gif.cover, gif.x, gif.y)}
         <div class="gif" use:playOnce={gif} style:left="{at.x}px" style:top="{at.y}px" style:width="{at.w}px" style:height="{at.h}px">
           {#if gif.plain}
-            <img src={gif.url} alt="" draggable="false" style="object-fit:{at.full ? 'cover' : 'fill'}" />
+            <img src={gif.url} alt="" data-animated="true" draggable="false" style="object-fit:{at.full ? 'cover' : 'fill'}" />
           {:else}
             <canvas style="object-fit:{at.full ? 'cover' : 'fill'}"></canvas>
           {/if}
@@ -178,7 +190,7 @@
           oncontextmenu={(e) => e.preventDefault()}
         >
           <div class="ghost" style="left:{ghost.x}px;top:{ghost.y}px;width:{ghost.w}px;height:{ghost.h}px;border-radius:{rad(6)}px;outline:2px dashed {rgb(p.accent)}">
-            {#if !previewOn}<img src={placing.preview} alt="" draggable="false" />{/if}
+            {#if !previewOn}<img src={placing.preview} alt="" data-animated="true" draggable="false" />{/if}
             <canvas class:on={previewOn} use:preview={{ url: placing.url, style }}></canvas>
           </div>
           <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">

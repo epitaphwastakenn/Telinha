@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
+import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, type Pt, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade, twinkles } from '../kit';
 
 const pastel = [0xa5f3fc, 0xc4b5fd, 0xfbcfe8, 0xfef9c3, 0xbbf7d0, 0xbfdbfe];
@@ -89,7 +89,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       const art = crystals(p, 'prisma-cristais', size * (count === 3 && !small ? 0.72 : 1), salt, count);
       if (art) p.placed(x, y, 1, a + PI / 2, (q) => q.stamp(art, -art.w / 2, -art.h * 0.893));
     }
-    glowRing(p, c, c, rr, w, (u) => cycle(pastel, u * 2 + t * 0.12), 1);
+    glowRing(p, c, c, rr, w, pastel, t * 0.12, 1, 2);
     return;
   }
   const a = t * 0.9;

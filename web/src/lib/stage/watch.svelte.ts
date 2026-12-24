@@ -9,6 +9,7 @@ export class WatchStore {
   viewers: Record<string, RtcViewer> = {};
   away = $state(false);
   low = $state<Record<string, boolean>>({});
+  began = $state<Record<string, number>>({});
   private visibleBits: Record<string, number> = {};
   private sayTimer: ReturnType<typeof setInterval> | null = null;
   private said = new Set<string>();
@@ -30,9 +31,10 @@ export class WatchStore {
     app.rooms.watching = next;
   }
 
-  start(userId: string) {
+  start(userId: string, again = false) {
     if (app.rooms.watching.has(userId)) return;
     this.stage.tiles.showStreamChannel(userId);
+    if (!again) this.began[userId] = performance.now();
     if (this.stage.camera.watchSelf(userId)) return;
     if (app.rooms.sharing && app.account.me() === userId) {
       if (!app.layout.mobile) this.startSelf(userId);
@@ -127,7 +129,7 @@ export class WatchStore {
       user: userId,
       monitor: this.stage.share.sharingMonitor,
       fps,
-      onFrame: this.stage.video.frameChannel(userId, null, 'h264'),
+      onFrame: this.stage.video.frameChannel(userId),
     }).catch((e) => this.ended(userId, String(e)));
     this.visibleBits[userId] = onStageBit;
     this.updateVisibility();
@@ -145,6 +147,7 @@ export class WatchStore {
     this.dropViewer(user, false);
     this.setWatching(user, false);
     delete app.rooms.watchRooms[user];
+    delete this.began[user];
     this.stage.video.dropDecoder(user);
     this.stage.video.removeFrame(user);
     delete this.visibleBits[user];
@@ -164,7 +167,7 @@ export class WatchStore {
     delete this.stage.video.dims[user];
     delete this.stage.zoom.zooms[user];
     this.setWatching(user, false);
-    this.start(user);
+    this.start(user, true);
   }
 
   private dropViewer(user: string, paused: boolean) {
@@ -234,6 +237,7 @@ export class WatchStore {
     if (!this.stage.camera.unwatchSelf(userId) && !this.dropViewer(userId, false)) void invoke('watch_stop', { user: userId }).catch(() => {});
     this.setWatching(userId, false);
     delete app.rooms.watchRooms[userId];
+    delete this.began[userId];
     video.dropDecoder(userId);
     video.removeFrame(userId);
     delete this.visibleBits[userId];

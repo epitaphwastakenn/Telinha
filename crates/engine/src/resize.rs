@@ -1,13 +1,11 @@
 use crate::capture::VideoFrame;
 use anyhow::Result;
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::{Image, ImageRef}};
 
 pub struct Scaler {
     resizer: Resizer,
     options: ResizeOptions,
     dst_size: (u32, u32),
-    dst: Option<Image<'static>>,
-    out: Vec<u8>,
 }
 
 impl Scaler {
@@ -16,8 +14,6 @@ impl Scaler {
             resizer: Resizer::new(),
             options: ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)),
             dst_size,
-            dst: None,
-            out: Vec::new(),
         }
     }
 
@@ -25,28 +21,27 @@ impl Scaler {
         if frame.nv12 || frame.texture.is_some() {
             return Ok(frame);
         }
-        let (dw, dh) = self.dst_size;
-        let captured_at = frame.captured_at;
-        let native_width = frame.native_width;
-        let native_height = frame.native_height;
-        if frame.width == dw && frame.height == dh {
+        if (frame.width, frame.height) == self.dst_size {
             return Ok(frame);
         }
-        let dst = self.dst.get_or_insert_with(|| Image::new(dw, dh, PixelType::U8x4));
-        let src = Image::from_vec_u8(frame.width, frame.height, frame.data, PixelType::U8x4)?;
-        self.resizer.resize(&src, dst, Some(&self.options))?;
-        self.out.clear();
-        self.out.extend_from_slice(dst.buffer());
+        self.scale_bgra(&frame)
+    }
+
+    pub fn scale_bgra(&mut self, frame: &VideoFrame) -> Result<VideoFrame> {
+        let (width, height) = self.dst_size;
+        let src = ImageRef::new(frame.width, frame.height, &frame.data, PixelType::U8x4)?;
+        let mut dst = Image::new(width, height, PixelType::U8x4);
+        self.resizer.resize(&src, &mut dst, Some(&self.options))?;
         Ok(VideoFrame {
-            data: std::mem::take(&mut self.out),
+            data: dst.into_vec(),
             texture: None,
-            width: dw,
-            height: dh,
-            native_width,
-            native_height,
+            width,
+            height,
+            native_width: frame.native_width,
+            native_height: frame.native_height,
             nv12: false,
             gpu: false,
-            captured_at,
+            captured_at: frame.captured_at,
         })
     }
 }

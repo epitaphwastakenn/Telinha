@@ -51,9 +51,6 @@ type Point = { x: number; y: number };
 /** The centre of the window (where the automatic theme reveals from). */
 export const windowCenter = (): Point => ({ x: innerWidth / 2, y: innerHeight / 2 });
 
-/** Where a click happened, as the point to reveal from. */
-export const clickPoint = (e: MouseEvent): Point => ({ x: e.clientX, y: e.clientY });
-
 /**
  * Reveals the colour change that `change` makes, as a circle growing from `origin` (where it
  * was picked; the window's centre when omitted). With motion off the change is instant.

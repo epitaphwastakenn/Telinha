@@ -1,11 +1,16 @@
-import { Pen, bezier, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
+import { Pen, bezier, clamp, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, starfield, twinkles } from '../kit';
 
 const night = 0x1a0f2e;
 
-function ear(p: Pen, x: number, y: number, size: number, rot: number): void {
+function ear(p: Pen, x: number, y: number, size: number, rot: number, still: string): void {
+  p.placed(x, y, 1, rot, (q) => q.add(() => q.glow(0, -size * 0.45, size * 0.9, 0xc084fc, 0.4)));
+  if (still) p.still(still, x - size * 1.1, y - size * 1.1, size * 2.2, size * 2.2, (q) => earShape(q, x, y, size, rot));
+  else earShape(p, x, y, size, rot);
+}
+
+function earShape(p: Pen, x: number, y: number, size: number, rot: number): void {
   p.placed(x, y, 1, rot, (q) => {
-    q.add(() => q.glow(0, -size * 0.45, size * 0.9, 0xc084fc, 0.4));
     q.fill((s) => {
       s.moveTo([-size * 0.56, size * 0.14]);
       s.quadTo([-size * 0.34, -size * 0.74], [size * 0.03, -size]);
@@ -41,7 +46,10 @@ function steps(p: Pen, count: number, t: number, at: (i: number) => [number, num
   for (let i = 0; i < count; i++) {
     const age = (((cyc - i) % (count + 2)) + count + 2) % (count + 2);
     const [x, y, rot] = at(i);
-    pad(p, x, y, size, rot, clamp(1 - age / (count * 0.8), 0, 1) * Math.min(age * 3, 1) * fade(x));
+    const alpha = clamp(1 - age / (count * 0.8), 0, 1) * Math.min(age * 3, 1) * fade(x);
+    if (!(alpha > 0.02)) continue;
+    p.add((q) => q.glow(x, y, size * 1.5, 0xf472b6, alpha * 0.55));
+    p.still(`gatinho-pata|${rot}`, x - size * 0.6, y - size * 0.6, size * 1.2, size * 1.2, (q) => q.paw(x, y, size, rot, 0xfbcfe8, 1), alpha);
   }
 }
 
@@ -88,6 +96,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 3, (i, n) => [X(1.9 + hash(i * 5 + n, 7) * 2.4), h * (0.12 + hash(i * 5 + n, 8) * 0.4)], h * 0.17, 30, t, 0xf5d0fe, 0.5);
 }
 
+const ringColors = [0xf5e8ff, 0xc4b5fd, 0xa78bfa, 0xf0abfc, 0xc084fc, 0xddd6fe];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -99,10 +109,10 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     });
     const twitch = Math.max(Math.sin(t * 1.7) - 0.9, 0) * 1.6;
     const [lx, ly] = polar(c, c, -2.2, c * 0.98);
-    ear(p, lx, ly, s * 0.36, -0.52 - twitch);
+    ear(p, lx, ly, s * 0.36, -0.52 - twitch, twitch ? '' : 'gatinho-orelha-a');
     const [rx, ry] = polar(c, c, -0.94, c * 0.98);
-    ear(p, rx, ry, s * 0.36, 0.52);
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xf5e8ff, 0xc4b5fd, 0xa78bfa, 0xf0abfc, 0xc084fc, 0xddd6fe], u + t * 0.04));
+    ear(p, rx, ry, s * 0.36, 0.52, 'gatinho-orelha-b');
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.04);
     return;
   }
   const sway = Math.sin(t * 1.3);

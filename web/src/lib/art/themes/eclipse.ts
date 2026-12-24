@@ -1,4 +1,4 @@
-import { Pen, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Sprite } from '../pen';
+import { Pen, clamp, cssAngle, hash, linear, polar, radial, solid, wave, PI, TAU, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
 
 function corona(p: Pen, r: number, reach: number, salt: number): Sprite | undefined {
@@ -72,6 +72,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   }
 }
 
+const ringColors = [0xfff7e6, 0xfde68a, 0xfbbf24, 0xfff1d6, 0xf59e0b, 0xfde68a];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.05, 1.4);
@@ -81,7 +83,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     p.stampAt(corona(p, c, 1.86, 1), c, c, 1 + 0.02 * pulse, t * 0.05);
     p.stampAt(corona(p, c, 1.86, 9), c, c, 0.96, -t * 0.035, 0.55);
     p.circle(c, c, c + w * 0.4, solid(0x050308, 1));
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xfff7e6, 0xfde68a, 0xfbbf24, 0xfff1d6, 0xf59e0b, 0xfde68a], u + t * 0.04), 1);
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.04, 1);
     p.add((q) => {
       for (const [a, size] of [[2.5, 0.07], [1.1, 0.05], [3.7, 0.04]]) {
         const [bx, by] = polar(c, c, a, c + w * 1.1);

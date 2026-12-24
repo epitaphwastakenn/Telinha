@@ -1,15 +1,16 @@
 // Animated pictures (chat GIFs, animated avatars and banners, the animated background, the
 // image viewer) hold still while the window is in the background and play on when it
-// comes back (`paused` / `play_time` in ui/anim.rs). An `<img>` cannot be paused, so each
-// animated one that is on screen is hidden behind a canvas holding the frame it was
-// showing (`drawImage` of an `<img>` draws its current frame); coming back, the canvas
+// comes back (`paused` / `play_time` in ui/anim.rs). Where the web view has the CSS
+// `image-animation`, it pauses them on the frame they show. Elsewhere an `<img>` cannot be
+// paused, so each animated one that is on screen is hidden behind a canvas holding its
+// first frame (the one `drawImage` of an `<img>` draws); coming back, the canvas
 // goes and the picture plays again. Nothing else changes: the pictures stay ordinary
 // `<img>` tags, and still ones are never touched.
 
 import { app } from './state.svelte';
 
 /** Where `<img>` tags that are held still are hidden. */
-const STYLE = 'img[data-still]{display:none!important}';
+const STYLE = 'img[data-still]{display:none!important}:root[data-away] img{image-animation:paused}';
 
 let away = false;
 /** The animated pictures held still, each with the canvas standing in for it. */
@@ -35,17 +36,23 @@ export function setAway(on: boolean) {
   if (on && app.layout.mobile) return;
   if (on === away) return;
   away = on;
+  if (on) styled();
+  if (CSS.supports('image-animation', 'paused')) {
+    document.documentElement.toggleAttribute('data-away', on);
+    return;
+  }
   if (on) {
-    styled();
     scan(document.body);
     watcher = new MutationObserver(changed);
     watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
     // A mouse wheel scrolls a window that is not in front, bringing other pictures in view.
     document.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    document.addEventListener('contentvisibilityautostatechange', scrolled, { capture: true });
   } else {
     watcher?.disconnect();
     watcher = null;
     document.removeEventListener('scroll', scrolled, { capture: true });
+    document.removeEventListener('contentvisibilityautostatechange', scrolled, { capture: true });
     cancelAnimationFrame(rescan);
     for (const img of [...held.keys()]) release(img);
   }
@@ -81,6 +88,7 @@ function changed(records: MutationRecord[]) {
 
 /** In (or near) the window: pictures far out of view are held when they scroll in. */
 function near(img: HTMLImageElement): boolean {
+  if (!img.checkVisibility({ contentVisibilityAuto: true })) return false;
   const r = img.getBoundingClientRect();
   if (r.width === 0 || r.height === 0) return false;
   const margin = window.innerHeight;
@@ -88,7 +96,7 @@ function near(img: HTMLImageElement): boolean {
 }
 
 /** Whether the picture at `url` is animated, read from its first bytes. */
-function isAnimated(url: string): Promise<boolean> {
+export function isAnimated(url: string): Promise<boolean> {
   let answer = known.get(url);
   if (!answer) {
     if (known.size > 2000) known.clear();
@@ -100,7 +108,7 @@ function isAnimated(url: string): Promise<boolean> {
 
 async function sniff(url: string): Promise<boolean> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { headers: { Range: 'bytes=0-4095' } });
     const reader = response.body?.getReader();
     if (!reader) return false;
     // Enough to tell: a PNG's animation header comes before its pixels.
@@ -146,10 +154,9 @@ async function consider(img: HTMLImageElement) {
   const url = img.currentSrc || img.src;
   // The app's own pictures and the live video frames never animate.
   if (!url || !/^https?:/i.test(url) || url.startsWith(location.origin + '/')) return;
-  if (!near(img)) return;
-  // Pictures that say so (the backdrop's) are not read to find out.
+  // Pictures that say so (the backdrop's, the chat's) are not read to find out.
   const said = img.dataset.animated;
-  if (said === 'false') return;
+  if (said === 'false' || !near(img)) return;
   if (said !== 'true' && !(await isAnimated(url))) return;
   if (!away || held.has(img) || !img.isConnected || (img.currentSrc || img.src) !== url) return;
   if (!img.complete || img.naturalWidth === 0) {

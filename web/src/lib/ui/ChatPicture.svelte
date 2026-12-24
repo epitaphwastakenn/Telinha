@@ -2,33 +2,12 @@
      (an animated one in full), a tile to load it for pictures older than the newest of
      their chat, or "Imagem apagada"; and `pending`, the dimmed picture of a message on
      its way (`pending_picture`). Nothing downloads until it is on screen. -->
-<script lang="ts" module>
-  const onSeen = new WeakMap<Element, () => void>();
-  let seenObserver: IntersectionObserver | null = null;
-
-  function observeSeen(el: Element, seen: () => void): () => void {
-    seenObserver ??= new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        onSeen.get(entry.target)?.();
-        onSeen.delete(entry.target);
-        seenObserver?.unobserve(entry.target);
-      }
-    });
-    onSeen.set(el, seen);
-    seenObserver.observe(el);
-    return () => {
-      onSeen.delete(el);
-      seenObserver?.unobserve(el);
-    };
-  }
-</script>
-
 <script lang="ts">
   import { app } from '../state.svelte';
   import { extras, imageUrl, kilobytes, pictureKey, shownSize } from '../chatExtras.svelte';
   import { FONT_SM, hover, rad, rgb, rgba, ts } from '../theme';
   import { line } from '../icons';
+  import { onScreen } from '../onScreen';
   import { tip } from '../tooltip.svelte';
   import LineIcon from './LineIcon.svelte';
   import LoadingDots from './LoadingDots.svelte';
@@ -60,11 +39,6 @@
   let seen = $state(false);
   let loaded = $state(false);
   let failed = $state(false);
-
-  /** `watch_image`: asked for only once it is on screen. */
-  function watch(node: HTMLElement) {
-    return { destroy: observeSeen(node, () => (seen = true)) };
-  }
 </script>
 
 {#if pending}
@@ -113,7 +87,7 @@
       class="frame center"
       class:ready={loaded}
       role="presentation"
-      use:watch
+      use:onScreen={() => (seen = true)}
       onclick={() => {
         if (loaded) extras.openImage(full);
       }}
@@ -123,6 +97,7 @@
         <img
           src={imageUrl(key)}
           alt=""
+          data-animated={image.animated ? 'true' : 'false'}
           draggable="false"
           decoding="async"
           style="opacity:{loaded ? 1 : 0}"
@@ -132,7 +107,7 @@
       {/if}
       {#if failed}
         <div style="font-size:{ts(FONT_SM)}px;color:{rgb(p.muted)}">Não foi possível carregar a imagem</div>
-      {:else if !loaded}
+      {:else if seen && !loaded}
         <LoadingDots color={p.muted} />
       {/if}
     </div>

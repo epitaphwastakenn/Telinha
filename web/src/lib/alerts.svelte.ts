@@ -208,8 +208,7 @@ export function alertClicked(room: string) {
     }
   } else openRoom(room);
   if (app.layout.mobile) return;
-  const win = getCurrentWindow();
-  void win.show().then(() => win.unminimize()).then(() => win.setFocus()).catch(() => {});
+  void invoke('show_window').catch(() => {});
 }
 
 export function openRoom(room: string) {

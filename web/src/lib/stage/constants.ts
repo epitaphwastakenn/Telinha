@@ -13,6 +13,8 @@ export const rateLabels = ['15 FPS', '30 FPS', '60 FPS'];
 export const shareSizes: [number, number][] = [[640, 360], [854, 480], [1280, 720], [1920, 1080], [2560, 1440]];
 export const frameRates = [15, 30, 60];
 
+export const sweepMs = 500;
+
 /** `AudioShareMode`. */
 export const audioModeNone = 0;
 export const audioModeDesktop = 1;
@@ -26,9 +28,7 @@ export const inPipBit = 2;
 export const streamZoomMin = 1;
 export const streamZoomMax = 8;
 
-export const stagePingMs = 2600;
 export const stageLaserTtlMs = 520;
-export const stageLaserTrailMs = 360;
 export const pingCooldownMs = 350;
 export const laserSendMs = 16;
 export const drawSendMs = 20;

@@ -19,6 +19,7 @@
   import Avatar from '../Avatar.svelte';
   import Badge from '../Badge.svelte';
   import CameraBubble from './CameraBubble.svelte';
+  import EdgeFrame from '../EdgeFrame.svelte';
   import Icon from '../Icon.svelte';
   import LineIcon from '../LineIcon.svelte';
   import FloatingReactions from './FloatingReactions.svelte';
@@ -130,12 +131,15 @@
   const mirror = $derived(isMe && !!stream.camera_only && stage.camera.mirrored && !frameZoomStyle);
   const theme = $derived(!fullscreen && !bare ? findTheme(themeOf(id)) : undefined);
   const hasFrame = $derived(!!frame);
+  const began = $derived(stage.watch.began[id] ?? 0);
+  const entranceMs = $derived(((theme && byTheme(theme.id)?.entranceTime) ?? 1.9) * 1000 + 300);
+  const enters = $derived(!!theme && app.settings.motion !== 0);
   let entering = $state(false);
   $effect(() => {
-    void hasFrame;
-    if (!theme || app.settings.motion === 0) return;
+    const left = began + entranceMs - performance.now();
+    if (!began || !enters || left <= 0) return;
     entering = true;
-    const timer = setTimeout(() => (entering = false), (byTheme(theme.id)?.entranceTime ?? 1.9) * 1000 + 300);
+    const timer = setTimeout(() => (entering = false), left);
     return () => {
       clearTimeout(timer);
       entering = false;
@@ -143,9 +147,6 @@
   });
   useClockWhen(() => entering);
   const themeT = $derived(entering ? clock.t : hasFrame ? -1 : app.motion.artT(stage.tiles.hovered === id, clock.t));
-
-  const edgeOnly =
-    '-webkit-mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);mask-image:linear-gradient(to bottom, #000 18px, transparent 64px),linear-gradient(to top, #000 18px, transparent 64px),linear-gradient(to right, #000 18px, transparent 64px),linear-gradient(to left, #000 18px, transparent 64px);';
 
   const border = $derived(
     pinned ? withAlpha(p.accent, 0.7) : hovered ? withAlpha(p.text, 0.14 + 0.2 * hoverAnim) : theme ? withAlpha(theme.accent, 0.45) : rgba(p.glass_border),
@@ -202,11 +203,13 @@
     {#if theme}
       <AmbienceCanvas id={theme.id} radius={rad(12)} t={themeT} />
     {/if}
-    <TileIdle {stream} palette={theme ? themePalette(theme, p) : null} />
+    <TileIdle {stream} covered={entering} palette={theme ? themePalette(theme, p) : null} />
   {/if}
-  {#if theme}
-    {#key hasFrame}
-      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter t={themeT} style={hasFrame && !entering ? edgeOnly : ''} />
+  {#if theme && hasFrame && !entering}
+    <EdgeFrame id={theme.id} radius={rad(12)} />
+  {:else if theme}
+    {#key began}
+      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter={entering} t={themeT} />
     {/key}
   {/if}
 

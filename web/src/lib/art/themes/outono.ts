@@ -1,4 +1,4 @@
-import { Pen, clamp, cssAngle, cycle, hash, linear, mix, polar, solid, wave, PI, TAU } from '../pen';
+import { Pen, clamp, cssAngle, hash, linear, mix, polar, solid, wave, PI, TAU } from '../pen';
 import { bucket, cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, twinkles } from '../kit';
 
 const tones: [number, number, number][] = [[0xfde68a, 0xf59e0b, 0xc2410c], [0xfdba74, 0xea580c, 0x9a3412], [0xfca5a5, 0xdc2626, 0x7f1d1d], [0xfcd34d, 0xd97706, 0x92400e]];
@@ -76,6 +76,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   falling(p, w / h >= 6.4 ? 7 : 5, 30, t, w, h, h * 0.17, 1, fade);
 }
 
+const ringColors = [0xfde68a, 0xf59e0b, 0xc2410c, 0xfdba74, 0xdc2626, 0xfbbf24];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -101,7 +103,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       }
     });
     p.stampAt(garland, c, c, 1, Math.sin(t * 0.5) * 0.03);
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xfde68a, 0xf59e0b, 0xc2410c, 0xfdba74, 0xdc2626, 0xfbbf24], u + t * 0.04), 0.7);
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.04, 0.7);
     return;
   }
   p.translated(-s * 0.4, -s * 0.4, (q) => falling(q, small ? 2 : 5, 40, t, s * 1.8, s * 1.8, s * (small ? 0.14 : 0.1), 1));

@@ -334,10 +334,12 @@ export class Room implements DurableObject {
     // Everyone (including the removed member) learns about it before the socket closes.
     this.send({ type: "member.removed", user_id: userId });
     for (const socket of this.state.getWebSockets(userId)) socket.close(4003, "membership revoked");
+    const wasLive = !!this.streams[userId];
     delete this.streams[userId];
     if (this.forgetStage(userId)) await this.saveLocks();
     this.forgetStream(userId);
-    delete this.watching[userId];
+    if (wasLive) this.send({ type: "stream.stopped", user_id: userId });
+    this.retarget(userId, []);
     await this.saveStage();
     return new Response(null, { status: 204 });
   }

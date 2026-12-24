@@ -3,7 +3,7 @@
      their avatar when there is no room. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { channelSolid, FONT, FONT_SM, hover, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
@@ -22,10 +22,10 @@
 
   let { friend }: { friend: Friend } = $props();
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const user = $derived(friend.user);
+  useClockWhen(() => app.settings.motion !== 0 && (!!user.decoration || !!user.profile_theme || !!user.nameplate));
   const presence = $derived(app.friends.presence(friend));
   const status = $derived(app.friends.presenceLabel(presence, p));
   const fade = $derived(app.layout.membersAnim);

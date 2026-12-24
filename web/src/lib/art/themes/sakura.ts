@@ -1,4 +1,4 @@
-import { Pen, bezier, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU, type Pt } from '../pen';
+import { Pen, bezier, clamp, cssAngle, hash, linear, polar, radial, solid, wave, PI, TAU, type Pt } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
 
 function blossom(p: Pen, x: number, y: number, r: number, rot: number, alpha = 1): void {
@@ -26,13 +26,20 @@ function leafPair(p: Pen, x: number, y: number, len: number, rot: number): void 
 }
 
 function petals(p: Pen, count: number, salt: number, t: number, w: number, h: number, size: number, fade: (x: number) => number): void {
+  const longest = size * 1.3;
+  const m = longest * 0.6 + 1;
+  const art = size < 9 ? p.sprite('sakura-petala', m * 2, longest + 2, (q) => q.petal(m, longest + 1, longest, -PI / 2, linear(0, [[0, 0xf472b6, 1], [1, 0xfff1f7, 1]])), 2) : undefined;
   each(count, salt, t, 0.09, (life, i, seed) => {
     const x = w * (0.1 + hash(seed, 1) * 1.05) - life * w * 0.28 + Math.sin(life * 7 + i) * size * 1.6;
     const y = -size + life * (h + size * 2);
     const k = Math.min(life * 6, 1) * Math.min((1 - life) * 6, 1) * fade(x);
     const turn = life * (3 + hash(seed, 2) * 4) + i;
     const squash = 0.35 + 0.65 * Math.abs(Math.cos(turn * 1.3));
-    p.placed(x, y, 1, turn, (q) => q.petal(0, size * 0.5, size * (0.7 + hash(seed, 3) * 0.6), -PI / 2, linear(0, [[0, 0xf472b6, k], [1, 0xfff1f7, k]])), squash);
+    const len = size * (0.7 + hash(seed, 3) * 0.6);
+    p.placed(x, y, 1, turn, (q) => {
+      if (art) q.part(art, [0, 0, m * 2, longest + 2], [m, longest + 1], 0, size * 0.5, len / longest, len / longest, 0, k);
+      else q.petal(0, size * 0.5, len, -PI / 2, linear(0, [[0, 0xf472b6, k], [1, 0xfff1f7, k]]));
+    }, squash);
   });
 }
 
@@ -66,6 +73,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 2, (i, n) => [X(0.3 + hash(i * 5 + n, 7) * 3.4), h * (0.14 + hash(i * 5 + n, 8) * 0.7)], h * 0.18, 30, t, 0xfbcfe8, 0.5);
 }
 
+const ringColors = [0xfff1f7, 0xf9a8d4, 0xf472b6, 0xfbcfe8, 0xe879f9, 0xf9a8d4];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -75,16 +84,17 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.blob(c, c, c * 1.8, c * 1.8, 0xbe185d, 0.45);
       q.blob(c * 0.6, c * 1.4, c * 1.1, c * 1.1, 0xf472b6, 0.25 + 0.08 * wave(t * 0.8));
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xfff1f7, 0xf9a8d4, 0xf472b6, 0xfbcfe8, 0xe879f9, 0xf9a8d4], u + t * 0.05));
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.05);
     return;
   }
   const sway = Math.sin(t * 0.9) * 0.08;
-  const twig = bezier(polar(c, c, 3.25, c * 1.3), polar(c, c, 2.7, c * 1.42), polar(c, c, 2.1, c * 1.36), polar(c, c, 1.5, c * 1.22), 14);
-  bough(p, twig, w * 0.75, w * 0.22);
+  const twig = () => bezier(polar(c, c, 3.25, c * 1.3), polar(c, c, 2.7, c * 1.42), polar(c, c, 2.1, c * 1.36), polar(c, c, 1.5, c * 1.22), 14);
+  const [bx, by, bw, bh] = [-s * 0.45, -s * 0.45, s * 1.9, s * 1.9];
+  p.still('sakura-galho', bx, by, bw, bh, (q) => bough(q, twig(), w * 0.75, w * 0.22));
   const flowers: [number, number, number][] = small ? [[2.4, 1.08, 0.26], [-0.72, 1.1, 0.19]] : [[2.4, 1.1, 0.2], [2.98, 1.2, 0.13], [1.86, 1.2, 0.12], [-0.72, 1.12, 0.15], [-0.26, 1.2, 0.1]];
   flowers.forEach(([a, d, size], i) => {
     const [x, y] = polar(c, c, a, c * d);
-    if (!small && i % 2 === 0) leafPair(p, x, y, s * size * 1.25, a + 1.2 + i);
+    if (!small && i % 2 === 0) p.still(`sakura-folhas|${i}`, bx, by, bw, bh, (q) => leafPair(q, x, y, s * size * 1.25, a + 1.2 + i));
     blossom(p, x, y, s * size, sway * (i % 2 === 0 ? 1 : -1) + i * 1.1);
   });
   petals(p, small ? 2 : 5, 40, t * 0.9, s * 1.5, s * 1.9, s * (small ? 0.13 : 0.085), () => 1);

@@ -3,7 +3,7 @@ use crossbeam_channel::TrySendError;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 use wasapi::{
-    AudioClient, DeviceEnumerator, Direction, SampleType, SessionState, StreamMode, WaveFormat,
+    AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, SessionState, StreamMode, WaveFormat,
 };
 
 const AUDIO_FRAME_BYTES: usize = 960 * 2 * 4;
@@ -25,26 +25,61 @@ pub struct AudioApplication {
     pub playing: bool,
 }
 
-/// Captures only one process tree (`include_tree = true`) or captures the
-/// complete system mix except that process tree (`include_tree = false`).
-pub fn start_process_loopback(
-    process_id: u32,
-    include_tree: bool,
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-) -> Result<std::thread::JoinHandle<()>> {
-    let (ready_tx, ready_rx) = crossbeam_channel::bounded(1);
-    let handle = std::thread::spawn(move || {
-        // Gaps are left to the clocked mixer; synthetic silence here would land in the
-        // middle of late-but-real audio.
-        if let Err(e) = loopback_loop(tx, ready_tx.clone(), process_id, include_tree) {
-            let _ = ready_tx.send(Err(format!("{e:#}")));
+struct Activated(AudioClient);
+
+unsafe impl Send for Activated {}
+
+struct Loopback {
+    client: AudioClient,
+    capture: AudioCaptureClient,
+    _event: Handle,
+    bytes: Vec<u8>,
+}
+
+unsafe impl Send for Loopback {}
+
+impl Loopback {
+    fn open(process_id: u32) -> Result<Self> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            let _ = wasapi::initialize_mta();
+            let _ = tx.send(AudioClient::new_application_loopback_client(process_id, true).map(Activated).map_err(|e| e.to_string()));
+        });
+        let Activated(mut client) = rx.recv_timeout(Duration::from_secs(3)).map_err(|_| anyhow::anyhow!("áudio por processo não respondeu"))?.map_err(anyhow::Error::msg)?;
+        let format = WaveFormat::new(32, 32, &SampleType::Float, 48000, 2, None);
+        client.initialize_client(&format, &Direction::Capture, &StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 5_000_000 })?;
+        let event = client.set_get_eventhandle()?;
+        let capture = client.get_audiocaptureclient()?;
+        client.start_stream()?;
+        Ok(Self { client, capture, _event: event, bytes: Vec::new() })
+    }
+
+    fn drain(&mut self, queue: &mut VecDeque<f32>) -> Result<()> {
+        loop {
+            let waiting = self.capture.get_next_packet_size()?.unwrap_or(0) as usize * 8;
+            if waiting == 0 {
+                return Ok(());
+            }
+            if self.bytes.len() < waiting {
+                self.bytes.resize(waiting, 0);
+            }
+            let (frames, info) = self.capture.read_from_device(&mut self.bytes)?;
+            if frames == 0 {
+                return Ok(());
+            }
+            if info.flags.silent {
+                queue.extend(std::iter::repeat_n(0f32, frames as usize * 2));
+            } else {
+                queue.extend(self.bytes[..frames as usize * 8].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+            }
         }
-    });
-    ready_rx
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .map_err(|_| anyhow::anyhow!("áudio por processo não respondeu"))?
-        .map_err(anyhow::Error::msg)?;
-    Ok(handle)
+    }
+}
+
+impl Drop for Loopback {
+    fn drop(&mut self) {
+        let _ = self.client.stop_stream();
+    }
 }
 
 pub fn list_audio_applications() -> Result<Vec<AudioApplication>> {
@@ -182,22 +217,6 @@ impl ScreenShareAudio {
     }
 }
 
-/// `None` captures every process with an audio session except `BLOCKED_APPS`,
-/// picking up new processes as they appear. `Some` captures and mixes only the
-/// selected process trees. An empty selection disables shared audio.
-pub fn start_screen_share_audio(
-    process_ids: Option<Vec<u32>>,
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-) -> Result<Option<std::thread::JoinHandle<()>>> {
-    let Some(process_ids) = process_ids else {
-        return start_process_mix(Vec::new(), true, tx).map(Some);
-    };
-    if process_ids.is_empty() {
-        return Ok(None);
-    }
-    start_process_mix(process_ids, false, tx).map(Some)
-}
-
 /// Refreshes names and parents only, which the process snapshot carries anyway: the
 /// plain `refresh_processes` also reads memory, CPU, disk usage, executable and tasks
 /// of every process, none of which is looked at here.
@@ -207,11 +226,6 @@ fn refresh_process_names(system: &mut sysinfo::System) {
         true,
         sysinfo::ProcessRefreshKind::nothing(),
     );
-}
-
-fn desktop_process_ids(system: &mut sysinfo::System) -> Vec<u32> {
-    refresh_process_names(system);
-    desktop_candidates(system, &audio_session_pids())
 }
 
 fn audio_session_pids() -> Vec<u32> {
@@ -361,29 +375,32 @@ const DECLICK_FRAMES: usize = 144;
 struct Source {
     pid: u32,
     retiring: bool,
-    rx: crossbeam_channel::Receiver<Vec<u8>>,
+    feed: Box<dyn FnMut(&mut VecDeque<f32>) -> bool + Send>,
     queue: VecDeque<f32>,
     primed: bool,
     /// Last sample pair this source contributed; gaps fade from here instead of stepping.
     last: [f32; 2],
     declick: bool,
-    handle: std::thread::JoinHandle<()>,
 }
 
 impl Source {
-    /// Drains arrived chunks. Returns false once the capture thread is gone.
+    fn new(pid: u32, feed: impl FnMut(&mut VecDeque<f32>) -> bool + Send + 'static) -> Self {
+        Self { pid, retiring: false, feed: Box::new(feed), queue: VecDeque::new(), primed: false, last: [0., 0.], declick: false }
+    }
+
+    /// Drains what the capture has. Returns false once the capture is gone.
     fn pull(&mut self) -> bool {
-        loop {
-            match self.rx.try_recv() {
-                Ok(chunk) => self.queue.extend(
-                    chunk
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-                ),
-                Err(crossbeam_channel::TryRecvError::Empty) => return true,
-                Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
-            }
+        (self.feed)(&mut self.queue)
+    }
+
+    fn advance(&mut self, mix: &mut [f32]) -> bool {
+        if self.retiring {
+            self.fade_out(mix, 0);
+            return false;
         }
+        let alive = self.pull();
+        self.mix_into(mix);
+        alive || !self.queue.is_empty() || self.last != [0., 0.]
     }
 
     /// Adds this source's next 20 ms to `mix`, smoothing every discontinuity.
@@ -437,18 +454,8 @@ impl Source {
 }
 
 fn open_source(pid: u32) -> Result<Source> {
-    let (tx, rx) = crossbeam_channel::bounded(64);
-    let handle = start_process_loopback(pid, true, tx)?;
-    Ok(Source {
-        pid,
-        retiring: false,
-        rx,
-        queue: VecDeque::new(),
-        primed: false,
-        last: [0., 0.],
-        declick: false,
-        handle,
-    })
+    let mut capture = Loopback::open(pid)?;
+    Ok(Source::new(pid, move |queue| capture.drain(queue).is_ok()))
 }
 
 /// Gentle limiter: transparent below 0.9, then rounds peaks off instead of
@@ -490,9 +497,9 @@ impl Ticker {
         }
     }
 
-    fn wait(&mut self) {
+    fn wait(&mut self, step: Duration) {
         use windows::Win32::System::Threading::{SetWaitableTimer, WaitForSingleObject};
-        self.next += Duration::from_millis(20);
+        self.next += step;
         let now = Instant::now();
         if self.next + Duration::from_millis(100) < now {
             // Fell far behind (system stall): resynchronize instead of bursting.
@@ -534,8 +541,9 @@ fn start_live_mix(
     tx: crossbeam_channel::Sender<Vec<u8>>,
 ) -> Result<std::thread::JoinHandle<()>> {
     let (source_tx, source_rx) = crossbeam_channel::unbounded::<SourceChange>();
-    let (stop_tx, stop_rx) = crossbeam_channel::bounded::<()>(0);
+    let (retired_tx, retired_rx) = crossbeam_channel::unbounded::<Source>();
     std::thread::spawn(move || {
+        let _ = wasapi::initialize_mta();
         let mut system = sysinfo::System::new();
         let mut target = initial;
         let mut open: Vec<u32> = Vec::new();
@@ -591,20 +599,33 @@ fn start_live_mix(
                     let _ = source_tx.send(SourceChange::Add(source));
                 }
             }
-            crossbeam_channel::select! {
-                recv(stop_rx) -> _ => return,
-                recv(target_rx) -> msg => match msg {
-                    Ok(next) => target = next,
-                    Err(_) => return,
-                },
-                default(Duration::from_secs(2)) => {}
+            let refresh = Instant::now() + Duration::from_secs(2);
+            loop {
+                crossbeam_channel::select! {
+                    recv(retired_rx) -> source => match source {
+                        Ok(source) => drop(source),
+                        Err(_) => return,
+                    },
+                    recv(target_rx) -> msg => {
+                        match msg {
+                            Ok(next) => target = next,
+                            Err(_) => {
+                                drop(source_tx);
+                                retired_rx.iter().for_each(drop);
+                                return;
+                            }
+                        }
+                        break;
+                    },
+                    default(refresh.saturating_duration_since(Instant::now())) => break,
+                }
             }
         }
     });
 
     Ok(std::thread::spawn(move || {
         boost_thread_priority();
-        let _stop = stop_tx;
+        let _ = wasapi::initialize_mta();
         let mut sources: Vec<Source> = Vec::new();
         let mut ticker = Ticker::new();
         let mut mix = vec![0.0f32; FRAME_SAMPLES];
@@ -621,15 +642,9 @@ fn start_live_mix(
                     }
                 }
             }
-            sources.retain_mut(|source| {
-                if source.retiring {
-                    source.fade_out(&mut mix, 0);
-                    return false;
-                }
-                let alive = source.pull();
-                source.mix_into(&mut mix);
-                alive || !source.queue.is_empty()
-            });
+            for gone in sources.extract_if(.., |source| !source.advance(&mut mix)) {
+                let _ = retired_tx.send(gone);
+            }
             let target_gain = if muted.load(std::sync::atomic::Ordering::Relaxed) { 0.0f32 } else { 1.0f32 };
             let mut chunk = Vec::with_capacity(AUDIO_FRAME_BYTES);
             for (i, sample) in mix.iter().enumerate() {
@@ -641,99 +656,14 @@ fn start_live_mix(
             if !push(&tx, chunk) {
                 break;
             }
-            ticker.wait();
+            ticker.wait(Duration::from_millis(10));
+            for source in &mut sources {
+                source.pull();
+            }
+            ticker.wait(Duration::from_millis(10));
         }
         for source in sources {
-            drop(source.rx);
-            let _ = source.handle.join();
-        }
-    }))
-}
-
-/// Mixes process loopbacks into a steady stream of 20 ms frames. The stream never
-/// pauses, so the encoder and the viewer's jitter buffer see a constant clock.
-fn start_process_mix(
-    process_ids: Vec<u32>,
-    dynamic: bool,
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-) -> Result<std::thread::JoinHandle<()>> {
-    let mut system = sysinfo::System::new();
-    refresh_process_names(&mut system);
-    let mut sources = select_sources(&system, process_ids)
-        .into_iter()
-        .map(open_source)
-        .collect::<Result<Vec<_>>>()?;
-
-    let (source_tx, source_rx) = crossbeam_channel::unbounded::<SourceChange>();
-    let (stop_tx, stop_rx) = crossbeam_channel::bounded::<()>(0);
-    if dynamic {
-        std::thread::spawn(move || {
-            let mut open: Vec<u32> = Vec::new();
-            loop {
-                // Recompute the whole selection each scan: a new session can be an
-                // ancestor or a descendant of one already captured.
-                let candidates = desktop_process_ids(&mut system);
-                let desired = select_sources(&system, candidates);
-                for pid in open.iter().filter(|pid| !desired.contains(pid)) {
-                    let _ = source_tx.send(SourceChange::Remove(*pid));
-                }
-                open.retain(|pid| desired.contains(pid));
-                for pid in desired {
-                    if !open.contains(&pid)
-                        && let Ok(source) = open_source(pid)
-                    {
-                        open.push(pid);
-                        let _ = source_tx.send(SourceChange::Add(source));
-                    }
-                }
-                if stop_rx.recv_timeout(Duration::from_secs(2))
-                    == Err(crossbeam_channel::RecvTimeoutError::Disconnected)
-                {
-                    return;
-                }
-            }
-        });
-    }
-
-    Ok(std::thread::spawn(move || {
-        boost_thread_priority();
-        let _stop = stop_tx;
-        let mut ticker = Ticker::new();
-        let mut mix = vec![0.0f32; FRAME_SAMPLES];
-        loop {
-            mix.fill(0.);
-            for change in source_rx.try_iter() {
-                match change {
-                    SourceChange::Add(source) => sources.push(source),
-                    SourceChange::Remove(pid) => {
-                        for source in sources.iter_mut().filter(|s| s.pid == pid) {
-                            source.retiring = true;
-                        }
-                    }
-                }
-            }
-            sources.retain_mut(|source| {
-                if source.retiring {
-                    // Dropping the receiver stops its capture thread.
-                    source.fade_out(&mut mix, 0);
-                    return false;
-                }
-                let alive = source.pull();
-                source.mix_into(&mut mix);
-                alive || !source.queue.is_empty()
-            });
-            let mut chunk = Vec::with_capacity(AUDIO_FRAME_BYTES);
-            for sample in &mix {
-                chunk.extend_from_slice(&soft_clip(*sample).to_le_bytes());
-            }
-            if !push(&tx, chunk) {
-                break;
-            }
-            ticker.wait();
-        }
-        for source in sources {
-            drop(source.rx);
-            let _ = source.handle.join();
+            let _ = retired_tx.send(source);
         }
     }))
 }
@@ -745,51 +675,6 @@ fn push(tx: &crossbeam_channel::Sender<Vec<u8>>, chunk: Vec<u8>) -> bool {
     }
 }
 
-fn loopback_loop(
-    tx: crossbeam_channel::Sender<Vec<u8>>,
-    ready: crossbeam_channel::Sender<Result<(), String>>,
-    process_id: u32,
-    include_tree: bool,
-) -> Result<()> {
-    boost_thread_priority();
-    let _ = wasapi::initialize_mta();
-    let mut client = AudioClient::new_application_loopback_client(process_id, include_tree)?;
-    let format = WaveFormat::new(32, 32, &SampleType::Float, 48000, 2, None);
-    let blockalign = format.get_blockalign() as usize;
-    client.initialize_client(
-        &format,
-        &Direction::Capture,
-        &StreamMode::EventsShared {
-            autoconvert: true,
-            buffer_duration_hns: 5_000_000,
-        },
-    )?;
-    let event = client.set_get_eventhandle()?;
-    let capture = client.get_audiocaptureclient()?;
-    client.start_stream()?;
-    let _ = ready.send(Ok(()));
-
-    let mut deque: VecDeque<u8> = VecDeque::new();
-    loop {
-        while capture.get_next_packet_size()?.unwrap_or(0) > 0 {
-            let start = deque.len();
-            let info = capture.read_from_device_to_deque(&mut deque)?;
-            if info.flags.silent {
-                deque.range_mut(start..).for_each(|b| *b = 0);
-            }
-        }
-        if deque.len() >= blockalign {
-            let n = deque.len() - deque.len() % blockalign;
-            if !push(&tx, deque.drain(..n).collect()) {
-                break;
-            }
-        }
-        let _ = event.wait_for_event(20);
-    }
-    let _ = client.stop_stream();
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,16 +682,10 @@ mod tests {
     /// Feeds a 440 Hz sine in irregular bursts and returns the mixer output.
     fn run(bursts: &[usize]) -> Vec<f32> {
         let (tx, rx) = crossbeam_channel::unbounded();
-        let mut source = Source {
-            pid: 1,
-            retiring: false,
-            rx,
-            queue: VecDeque::new(),
-            primed: false,
-            last: [0., 0.],
-            declick: false,
-            handle: std::thread::spawn(|| {}),
-        };
+        let mut source = Source::new(1, move |queue| {
+            rx.try_iter().for_each(|samples: Vec<f32>| queue.extend(samples));
+            true
+        });
         let mut phase = 0usize;
         let mut output = Vec::new();
         for &frames in bursts {
@@ -814,8 +693,7 @@ mod tests {
             for _ in 0..frames * 960 {
                 let value = (phase as f32 * 440. * std::f32::consts::TAU / 48_000.).sin() * 0.5;
                 phase += 1;
-                chunk.extend_from_slice(&value.to_le_bytes());
-                chunk.extend_from_slice(&value.to_le_bytes());
+                chunk.extend([value, value]);
             }
             tx.send(chunk).unwrap();
             source.pull();
@@ -860,6 +738,47 @@ mod tests {
         bursts.extend([10, 0, 0, 1, 1, 1]);
         let output = run(&bursts);
         assert!(max_step(&output) < SMOOTH, "step {}", max_step(&output));
+    }
+
+    #[test]
+    fn draining_twice_per_tick_sounds_the_same() {
+        let tone: Vec<f32> = (0..960 * 60).flat_map(|i| [(i as f32 * 440. * std::f32::consts::TAU / 48_000.).sin() * 0.5; 2]).collect();
+        let mixed = |pulls: usize| {
+            let (tx, rx) = crossbeam_channel::unbounded::<Vec<f32>>();
+            let mut source = Source::new(1, move |queue| {
+                rx.try_iter().for_each(|samples| queue.extend(samples));
+                true
+            });
+            let mut output = Vec::new();
+            for tick in tone.chunks(FRAME_SAMPLES) {
+                for half in tick.chunks(FRAME_SAMPLES / 2) {
+                    tx.send(half.to_vec()).unwrap();
+                    if pulls == 2 {
+                        source.pull();
+                    }
+                }
+                let mut mix = vec![0.; FRAME_SAMPLES];
+                assert!(source.advance(&mut mix));
+                output.extend(mix);
+            }
+            output
+        };
+        assert_eq!(mixed(1), mixed(2));
+        assert!(max_step(&mixed(2)) < SMOOTH);
+    }
+
+    #[test]
+    fn an_ended_source_plays_what_is_left_and_leaves_without_a_click() {
+        let mut feed = Some((0..960 * 5).flat_map(|i| [(i as f32 * 440. * std::f32::consts::TAU / 48_000.).sin() * 0.5; 2]).collect::<Vec<f32>>());
+        let mut source = Source::new(1, move |queue| feed.take().map(|samples| queue.extend(samples)).is_some());
+        let mut output = Vec::new();
+        for tick in 0..6 {
+            let mut mix = vec![0.; FRAME_SAMPLES];
+            assert_eq!(source.advance(&mut mix), tick < 5, "tick {tick}");
+            output.extend(mix);
+        }
+        assert!(max_step(&output) < SMOOTH, "step {}", max_step(&output));
+        assert!(output[..FRAME_SAMPLES * 4].iter().any(|s| s.abs() > 0.4));
     }
 
     #[test]

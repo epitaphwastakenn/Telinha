@@ -77,7 +77,7 @@ function fxCss(fx: string | null, live: boolean): string {
   const colors = found[2];
   if (!colors.length) return 'text-shadow:0 0 0.3em currentColor,0 0 0.8em currentColor;';
   const stops = [...colors, colors[0]].map((c) => `color-mix(in srgb,${hex(c)},#000 var(--name-fx-shade,0%))`).join(',');
-  return `background-image:linear-gradient(90deg,${stops});background-size:4.5em 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;filter:var(--name-fx-shadow,none);${live ? 'animation:telinha-name-flow 7s linear infinite;' : ''}`;
+  return `background-image:linear-gradient(90deg,${stops});background-size:4.5em 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;filter:var(--name-fx-shadow,none);${live ? 'animation:telinha-name-flow 7s steps(210) infinite var(--name-flow,running);' : ''}`;
 }
 
 /** CSS for a display name in the user's font at (scaled) `size` points (`styled_name`). */

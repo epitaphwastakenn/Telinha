@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
+import { Pen, clamp, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
 import { cardEdge, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
 
 const gold = 0xfcd34d;
@@ -24,9 +24,14 @@ function dial(p: Pen, key: string, r: number, ticks: number): Sprite | undefined
 }
 
 function hoop(p: Pen, cx: number, cy: number, rx: number, ry: number, tilt: number, from: number, to: number, width: number, color: number, alpha: number): void {
-  const points = Pen.ellipsePoints(cx, cy, rx, ry, tilt, from, to, 28);
-  p.add((q) => q.line(points, width * 3.2, solid(color, alpha * 0.22)));
-  p.line(points, width, linear(120, [[0, pale, alpha], [0.5, color, alpha], [1, pale, alpha * 0.8]]));
+  p.strokes(Pen.ellipsePoints(cx, cy, rx, ry, tilt, from, to, 28), [[width * 3.2, solid(color, alpha * 0.22), 'lighter'], [width, linear(120, [[0, pale, alpha], [0.5, color, alpha], [1, pale, alpha * 0.8]])]]);
+}
+
+function fixedHoop(p: Pen, key: string, cx: number, cy: number, rx: number, ry: number, tilt: number, from: number, to: number, width: number, color: number, alpha: number): void {
+  const m = Math.max(rx, ry) + width * 2 + 1;
+  const points = () => Pen.ellipsePoints(cx, cy, rx, ry, tilt, from, to, 28);
+  p.add((q) => q.still(`${key}|luz`, cx - m, cy - m, m * 2, m * 2, (z) => z.line(points(), width * 3.2, solid(color, alpha * 0.22))));
+  p.still(key, cx - m, cy - m, m * 2, m * 2, (q) => q.line(points(), width, linear(120, [[0, pale, alpha], [0.5, color, alpha], [1, pale, alpha * 0.8]])));
 }
 
 function bead(p: Pen, at: Pt, r: number, color: number): void {
@@ -42,7 +47,7 @@ function sphere(p: Pen, x: number, y: number, r: number, t: number): void {
   const width = Math.max(r * 0.05, 0.6);
   const hoops: [number, number, number, number][] = [[0.45, 0.5, 0.35, cyan], [-0.5, -0.37, 0.6, lilac], [1.3, 0.28, 0.2, gold]];
   for (const [tilt, speed, squash, color] of hoops) hoop(p, x, y, r, r * Math.abs(Math.cos(t * speed + tilt)) * 0.9 + r * squash * 0.12, tilt + t * speed * 0.2, 0, TAU, width, color, 0.9);
-  hoop(p, x, y, r * 1.12, r * 1.12, 0, 0, TAU, width * 0.8, gold, 0.7);
+  fixedHoop(p, 'astrolabio-aro', x, y, r * 1.12, r * 1.12, 0, 0, TAU, width * 0.8, gold, 0.7);
   p.glint(x, y, r * 0.5, pale, 1, t * 0.2);
   bead(p, Pen.ellipsePoint(x, y, r * 1.12, r * 1.12, 0, t * 0.6), r * 0.07, cyan);
 }
@@ -93,12 +98,12 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.blob(c, c, c * 1.4, c * 1.4, cyan, 0.08 + 0.05 * wave(t));
     });
     p.stampAt(dial(p, 'astrolabio-mostrador', c + w * 3.3, small ? 30 : 60), c, c, 1, t * 0.06, 0.9);
-    for (const [tilt, , color] of orbits) hoop(p, c, c, rx, ry, tilt, PI, TAU, width, color, 0.55);
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle(iris, u + t * 0.05), 0.9);
+    for (const [tilt, , color] of orbits) fixedHoop(p, `astrolabio-tras|${tilt}`, c, c, rx, ry, tilt, PI, TAU, width, color, 0.55);
+    glowRing(p, c, c, c + w * 0.5, w, iris, t * 0.05, 0.9);
     return;
   }
   for (const [tilt, speed, color] of orbits) {
-    hoop(p, c, c, rx, ry, tilt, 0, PI, width, color, 0.9);
+    fixedHoop(p, `astrolabio-frente|${tilt}`, c, c, rx, ry, tilt, 0, PI, width, color, 0.9);
     const a = (((t * speed) % TAU) + TAU) % TAU;
     if (a < PI) bead(p, Pen.ellipsePoint(c, c, rx, ry, tilt, a), s * (small ? 0.06 : 0.045), color);
   }

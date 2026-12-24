@@ -6,7 +6,7 @@ import { runSlash } from '../slash';
 import type { ChatMessage, MessagePage, RoomEvent } from '../types';
 import type { App } from './app.svelte';
 import { lastOwnMessage, nonceOf, olderMerged, overLimit, withoutMessage } from './chatLogic';
-import { flashMs, maxMessage, messageLimit, roomTrimFrom, roomTrimTo, typingShown } from './constants';
+import { flashMs, longRoom, maxMessage, messageLimit, openRoomKeeps, roomTrimFrom, roomTrimTo, typingShown } from './constants';
 import { friendly } from './friendly';
 import { inGroup, isDm } from './groups';
 import { hooks } from './hooks';
@@ -157,6 +157,14 @@ export class ChatStore {
     }
   }
 
+  private keepShort(room: string, chat: RoomChat) {
+    const open = this.activeRoom() === room;
+    if (chat.loading || chat.messages.length <= longRoom || this.mentions[room] || this.replying?.room === room) return;
+    if (open && (!this.stick || this.editing)) return;
+    chat.messages = chat.messages.slice(open ? -openRoomKeeps : -roomTrimTo);
+    chat.hasMore = true;
+  }
+
   markRead(room: string) {
     if (hooks.markRead) return hooks.markRead(room);
     if (this.unread[room]) delete this.unread[room];
@@ -246,6 +254,7 @@ export class ChatStore {
           if (event.trimmed.length) chat.messages = chat.messages.filter((m) => !event.trimmed.includes(m.id));
           chat.total = event.total ?? chat.total + 1;
           if (!chat.messages.some((m) => m.id === message.id)) chat.messages.push(message);
+          this.keepShort(room, chat);
         }
         return true;
       }
@@ -274,6 +283,7 @@ export class ChatStore {
         if (event.user_id && event.user_id !== me) {
           if (!this.typing[room]) this.typing[room] = {};
           this.typing[room][event.user_id] = performance.now();
+          setTimeout(animating, typingShown + 20);
         }
         return true;
     }

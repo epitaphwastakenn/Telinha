@@ -162,6 +162,7 @@ export class PipStore {
       minimizable: false,
       maximizable: false,
       focus: false,
+      ...(app.info.browserArgs ? { additionalBrowserArgs: app.info.browserArgs } : {}),
     });
     this.current = { userId, window };
     this.openedAt = performance.now();

@@ -157,6 +157,20 @@ impl<'a> Animation<'a> {
     }
 }
 
+pub fn changed(before: &RgbaImage, after: &RgbaImage) -> (u32, u32, u32, u32) {
+    let width = after.width() as usize;
+    let rows = before.as_raw().chunks_exact(width * 4).zip(after.as_raw().chunks_exact(width * 4));
+    let (mut left, mut right, mut top, mut bottom) = (width, 0, None, 0);
+    for (y, (old, new)) in rows.enumerate().filter(|(_, (old, new))| old != new) {
+        let differs = |x: &usize| old[x * 4..x * 4 + 4] != new[x * 4..x * 4 + 4];
+        left = (0..left).find(differs).unwrap_or(left);
+        right = (right..width).rev().find(differs).map_or(right, |x| x + 1);
+        top.get_or_insert(y);
+        bottom = y + 1;
+    }
+    top.map_or((0, 0, 1, 1), |top| (left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
+}
+
 /// Runs `decode` once fewer than two others run: each holds a picture and its frames
 /// while it works, and many at once (six chat GIFs, a whole group's avatars) made
 /// memory spike.
@@ -238,4 +252,23 @@ pub fn load_upright(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
     Ok(picture)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_changed_between_frames_is_found() {
+        let before = RgbaImage::new(20, 10);
+        let with = |points: &[(u32, u32)]| {
+            let mut after = before.clone();
+            points.iter().for_each(|&(x, y)| after.put_pixel(x, y, image::Rgba([1, 0, 0, 0])));
+            changed(&before, &after)
+        };
+        assert_eq!(with(&[]), (0, 0, 1, 1));
+        assert_eq!(with(&[(7, 3)]), (7, 3, 1, 1));
+        assert_eq!(with(&[(9, 2), (4, 5), (12, 6)]), (4, 2, 9, 5));
+        assert_eq!(with(&[(0, 0), (19, 9)]), (0, 0, 20, 10));
+    }
 }

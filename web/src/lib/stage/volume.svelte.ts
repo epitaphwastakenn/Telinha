@@ -1,5 +1,4 @@
 import { animating, approach } from '../anim.svelte';
-import { invoke } from '../api';
 import { app } from '../state.svelte';
 import type { Stage } from './stage.svelte';
 
@@ -67,9 +66,7 @@ export class VolumeStore {
   }
 
   private send(user: string) {
-    const viewer = this.stage.watch.viewers[user];
-    if (viewer) viewer.setVolume(this.value(user));
-    else if (app.rooms.watching.has(user)) void invoke('watch_volume', { user, volume: this.value(user) }).catch(() => {});
+    this.stage.watch.viewers[user]?.setVolume(this.value(user));
   }
 
   set(user: string, level: number) {

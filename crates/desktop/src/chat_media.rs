@@ -6,10 +6,11 @@
 
 use crate::{commands::State, images, media};
 use anyhow::{Context as _, Result, bail, ensure};
-use image::{DynamicImage, ImageDecoder, ImageReader, codecs::jpeg::JpegEncoder};
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage, codecs::jpeg::JpegEncoder};
 use sealscreen_cloud::{ChatMessage, ImageUpload, embed::Embed};
 use serde::Serialize;
 use std::{
+    borrow::Cow,
     collections::HashMap,
     io::Cursor,
     path::Path,
@@ -81,27 +82,35 @@ fn fetch(api: &sealscreen_cloud::Api, url: &str, max_bytes: u64) -> Result<Vec<u
 // ------------------------------------------------------------------ compressing
 
 /// `image` no larger than `side` on its longest side.
-fn fit(image: &DynamicImage, side: u32) -> DynamicImage {
+fn fit(image: &DynamicImage, side: u32) -> Cow<'_, DynamicImage> {
     if image.width().max(image.height()) <= side {
-        image.clone()
+        Cow::Borrowed(image)
     } else {
-        image.resize(side, side, image::imageops::FilterType::Lanczos3)
+        Cow::Owned(image.resize(side, side, image::imageops::FilterType::Lanczos3))
     }
 }
 
 fn opaque(image: &DynamicImage) -> bool {
-    !image.color().has_alpha() || image.to_rgba8().pixels().all(|p| p.0[3] == 255)
+    match image {
+        DynamicImage::ImageRgba8(pixels) => pixels.pixels().all(|p| p.0[3] == 255),
+        _ => !image.color().has_alpha() || image.to_rgba8().pixels().all(|p| p.0[3] == 255),
+    }
 }
 
-fn jpeg(image: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
+fn rgb(image: &DynamicImage) -> Cow<'_, RgbImage> {
+    image.as_rgb8().map_or_else(|| Cow::Owned(image.to_rgb8()), Cow::Borrowed)
+}
+
+fn jpeg(image: &RgbImage, quality: u8) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(&DynamicImage::ImageRgb8(image.to_rgb8()))?;
+    JpegEncoder::new_with_quality(&mut bytes, quality).encode_image(image)?;
     Ok(bytes)
 }
 
 fn png(image: &DynamicImage) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    DynamicImage::ImageRgba8(image.to_rgba8()).write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)?;
+    let pixels = image.as_rgba8().map_or_else(|| Cow::Owned(image.to_rgba8()), Cow::Borrowed);
+    pixels.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)?;
     Ok(bytes)
 }
 
@@ -112,16 +121,18 @@ fn compress(image: &DynamicImage) -> Result<(Vec<u8>, u32, u32)> {
     let mut side = FULL_SIDE;
     loop {
         let sized = fit(image, side);
-        let mut best = None;
-        for quality in [84, 74, 64] {
-            let bytes = if keep_alpha { png(&sized)? } else { jpeg(&sized, quality)? };
-            let fits = bytes.len() <= FULL_TARGET;
-            best = Some(bytes);
-            if fits || keep_alpha {
-                break;
+        let bytes = if keep_alpha {
+            png(&sized)?
+        } else {
+            let pixels = rgb(&sized);
+            let mut best = jpeg(&pixels, 84)?;
+            for quality in [74, 64] {
+                if best.len() > FULL_TARGET {
+                    best = jpeg(&pixels, quality)?;
+                }
             }
-        }
-        let bytes = best.context("imagem vazia")?;
+            best
+        };
         if bytes.len() <= FULL_TARGET || side <= 960 {
             return Ok((bytes, sized.width(), sized.height()));
         }
@@ -132,7 +143,7 @@ fn compress(image: &DynamicImage) -> Result<(Vec<u8>, u32, u32)> {
 /// The small version shown in the chat, with its size.
 fn preview(image: &DynamicImage) -> Result<(Vec<u8>, u32, u32)> {
     let small = fit(image, PREVIEW_SIDE);
-    let bytes = if opaque(&small) { jpeg(&small, 72)? } else { png(&small)? };
+    let bytes = if opaque(&small) { jpeg(&rgb(&small), 72)? } else { png(&small)? };
     Ok((bytes, small.width(), small.height()))
 }
 
@@ -335,5 +346,26 @@ pub async fn save_image(
     {
         let _ = (app, state, image, name);
         Err(crate::commands::NOT_ON_PHONE.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn pictures_are_compressed_the_same_whatever_their_pixels_come_in() {
+        let busy = |alpha: u8| RgbaImage::from_fn(1400, 1000, |x, y| Rgba([(x * y % 251) as u8, (x * 7 % 256) as u8, (y * 13 + x * x % 97) as u8, alpha]));
+        let photo = DynamicImage::ImageRgba8(busy(255));
+        let (bytes, width, height) = compress(&photo).unwrap();
+        assert!(bytes.starts_with(&[0xFF, 0xD8]) && width <= 1400 && height <= 1000);
+        assert!(compress(&DynamicImage::ImageRgb8(photo.to_rgb8())).unwrap().0 == bytes);
+        assert_eq!(preview(&photo).unwrap().1, 640);
+        let clear = DynamicImage::ImageRgba8(busy(120));
+        let (kept, w, h) = compress(&clear).unwrap();
+        assert!(kept.starts_with(&[0x89, b'P']) && (w, h) != (1400, 1000));
+        let small = DynamicImage::ImageRgba8(RgbaImage::from_pixel(30, 20, Rgba([10, 200, 30, 90])));
+        assert_eq!(image::load_from_memory(&compress(&small).unwrap().0).unwrap().into_rgba8(), small.into_rgba8());
     }
 }

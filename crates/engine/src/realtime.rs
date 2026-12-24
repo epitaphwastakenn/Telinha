@@ -13,8 +13,9 @@ use webrtc::{
         API, APIBuilder, interceptor_registry::register_default_interceptors,
         media_engine::MediaEngine, setting_engine::SettingEngine,
     },
+    ice::mdns::MulticastDnsMode,
     ice_transport::ice_server::RTCIceServer,
-    interceptor::registry::Registry,
+    interceptor::{nack::responder::Responder, registry::Registry, report::sender::SenderReport},
     media::{Sample, io::sample_builder::SampleBuilder},
     peer_connection::{
         RTCPeerConnection, configuration::RTCConfiguration,
@@ -35,19 +36,25 @@ use webrtc::{
 
 fn rtc_runtime() -> Result<Runtime> {
     Ok(Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(1)
         .thread_name("sealscreen-rtc")
         .enable_all()
         .build()?)
 }
 
-fn build_api() -> Result<API> {
+fn build_api(sending: bool) -> Result<API> {
     let mut media = MediaEngine::default();
     media.register_default_codecs()?;
-    let registry = register_default_interceptors(Registry::new(), &mut media)?;
+    let mut registry = register_default_interceptors(Registry::new(), &mut media)?;
+    if sending {
+        registry = Registry::new();
+        registry.add(Box::new(Responder::builder().with_log2_size(11)));
+        registry.add(Box::new(SenderReport::builder()));
+    }
     // Link-local and loopback addresses can never reach the SFU; every extra host
     // candidate is another pair ICE has to try before connecting.
     let mut settings = SettingEngine::default();
+    settings.set_ice_multicast_dns_mode(MulticastDnsMode::Disabled);
     settings.set_ip_filter(Box::new(|ip: std::net::IpAddr| match ip {
         std::net::IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local(),
         std::net::IpAddr::V6(v6) => {
@@ -143,15 +150,12 @@ fn h264_track(id: &str) -> Arc<TrackLocalStaticSample> {
 }
 
 fn has_idr(data: &[u8]) -> bool {
-    data.windows(4).any(|window| window[0] == 0 && window[1] == 0 && window[2] == 1 && window[3] & 0x1f == 5)
+    data.windows(4).filter(|window| window[..3] == [0, 0, 1]).map(|window| window[3] & 0x1f).find(|kind| (1..=5).contains(kind)) == Some(5)
 }
 
 fn keyframe_due(wanted: &AtomicBool, last: &Mutex<Option<Instant>>) -> bool {
-    if !wanted.swap(false, Ordering::Relaxed) {
-        return false;
-    }
     let mut last = last.lock().unwrap();
-    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) || !wanted.swap(false, Ordering::Relaxed) {
         return false;
     }
     *last = Some(Instant::now());
@@ -212,7 +216,7 @@ impl Publisher {
         let low_keyframe_flag = low_keyframe_wanted.clone();
         let (peer, video_sender, audio_sender, session_id, video_track, audio_name, mids, low_sender, low_layer) = runtime
             .block_on(async move {
-                let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+                let peer = Arc::new(build_api(true)?.new_peer_connection(rtc_config()).await?);
                 let track = h264_track("screen");
                 let transceiver = peer
                     .add_transceiver_from_track(
@@ -500,7 +504,7 @@ async fn connect_video(
     feed: VideoFeed,
     low: bool,
 ) -> Result<VideoLink> {
-    let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+    let peer = Arc::new(build_api(false)?.new_peer_connection(rtc_config()).await?);
     let peer_weak = Arc::downgrade(&peer);
     let track_feed = feed.clone();
     let id = feed.links.fetch_add(1, Ordering::Relaxed) + 1;
@@ -901,7 +905,7 @@ async fn connect_audio(
     publisher_id: String,
     audio_tx: crossbeam_channel::Sender<AudioPacket>,
 ) -> Result<Option<AudioLink>> {
-    let audio_peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+    let audio_peer = Arc::new(build_api(false)?.new_peer_connection(rtc_config()).await?);
     audio_peer.on_track(Box::new(move |track, _, _| {
         let audio_tx = audio_tx.clone();
         Box::pin(async move {

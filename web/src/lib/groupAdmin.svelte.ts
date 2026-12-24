@@ -307,6 +307,7 @@ class GroupAdmin {
         const ctx = canvas.getContext('2d')!;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 128, 128);
+        bitmap.close();
         const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
         if (!blob) throw new Error('imagem inválida');
         const png = Array.from(new Uint8Array(await blob.arrayBuffer()));

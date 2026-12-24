@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Sprite } from '../pen';
+import { Pen, arcPoints, clamp, hash, linear, mix, polar, solid, wave, PI, TAU, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade } from '../kit';
 
 const green = 0x4ade80;
@@ -36,10 +36,8 @@ function rain(p: Pen, count: number, salt: number, t: number, x0: number, w: num
 }
 
 function dashes(p: Pen, cx: number, cy: number, r: number, n: number, duty: number, rot: number, width: number, color: number, alpha: number): void {
-  for (let i = 0; i < n; i++) {
-    const a = rot + (i / n) * TAU;
-    p.arc(cx, cy, r, a, a + (TAU / n) * duty, width, solid(color, alpha));
-  }
+  const paths = Array.from({ length: n }, (_, i) => arcPoints(cx, cy, r, rot + (i / n) * TAU, rot + (i / n) * TAU + (TAU / n) * duty));
+  p.tubes(paths, [[width, solid(color, alpha)]]);
 }
 
 function reticle(p: Pen, x: number, y: number, r: number, t: number): void {
@@ -55,9 +53,19 @@ function reticle(p: Pen, x: number, y: number, r: number, t: number): void {
   p.circle(x, y, r * 0.12, solid(0xf0fdf4, 1));
 }
 
-function bracket(p: Pen, x: number, y: number, sx: number, sy: number, len: number, width: number, alpha = 1): void {
-  p.add((q) => q.line([[x + sx * len, y], [x, y], [x, y + sy * len]], width * 3, solid(green, alpha * 0.25)));
-  p.line([[x + sx * len, y], [x, y], [x, y + sy * len]], width, solid(mint, alpha));
+function bracket(p: Pen, x: number, y: number, sx: number, sy: number, len: number, width: number): void {
+  p.strokes([[x + sx * len, y], [x, y], [x, y + sy * len]], [[width * 3, solid(green, 0.25), 'lighter'], [width, solid(mint, 1)]]);
+}
+
+function corners(p: Pen, c: number, s: number, reach: number, len: number, width: number, alpha: number): void {
+  const mark = (width: number, color: number, tone: number) => (q: Pen) => {
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const [x, y] = [c + sx * reach, c + sy * reach];
+      q.line([[x - sx * len, y], [x, y], [x, y - sy * len]], width, solid(color, tone));
+    }
+  };
+  p.add((q) => q.still('hacker-cantos-luz', c - s, c - s, s * 2, s * 2, mark(width * 3, green, 0.25), alpha));
+  p.still('hacker-cantos', c - s, c - s, s * 2, s * 2, mark(width, mint, 1), alpha);
 }
 
 export function nameplate(p: Pen, r: number, t: number): void {
@@ -77,14 +85,19 @@ export function nameplate(p: Pen, r: number, t: number): void {
   rain(p, w / h >= 6.4 ? 8 : 5, 20, t, X(4.6), h * 3, h, Math.max(h * 0.15, 2), 1, fade);
   reticle(p, X(1.0), h * 0.5, h * 0.3, t);
   const scan = ((t * 0.28) % 1) * h * 5.4;
+  const beam = p.sprite('hacker-feixe', h * 0.95, h, (q) => {
+    q.rect(0, 0, h * 0.7, h, 0, linear(90, [[0, mint, 0], [1, mint, 0.12]]));
+    q.rect(h * 0.7, 0, h * 0.25, h, 0, linear(90, [[0, mint, 0.12], [1, mint, 0]]));
+  });
   p.add((q) => {
-    q.rect(X(5.2) + scan - h * 0.7, 0, h * 0.7, h, 0, linear(90, [[0, mint, 0], [1, mint, 0.12 * fade(X(5.2) + scan)]]));
-    q.rect(X(5.2) + scan, 0, h * 0.25, h, 0, linear(90, [[0, mint, 0.12 * fade(X(5.2) + scan)], [1, mint, 0]]));
+    q.stamp(beam, X(5.2) + scan - h * 0.7, 0, fade(X(5.2) + scan));
     q.rect(X(5.2) + scan - h * 0.012, 0, Math.max(h * 0.024, 0.8), h, 0, solid(mint, 0.4 * fade(X(5.2) + scan)));
   });
   if (Math.floor(t * 2) % 2 === 0) p.rect(X(2.1), h * 0.62, h * 0.09, h * 0.16, 0, solid(mint, 0.9));
   p.rect(X(2.9), h * 0.7, h * 0.7, Math.max(h * 0.03, 0.8), 0, solid(green, 0.5 * fade(X(2.9))));
 }
+
+const ringColors = [mint, green, deep, green, 0x86efac, deep];
 
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
@@ -96,7 +109,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.blob(c, c, c * 1.8, c * 1.8, 0x15803d, 0.45);
       q.blob(c, c, c * 1.4, c * 1.4, green, 0.08 + 0.06 * wave(t * 2));
     });
-    glowRing(p, c, c, rr, w, (u) => cycle([mint, green, deep, green, 0x86efac, deep], u - t * 0.08), 0.7);
+    glowRing(p, c, c, rr, w, ringColors, -t * 0.08, 0.7);
     p.add((q) => {
       dashes(q, c, c, rr + w * 1.7, 3, 0.7, t * 0.4, Math.max(w * 0.4, 0.7), green, 0.85);
       dashes(q, c, c, rr + w * 2.9, small ? 12 : 24, 0.35, -t * 0.25, Math.max(w * 0.5, 0.7), mint, 0.5);
@@ -112,7 +125,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const reach = c + w * (small ? 3.4 : 4.2);
   const len = s * (small ? 0.16 : 0.13);
   const blink = 0.7 + 0.3 * wave(t * 4);
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bracket(p, c + sx * reach * 0.76, c + sy * reach * 0.76, -sx, -sy, len, Math.max(s * 0.014, 0.8), blink);
+  corners(p, c, s, reach * 0.76, len, Math.max(s * 0.014, 0.8), blink);
   if (small) return;
   const cell = Math.max(s * 0.035, 2);
   rain(p, 2, 40, t, -s * 0.36, s * 0.16, s * 1.1, cell, 0.9);

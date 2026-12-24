@@ -1,11 +1,10 @@
 use crate::http::agent;
-use crate::live::{LiveRoomHandle, live_runtime, live_task};
+use crate::live::{LiveRoomHandle, live_runtime, live_task, open_live_socket};
 use crate::types::*;
 use crate::{Appearance, secret, server};
 use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::Read;
-use std::sync::Arc;
 
 fn api_url() -> String {
     server::current().unwrap_or_default()
@@ -681,35 +680,6 @@ Content-Type: application/octet-stream").as_bytes());
             &serde_json::json!({ "tracks": mids.iter().map(|mid| serde_json::json!({ "mid": mid })).collect::<Vec<_>>(), "subscription_id": subscription_id, "publisher_id": publisher_id, "paused": true }))
     }
 
-    pub fn live_events(&self, group_id: &str) -> Result<crossbeam_channel::Receiver<Result<RoomEvent, String>>> {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?.detach();
-        Ok(rx)
-    }
-
-    /// The live connection as channels (the GPUI app): events in, payloads out. The
-    /// connection ends when the receiver is dropped; the flag is kept for the old
-    /// signature and does nothing, sends go out as soon as they are queued.
-    pub fn live_room(
-        &self,
-        group_id: &str,
-    ) -> Result<(
-        crossbeam_channel::Receiver<Result<RoomEvent, String>>,
-        crossbeam_channel::Sender<String>,
-        Arc<std::sync::atomic::AtomicBool>,
-    )> {
-        let (tx, rx) = crossbeam_channel::unbounded();
-        let handle = self.spawn_live_room(group_id, move |event| tx.send(event).is_ok())?;
-        let (out_tx, out_rx) = crossbeam_channel::bounded::<String>(64);
-        std::thread::spawn(move || {
-            while let Ok(payload) = out_rx.recv() {
-                handle.send(payload);
-            }
-            handle.detach();
-        });
-        Ok((rx, out_tx, Arc::new(std::sync::atomic::AtomicBool::new(false))))
-    }
-
     /// Opens the live connection of `group_id` on the shared live runtime: every event
     /// goes to `on_event` (returning `false` ends the connection), reconnecting with
     /// `x-resume` when it drops.
@@ -741,7 +711,11 @@ Content-Type: application/octet-stream").as_bytes());
             .replacen("http://", "ws://", 1);
         let (outbound, outbound_rx) = tokio::sync::mpsc::channel(256);
         let (stop, stop_rx) = tokio::sync::watch::channel(false);
-        live_runtime().spawn(live_task(url, token, outbound_rx, stop_rx, passive, on_event));
+        let connect = move |resume| {
+            let (url, token) = (url.clone(), token.clone());
+            async move { open_live_socket(&url, &token, resume, passive).await }
+        };
+        live_runtime().spawn(live_task(connect, outbound_rx, stop_rx, passive, on_event));
         Ok(LiveRoomHandle { outbound, stop: Some(stop) })
     }
 
