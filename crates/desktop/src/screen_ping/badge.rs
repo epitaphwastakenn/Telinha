@@ -1,5 +1,5 @@
 use super::overlay::Command;
-use super::raster::{BadgeSprite, blend_premul, blend_span};
+use super::raster::{BadgeSprite, Rect, blend_premul, blend_span};
 use crossbeam_channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -226,11 +226,13 @@ pub(super) fn blit_badge(
     dst_x: isize,
     dst_y: isize,
     opacity: f32,
-) {
+) -> Option<Rect> {
     let left = dst_x.clamp(0, side as isize) as usize;
     let right = (dst_x + badge.width as isize).clamp(0, side as isize) as usize;
-    if opacity <= 0.01 || left >= right {
-        return;
+    let top = dst_y.clamp(0, side as isize) as usize;
+    let bottom = (dst_y + badge.height as isize).clamp(0, side as isize) as usize;
+    if opacity <= 0.01 || left >= right || top >= bottom {
+        return None;
     }
     let skipped = (left as isize - dst_x) as usize;
     for (by, line) in badge.pixels.chunks_exact(badge.width).enumerate() {
@@ -241,6 +243,7 @@ pub(super) fn blit_badge(
         let row = (py as usize) * side;
         blend_span(&mut canvas[row + left..row + right], &line[skipped..], opacity);
     }
+    Some((left as i32, top as i32, right as i32 - 1, bottom as i32 - 1))
 }
 
 pub(super) struct BadgeCache {

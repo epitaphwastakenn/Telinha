@@ -1,5 +1,5 @@
 use super::badge::BadgeCache;
-use super::canvas::{LayeredCanvas, MonitorCanvas, wnd_proc};
+use super::canvas::{MonitorCanvas, wnd_proc};
 use super::commands::apply_command;
 use super::draw::{DrawStroke, paint_draw_rect};
 use super::gif::{GifState, gif_placement, paint_gif_frame};
@@ -33,8 +33,8 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
         };
         let _ = RegisterClassW(&wc);
 
-        let mut ping_canvases: Vec<LayeredCanvas> = Vec::new();
-        let mut laser_canvases: Vec<LayeredCanvas> = Vec::new();
+        let mut ping_canvases: Vec<MonitorCanvas> = Vec::new();
+        let mut laser_canvases: Vec<MonitorCanvas> = Vec::new();
         let mut draw_canvas: Option<MonitorCanvas> = None;
         let mut reaction_canvas: Option<MonitorCanvas> = None;
 
@@ -177,7 +177,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
             // 1. Update Ping windows
             active_pings.retain(|p| now.duration_since(p.started).as_secs_f32() < p.duration);
             while ping_canvases.len() < active_pings.len() {
-                let Some(c) = LayeredCanvas::create(class_name, PING_SIDE) else {
+                let Some(c) = MonitorCanvas::create(class_name, 0, 0, PING_SIDE, PING_SIDE) else {
                     break;
                 };
                 ping_canvases.push(c);
@@ -196,14 +196,9 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                     } else {
                         None
                     };
-                    paint_ping_frame(
-                        canvas.pixels_mut(),
-                        PING_SIDE as usize,
-                        t,
-                        ping,
-                        badge.as_deref(),
-                    );
-                    canvas.present(ping.screen_x, ping.screen_y);
+                    canvas.repaint(|pixels| paint_ping_frame(pixels, PING_SIDE as usize, t, ping, badge.as_deref()));
+                    canvas.center_at(ping.screen_x, ping.screen_y);
+                    canvas.present();
                 }
             }
             for canvas in ping_canvases.iter_mut().skip(active_pings.len()) {
@@ -213,7 +208,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
             // 2. Update Laser windows
             active_lasers.retain(|_, l| now.duration_since(l.updated).as_secs_f32() < LASER_TTL);
             while laser_canvases.len() < active_lasers.len() {
-                let Some(c) = LayeredCanvas::create(class_name, LASER_SIDE) else {
+                let Some(c) = MonitorCanvas::create(class_name, 0, 0, LASER_SIDE, LASER_SIDE) else {
                     break;
                 };
                 laser_canvases.push(c);
@@ -236,15 +231,9 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                     } else {
                         None
                     };
-                    paint_laser_frame(
-                        canvas.pixels_mut(),
-                        LASER_SIDE as usize,
-                        laser,
-                        now,
-                        age,
-                        badge.as_deref(),
-                    );
-                    canvas.present(laser.screen_x, laser.screen_y);
+                    canvas.repaint(|pixels| paint_laser_frame(pixels, LASER_SIDE as usize, laser, now, age, badge.as_deref()));
+                    canvas.center_at(laser.screen_x, laser.screen_y);
+                    canvas.present();
                 }
             }
             for canvas in laser_canvases.iter_mut().skip(active_lasers.len()) {
@@ -268,14 +257,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                         MonitorCanvas::create(class_name, rx_win, ry_win, REACTION_BOX_W, REACTION_BOX_H);
                 }
                 if let Some(rc) = &mut reaction_canvas {
-                    paint_reactions_frame(
-                        rc.pixels_mut(),
-                        REACTION_BOX_W as usize,
-                        REACTION_BOX_H as usize,
-                        now,
-                        &active_reactions,
-                        &emoji_sprites,
-                    );
+                    rc.repaint(|pixels| paint_reactions_frame(pixels, REACTION_BOX_W as usize, REACTION_BOX_H as usize, now, &active_reactions, &emoji_sprites));
                     rc.present();
                 }
             } else if let Some(rc) = &mut reaction_canvas {

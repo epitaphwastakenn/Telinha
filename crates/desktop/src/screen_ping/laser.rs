@@ -1,5 +1,6 @@
 use super::badge::blit_badge;
-use super::raster::{BadgeSprite, dist_and_t_to_segment, tint_span};
+use super::draw::union_rect;
+use super::raster::{BadgeSprite, Rect, dist_and_t_to_segment, tint_span};
 use std::collections::VecDeque;
 use std::time::Instant;
 
@@ -167,15 +168,14 @@ pub(super) fn paint_laser_frame(
     now: Instant,
     age: f32,
     badge: Option<&BadgeSprite>,
-) {
-    pixels.fill(0);
+) -> Option<Rect> {
     let fade = if age < LASER_TTL * 0.65 {
         1.0
     } else {
         (1.0 - (age - LASER_TTL * 0.65) / (LASER_TTL * 0.35)).clamp(0.0, 1.0)
     };
     if fade <= 0.005 {
-        return;
+        return None;
     }
 
     let center = side as f32 * 0.5;
@@ -221,6 +221,7 @@ pub(super) fn paint_laser_frame(
     let tip_start = ((center - tip_reach).floor() as isize).clamp(0, side as isize - 1) as usize;
     let tip_end = ((center + tip_reach).ceil() as isize).clamp(0, side as isize - 1) as usize;
 
+    let mut painted = None;
     let mut color = vec![0.0f32; side];
     let mut white = vec![0.0f32; side];
     let mut shadow = vec![0.0f32; side];
@@ -252,6 +253,7 @@ pub(super) fn paint_laser_frame(
         color[left..right].fill(0.0);
         white[left..right].fill(0.0);
         shadow[left..right].fill(0.0);
+        union_rect(&mut painted, (left as i32, py as i32, right as i32 - 1, py as i32));
     }
 
     // Blit user avatar + display name badge next to laser tip
@@ -260,12 +262,16 @@ pub(super) fn paint_laser_frame(
             .clamp(4, (side - badge.width - 4).max(4) as isize);
         let by = (center as isize + (10.0 * scale) as isize)
             .clamp(4, (side - badge.height - 4).max(4) as isize);
-        blit_badge(pixels, side, badge, bx, by, fade);
+        if let Some(rect) = blit_badge(pixels, side, badge, bx, by, fade) {
+            union_rect(&mut painted, rect);
+        }
     }
+    painted
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::raster::clear_rect;
     use super::*;
     use std::time::Duration;
 
@@ -465,8 +471,10 @@ mod tests {
             for (style, scale, age) in [(0, 1.0, 0.0), (0, 1.6, 0.4), (1, 0.6, 0.0), (1, 1.6, 0.0), (2, 1.0, 0.0), (2, 1.35, 0.45), (3, 1.2, 0.0), (3, 1.0, 0.519)] {
                 let laser = laser(points, step, turn, style, scale, now);
                 reference_laser_frame(&mut expected, side, &laser, now, age, Some(&badge));
-                paint_laser_frame(&mut painted, side, &laser, now, age, Some(&badge));
+                let rect = paint_laser_frame(&mut painted, side, &laser, now, age, Some(&badge));
                 assert!(expected == painted, "{points} points, style {style}, scale {scale}, age {age}");
+                rect.into_iter().for_each(|rect| clear_rect(&mut painted, side, rect));
+                assert!(painted.iter().all(|&pixel| pixel == 0));
             }
         }
     }

@@ -1,3 +1,5 @@
+pub(super) type Rect = (i32, i32, i32, i32);
+
 pub(super) struct BadgeSprite {
     pub(super) width: usize,
     pub(super) height: usize,
@@ -34,6 +36,13 @@ pub(super) fn blend_premul(dst: u32, src: u32, opacity: f32) -> u32 {
     let inv = 1.0 - (sa / 255.0);
     let mix = |shift: u32| byte(channel(src, shift) * opacity + channel(dst, shift) * inv) << shift;
     if sa <= 0.5 { dst } else { (mix(24) | mix(16) | mix(8) | mix(0)) as u32 }
+}
+
+pub(super) fn clear_rect(pixels: &mut [u32], width: usize, rect: Rect) {
+    let (left, right) = (rect.0 as usize, rect.2 as usize);
+    for y in rect.1 as usize..=rect.3 as usize {
+        pixels[y * width + left..=y * width + right].fill(0);
+    }
 }
 
 pub(super) fn blend_span(dst: &mut [u32], src: &[u32], opacity: f32) {

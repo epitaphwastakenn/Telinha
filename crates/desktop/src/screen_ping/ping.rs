@@ -1,5 +1,6 @@
 use super::badge::blit_badge;
-use super::raster::{BadgeSprite, tint_span};
+use super::draw::union_rect;
+use super::raster::{BadgeSprite, Rect, tint_span};
 use std::time::Instant;
 
 pub(super) const PING_SIDE: i32 = 320;
@@ -28,8 +29,7 @@ pub(super) fn paint_ping_frame(
     t: f32,
     ping: &ActivePing,
     badge: Option<&BadgeSprite>,
-) {
-    pixels.fill(0);
+) -> Option<Rect> {
     let color = ping.color;
     let scale = ping.scale;
     let style = ping.style;
@@ -78,6 +78,7 @@ pub(super) fn paint_ping_frame(
     };
     let reach = reach.min(limit);
 
+    let mut painted = None;
     let mut dist = vec![0.0f32; half];
     let mut color_a = vec![0.0f32; half];
     let mut white_mix = vec![0.0f32; half];
@@ -182,6 +183,7 @@ pub(super) fn paint_ping_frame(
             pixels[row - 1 - qx] = pixels[row + qx];
         }
         pixels.copy_within(row - end..row + end, (half - 1 - step) * side + half - end);
+        union_rect(&mut painted, ((half - end) as i32, (half - 1 - step) as i32, (half + end) as i32 - 1, (half + step) as i32));
     }
 
     // Blit user avatar + display name badge centered above the ping beacon
@@ -190,12 +192,16 @@ pub(super) fn paint_ping_frame(
             .clamp(4, (side - badge.width - 4).max(4) as isize);
         let offset_y = (22.0 * scale).round() as isize + badge.height as isize;
         let by = (center as isize - offset_y).clamp(4, (side - badge.height - 4).max(4) as isize);
-        blit_badge(pixels, side, badge, bx, by, master_fade);
+        if let Some(rect) = blit_badge(pixels, side, badge, bx, by, master_fade) {
+            union_rect(&mut painted, rect);
+        }
     }
+    painted
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::raster::clear_rect;
     use super::*;
 
     fn reference_ping_frame(pixels: &mut [u32], side: usize, t: f32, ping: &ActivePing, badge: Option<&BadgeSprite>) {
@@ -369,8 +375,10 @@ mod tests {
                 for step in 0..=24 {
                     let t = step as f32 / 24.0;
                     reference_ping_frame(&mut expected, side, t, &ping, Some(&badge));
-                    paint_ping_frame(&mut painted, side, t, &ping, Some(&badge));
+                    let rect = paint_ping_frame(&mut painted, side, t, &ping, Some(&badge));
                     assert!(expected == painted, "style {style}, scale {scale}, t {t}");
+                    rect.into_iter().for_each(|rect| clear_rect(&mut painted, side, rect));
+                    assert!(painted.iter().all(|&pixel| pixel == 0));
                 }
             }
         }

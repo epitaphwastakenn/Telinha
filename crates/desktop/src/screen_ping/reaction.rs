@@ -1,4 +1,5 @@
-use super::raster::{BadgeSprite, blend_span};
+use super::draw::union_rect;
+use super::raster::{BadgeSprite, Rect, blend_span};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -28,8 +29,8 @@ pub(super) fn paint_reactions_frame(
     now: Instant,
     reactions: &[ActiveReaction],
     sprites: &HashMap<String, Arc<BadgeSprite>>,
-) {
-    pixels.fill(0);
+) -> Option<Rect> {
+    let mut painted = None;
     for r in reactions {
         let Some(sprite) = sprites.get(&r.emoji) else {
             continue;
@@ -81,13 +82,15 @@ pub(super) fn paint_reactions_frame(
             }
             let row = (py as usize) * width;
             blend_span(&mut pixels[row + left as usize..row + right as usize], &line, alpha);
+            union_rect(&mut painted, (left as i32, py as i32, right as i32 - 1, py as i32));
         }
     }
+    painted
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::raster::blend_premul;
+    use super::super::raster::{blend_premul, clear_rect};
     use super::*;
     use std::time::Duration;
 
@@ -161,8 +164,10 @@ mod tests {
                 .map(|i| ActiveReaction { monitor: 1, emoji: "ok".into(), scale: 0.6 + i as f32 * 0.15, lane_x: 10.0 + i as f32 * 24.0, sway_amp: 8.0 + i as f32, sway_freq: 4.0, phase: i as f32, started: now - Duration::from_millis((step * 41 + i * 290) % 2400) })
                 .collect();
             reference_reactions_frame(&mut expected, w, h, now, &reactions, &sprites);
-            paint_reactions_frame(&mut painted, w, h, now, &reactions, &sprites);
+            let rect = paint_reactions_frame(&mut painted, w, h, now, &reactions, &sprites);
             assert!(expected == painted, "step {step}");
+            rect.into_iter().for_each(|rect| clear_rect(&mut painted, w, rect));
+            assert!(painted.iter().all(|&pixel| pixel == 0));
         }
     }
 }
