@@ -32,6 +32,7 @@ export function toast(kind: ToastKind, text: string) {
   if (existing) {
     existing.born = performance.now();
     animating();
+    expire(kind);
     return;
   }
   toasts.seq += 1;
@@ -41,6 +42,11 @@ export function toast(kind: ToastKind, text: string) {
     if (oldest) oldest.closing = true;
   }
   animating();
+  expire(kind);
+}
+
+function expire(kind: ToastKind) {
+  setTimeout(animating, lifetime(kind) + 20);
 }
 
 /** A toast was clicked: it leaves. */
