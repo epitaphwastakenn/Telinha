@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 23b60e780c69ffca7cf375ec01c572d96eb8e723399757a554fb72b4470dcaf9 # shrinks to rounds = [StopsReading], at = 6
+cc b392b877c6edfdc952f0db91cab4432b5dc6f691b8a67309083660ec7c3f6f6f # shrinks to rounds = [GoesSilent { events: 0 }], chatter = false
