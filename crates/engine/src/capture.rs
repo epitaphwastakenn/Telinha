@@ -2,7 +2,8 @@ use crate::gpu::{self, GpuScaler};
 use crate::hdr::{self, ToneMapper, WhiteLevel};
 use crate::resize::Scaler;
 use anyhow::Result;
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, Select, Sender, bounded};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM};
@@ -34,6 +35,7 @@ struct CaptureFlags {
     dst: Option<(u32, u32)>,
     white: WhiteLevel,
     peak: Option<f32>,
+    stop: Arc<AtomicBool>,
 }
 
 struct Source {
@@ -55,6 +57,7 @@ struct FrameSink {
     tone: Option<ToneMapper>,
     gpu: Option<GpuScaler>,
     gpu_failed: bool,
+    stop: Arc<AtomicBool>,
     bgra_staging: Option<(u32, u32, DXGI_FORMAT, ID3D11Texture2D)>,
     pack_buf: Vec<u8>,
     callbacks: u32,
@@ -80,6 +83,7 @@ impl GraphicsCaptureApiHandler for FrameSink {
             tone,
             gpu: None,
             gpu_failed: false,
+            stop: ctx.flags.stop,
             bgra_staging: None,
             pack_buf: Vec::new(),
             callbacks: 0,
@@ -96,12 +100,17 @@ impl GraphicsCaptureApiHandler for FrameSink {
         control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
         self.callbacks += 1;
-        let now = Instant::now();
+        let mut now = Instant::now();
         let white = self.white.nits();
         if white.is_some() != self.tone.is_some() {
             eprintln!("[Captura] HDR do monitor mudou, reiniciando a captura");
             self.end(control);
             return Ok(());
+        }
+        if self.dst.is_some() {
+            self.rest();
+            self.await_room();
+            now = Instant::now();
         }
         if now + self.min_interval / 4 < self.next_frame || self.outlet().is_full() {
             self.dropped += 1;
@@ -140,11 +149,29 @@ impl GraphicsCaptureApiHandler for FrameSink {
         }
         let _ = self.outlet().try_send(VideoFrame { captured_at: now, ..vf });
         self.log_stats(now);
+        if self.dst.is_some() {
+            self.rest();
+        }
         Ok(())
     }
 }
 
 impl FrameSink {
+    fn rest(&self) {
+        let due = self.next_frame.checked_sub(self.min_interval / 4).unwrap_or(self.next_frame);
+        while !self.stop.load(Ordering::Relaxed)
+            && let Some(left) = due.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
+        {
+            std::thread::sleep(left.min(Duration::from_millis(16)));
+        }
+    }
+
+    fn await_room(&self) {
+        let mut room = Select::new();
+        room.send(self.outlet());
+        while !self.stop.load(Ordering::Relaxed) && room.ready_timeout(Duration::from_millis(10)).is_err() {}
+    }
+
     fn end(&mut self, control: InternalCaptureControl) {
         self.tx = bounded(1).0;
         self.scaler = None;
@@ -302,11 +329,13 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>> {
 }
 
 pub struct CaptureSession {
+    stop: Arc<AtomicBool>,
     control: windows_capture::capture::CaptureControl<FrameSink, anyhow::Error>,
 }
 
 impl CaptureSession {
     pub fn stop(self) -> Result<()> {
+        self.stop.store(true, Ordering::Relaxed);
         self.control.stop()?;
         Ok(())
     }
@@ -353,6 +382,7 @@ fn begin_capture<
     flags: CaptureFlags,
 ) -> Result<CaptureSession> {
     let fps_cap = min_interval((1.0 / flags.min_interval.as_secs_f64()).round().max(1.0) as u32);
+    let stop = flags.stop.clone();
     let settings = Settings::new(
         item,
         cursor_or_default(cursor),
@@ -364,6 +394,7 @@ fn begin_capture<
         flags,
     );
     Ok(CaptureSession {
+        stop,
         control: FrameSink::start_free_threaded(settings)?,
     })
 }
@@ -374,7 +405,7 @@ fn open(handle: isize, fps: u32, tx: Sender<VideoFrame>, dst: Option<(u32, u32)>
     let peak = white.nits().map(|_| hdr::peak_luminance(handle));
     let format = if peak.is_some() { ColorFormat::Rgba16F } else { ColorFormat::Bgra8 };
     let min_interval = Duration::from_secs_f64(1.0 / f64::from(fps));
-    begin_capture(monitor, CursorCaptureSettings::WithCursor, format, CaptureFlags { tx, min_interval, dst, white, peak })
+    begin_capture(monitor, CursorCaptureSettings::WithCursor, format, CaptureFlags { tx, min_interval, dst, white, peak, stop: Arc::default() })
 }
 
 pub fn start(
