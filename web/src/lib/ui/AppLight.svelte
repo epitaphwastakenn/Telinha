@@ -54,7 +54,7 @@
     if (cached) return cached;
     if (sprites.size >= 24) sprites.clear();
     const made = new OffscreenCanvas(spriteSide, spriteSide);
-    const ctx = made.getContext('2d', { willReadFrequently: true })!;
+    const ctx = made.getContext('2d')!;
     const half = spriteSide / 2;
     const glow = ctx.createRadialGradient(half, half, 0, half, half, half);
     for (const [at, alpha] of [[0, 1], [0.35, 0.55], [0.65, 0.18], [1, 0]]) glow.addColorStop(at, withAlpha(color, alpha));
@@ -73,7 +73,7 @@
       canvas.width = w;
       canvas.height = h;
     }
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const ctx = canvas.getContext('2d')!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.setTransform(w / vw, 0, 0, h / vh, 0, 0);

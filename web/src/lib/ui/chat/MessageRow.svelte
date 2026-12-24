@@ -147,7 +147,7 @@
     content-visibility: visible;
   }
   .row.fresh {
-    animation: message-in var(--message-ms, 180ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: message-in var(--message-ms, 180ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   @keyframes message-in {
     from {
