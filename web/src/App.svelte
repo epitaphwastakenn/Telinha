@@ -124,7 +124,7 @@
 <div
   class="root"
   class:mobile={app.layout.mobile}
-  style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))};--ctl:{rad(8)}px;--ctl-sm:{rad(5)}px;--name-fx-shade:{isLight(p) ? 45 : 0}%"
+  style="font-size:{ts(FONT)}px;color:{rgb(p.text)};{font ? `font-family:'${font}', 'Segoe UI';` : ''}{!authed ? `background:${rgba(p.glass_base)};` : ''}--hover-time:{speed ? 0.16 / speed : 0}s;--sheen-time:{speed ? 0.55 / speed : 0}s;--ease:cubic-bezier(0.33, 1, 0.68, 1);--solid-content:{rgb(contentSolid(p))};--name-flow:{app.window.active ? 'running' : 'paused'};--ctl:{rad(8)}px;--ctl-sm:{rad(5)}px;--name-fx-shade:{isLight(p) ? 45 : 0}%"
 >
   <Backdrop />
   {#if authed}<WeatherCanvas />{/if}
