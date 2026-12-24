@@ -10,9 +10,9 @@
 
   const [solid, reach] = [18, 64];
   let host = $state<HTMLDivElement>();
-  let box = $state({ w: 0, h: 0 });
+  let box = $state({ w: 0, h: 0, scale: 1 });
   let canvases = $state<HTMLCanvasElement[]>([]);
-  const scale = $derived(canvasScale(app.layout.mobile));
+  const scale = $derived(box.scale);
   const size = $derived([Math.round(box.w * scale), Math.round(box.h * scale)]);
 
   const pieces = $derived.by(() => {
@@ -23,7 +23,7 @@
     return [[0, 0, w, band], [0, h - band, w, band], [0, band, band, h - band * 2], [w - band, band, band, h - band * 2]];
   });
 
-  $effect(() => (host ? observeSize(host, (w, h) => (box = { w, h })) : undefined));
+  $effect(() => (host ? observeSize(host, (w, h) => (box = { w, h, scale: canvasScale(app.layout.mobile) })) : undefined));
 
   function layer(w: number, h: number): OffscreenCanvasRenderingContext2D {
     return new OffscreenCanvas(w, h).getContext('2d')!;
