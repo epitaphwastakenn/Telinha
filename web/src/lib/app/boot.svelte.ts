@@ -25,7 +25,7 @@ export class BootStore {
     const { account, chat, dialogs, friends, info, layout, motion, rooms, updates, window: shell } = app;
     // Which layout, before anything is drawn (the phone has no title bar).
     const [loaded, raw] = await Promise.all([
-      invoke<{ version: string; configured: boolean; mobile: boolean; server: string | null; servers: string[] }>('app_info'),
+      invoke<{ version: string; configured: boolean; mobile: boolean; server: string | null; servers: string[]; browser_args?: string | null }>('app_info'),
       invoke<unknown>('settings_load'),
     ]);
     layout.mobile = loaded.mobile;
@@ -34,6 +34,7 @@ export class BootStore {
     info.configured = loaded.configured;
     info.server = loaded.server;
     info.servers = loaded.servers;
+    info.browserArgs = loaded.browser_args ?? null;
     info.picking = loaded.configured && takePickRequest();
     app.settings = readSettings(raw);
     this.fontsReady = declareGpuiFonts(appFont(app.settings.app_font)).catch((e) => console.error('fonts', e));

@@ -83,12 +83,17 @@ pub struct AppInfo {
     mobile: bool,
     server: Option<String>,
     servers: Vec<String>,
+    browser_args: Option<&'static str>,
 }
 
 #[tauri::command]
 pub fn app_info() -> AppInfo {
     let (server, servers) = server::listing();
-    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server, servers }
+    #[cfg(windows)]
+    let browser_args = Some(crate::window::browser_args());
+    #[cfg(not(windows))]
+    let browser_args = None;
+    AppInfo { version: env!("TELINHA_VERSION"), configured: Api::configured(), mobile: crate::window::mobile(), server, servers, browser_args }
 }
 
 #[tauri::command]

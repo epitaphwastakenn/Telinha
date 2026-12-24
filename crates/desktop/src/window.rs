@@ -108,21 +108,33 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
         (1180f64.min(screen.width * 0.94), 720f64.min(screen.height * 0.88), (700f64, 480f64))
     };
     let saved = if mobile() { None } else { crate::shell::saved_placement(app) };
-    let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-        .title("Telinha")
-        .min_inner_size(min.0.min(width), min.1.min(height))
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .visible(false);
-    builder = match saved {
-        Some(saved) => builder
-            .inner_size(saved.size.width, saved.size.height)
-            .position(saved.position.x, saved.position.y)
-            .maximized(saved.maximized),
-        None => builder.inner_size(width, height).center(),
+    let build = || {
+        let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            .title("Telinha")
+            .min_inner_size(min.0.min(width), min.1.min(height))
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .visible(false);
+        #[cfg(windows)]
+        let builder = builder.additional_browser_args(browser_args());
+        match &saved {
+            Some(saved) => builder
+                .inner_size(saved.size.width, saved.size.height)
+                .position(saved.position.x, saved.position.y)
+                .maximized(saved.maximized),
+            None => builder.inner_size(width, height).center(),
+        }
+        .build()
     };
-    let window = builder.build()?;
+    let mut built = build();
+    for wait in [500, 1000, 1500, 2500, 4000] {
+        let Err(error) = &built else { break };
+        crate::commands::write_log(&format!("[WebView2] a janela não abriu, tentando de novo: {error}"));
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        built = build();
+    }
+    let window = built?;
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         decorate(hwnd.0 as isize);
@@ -141,6 +153,11 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
         rest_page(app, true, 30);
     }
     Ok(())
+}
+
+#[cfg(windows)]
+pub fn browser_args() -> &'static str {
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --enable-blink-features=CSSImageAnimation"
 }
 
 #[cfg(windows)]
