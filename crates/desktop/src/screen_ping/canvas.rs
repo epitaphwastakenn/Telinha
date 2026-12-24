@@ -19,6 +19,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+pub(super) fn idle_keep() -> Duration {
+    Duration::from_secs(25)
+}
+
 pub(super) unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -72,6 +76,7 @@ pub(super) struct MonitorCanvas {
     moving: bool,
     visible: bool,
     raised: Option<Instant>,
+    used: Instant,
 }
 
 impl MonitorCanvas {
@@ -157,6 +162,7 @@ impl MonitorCanvas {
                 moving: false,
                 visible: false,
                 raised: None,
+                used: Instant::now(),
             })
         }
     }
@@ -238,8 +244,13 @@ impl MonitorCanvas {
             if self.visible {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 self.visible = false;
+                self.used = Instant::now();
             }
         }
+    }
+
+    pub(super) fn wanted(&self) -> bool {
+        self.visible || self.used.elapsed() < idle_keep()
     }
 }
 

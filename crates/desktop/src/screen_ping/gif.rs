@@ -1,4 +1,4 @@
-use super::canvas::MonitorCanvas;
+use super::canvas::{MonitorCanvas, idle_keep};
 use super::overlay::Command;
 use crossbeam_channel::Sender;
 use std::collections::HashSet;
@@ -63,12 +63,21 @@ impl ActiveGif {
 
 pub(super) struct GifState {
     pub(super) active: Vec<ActiveGif>,
-    pub(super) cache: Vec<(String, Arc<GifFrames>)>,
+    pub(super) cache: Vec<(String, Arc<GifFrames>, Instant)>,
     pub(super) loading: HashSet<String>,
     pub(super) tx: Sender<Command>,
 }
 
 impl GifState {
+    pub(super) fn forget_unused(&mut self) {
+        for (_, frames, used) in &mut self.cache {
+            if Arc::strong_count(frames) > 1 {
+                *used = Instant::now();
+            }
+        }
+        self.cache.retain(|(_, _, used)| used.elapsed() < idle_keep());
+    }
+
     pub(super) fn rest(&self, now: Instant) -> Option<Duration> {
         let rest = self.active.iter().filter_map(|gif| gif.rest(now)).min_by(f32::total_cmp)?;
         Some((now + Duration::from_secs_f32(rest)).saturating_duration_since(Instant::now()))
@@ -215,6 +224,21 @@ mod tests {
         let (x, y, w, h, crop) = gif_placement(1920, 1080, 400, 400, 1.0, (0.2, 0.9));
         assert_eq!((x, y, w, h), (0, 0, 1920, 1080));
         assert!((crop.0).abs() < 0.01 && (crop.1 - 87.5).abs() < 0.01 && (crop.2 - 400.0).abs() < 0.01 && (crop.3 - 225.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn unused_gifs_are_forgotten_and_playing_ones_stay() {
+        let old = Instant::now() - idle_keep();
+        let frames = || Arc::new(GifFrames { width: 1, height: 1, frames: vec![vec![0]], ends: vec![3.0] });
+        let playing = frames();
+        let cache = vec![("playing".into(), playing.clone(), old), ("old".into(), frames(), old), ("recent".into(), frames(), Instant::now())];
+        let mut gifs = GifState { active: Vec::new(), cache, loading: HashSet::new(), tx: crossbeam_channel::unbounded().0 };
+        gifs.forget_unused();
+        assert_eq!(gifs.cache.iter().map(|(key, _, _)| key.as_str()).collect::<Vec<_>>(), ["playing", "recent"]);
+        gifs.cache[0].2 = old;
+        drop(playing);
+        gifs.forget_unused();
+        assert_eq!(gifs.cache.len(), 1);
     }
 
     #[test]

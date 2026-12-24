@@ -62,7 +62,8 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
             let pause = if animating {
                 Some(Duration::ZERO)
             } else {
-                gifs.rest(now).or_else(|| (!active_strokes.is_empty()).then_some(Duration::from_millis(200)))
+                let holding = draw_canvas.is_some() || reaction_canvas.is_some() || !ping_canvases.is_empty() || !laser_canvases.is_empty() || !gifs.cache.is_empty();
+                gifs.rest(now).or_else(|| holding.then_some(Duration::from_millis(200)))
             };
             let first = match pause.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |pause| rx.recv_timeout(pause)) {
                 Ok(cmd) => Some(cmd),
@@ -263,6 +264,12 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                     canvas.present_alpha(alpha);
                 }
             }
+
+            ping_canvases.retain(|canvas| canvas.wanted());
+            laser_canvases.retain(|(canvas, _)| canvas.wanted());
+            draw_canvas.take_if(|canvas| !canvas.wanted());
+            reaction_canvas.take_if(|canvas| !canvas.wanted());
+            gifs.forget_unused();
 
             if !active_pings.is_empty() || !active_lasers.is_empty() || !active_reactions.is_empty() {
                 thread::sleep(Duration::from_millis(14));

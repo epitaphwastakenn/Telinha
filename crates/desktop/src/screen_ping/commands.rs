@@ -314,7 +314,7 @@ pub(super) fn apply_command(
             }
             let limit = ((req.seconds * req.speed).ceil() as u32).clamp(1, 15) * 1000;
             let key = format!("{}|{limit}|{}", req.cutout, req.url);
-            let frames = gifs.cache.iter().find(|(held, _)| *held == key).map(|(_, frames)| frames.clone());
+            let frames = gifs.cache.iter().find(|(held, _, _)| *held == key).map(|(_, frames, _)| frames.clone());
             if frames.is_none() && gifs.loading.insert(key.clone()) {
                 let (tx, key, url, cutout) = (gifs.tx.clone(), key.clone(), req.url.clone(), req.cutout);
                 thread::spawn(move || {
@@ -353,7 +353,7 @@ pub(super) fn apply_command(
             if gifs.cache.len() >= 2 {
                 gifs.cache.remove(0);
             }
-            gifs.cache.push((key.clone(), frames.clone()));
+            gifs.cache.push((key.clone(), frames.clone(), Instant::now()));
             let now = Instant::now();
             for gif in gifs.active.iter_mut().filter(|gif| gif.key == key && gif.frames.is_none()) {
                 gif.duration = frames.span(gif.speed, gif.seconds);
