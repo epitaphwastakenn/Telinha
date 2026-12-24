@@ -457,22 +457,31 @@ pub fn vignette_picture() -> RgbaImage {
 pub struct Styled {
     pub mime: &'static str,
     pub bytes: Vec<u8>,
-    /// The size it shows at: a blurred picture has fewer pixels.
     pub size: (u32, u32),
     /// The average color along each edge: bottom, top, left, right.
     pub edges: [u32; 4],
     pub animated: bool,
 }
 
+fn opaque(image: &RgbaImage) -> bool {
+    image.as_raw().chunks_exact(4).all(|pixel| pixel[3] == 255)
+}
+
+fn without_alpha(pixels: &[u8]) -> Vec<u8> {
+    pixels.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect()
+}
+
 pub fn png(image: &RgbaImage) -> Vec<u8> {
     use image::ImageEncoder;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     let mut out = Vec::new();
+    let solid = opaque(image).then(|| without_alpha(image.as_raw()));
+    let color = if solid.is_some() { image::ExtendedColorType::Rgb8 } else { image::ExtendedColorType::Rgba8 };
     let _ = PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive).write_image(
-        image.as_raw(),
+        solid.as_deref().unwrap_or(image.as_raw()),
         image.width(),
         image.height(),
-        image::ExtendedColorType::Rgba8,
+        color,
     );
     out
 }
@@ -617,23 +626,31 @@ fn halving_step(count: usize, frame: usize, budget: usize) -> usize {
     step
 }
 
-/// The frames (with their times in ms) packed into an animated PNG, played forever.
+/// The frames (with their times in ms) packed into an animated PNG, played forever. Each
+/// one after the first holds only the part that changed.
 fn apng(frames: &[(RgbaImage, u32)]) -> Result<Vec<u8>, String> {
     let (w, h) = frames[0].0.dimensions();
     let mut out = Vec::new();
     let delay = |ms: u32| ms.clamp(1, u32::from(u16::MAX)) as u16;
+    let solid = frames.iter().all(|(frame, _)| opaque(frame));
+    let packed = |frame: &RgbaImage| if solid { without_alpha(frame.as_raw()) } else { frame.as_raw().clone() };
     let mut encoder = png::Encoder::new(&mut out, w, h);
-    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_color(if solid { png::ColorType::Rgb } else { png::ColorType::Rgba });
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
     encoder.set_animated(frames.len() as u32, 0).map_err(unreadable_gif)?;
     encoder.set_frame_delay(delay(frames[0].1), 1000).map_err(unreadable_gif)?;
     let mut writer = encoder.write_header().map_err(unreadable_gif)?;
-    for (index, (frame, ms)) in frames.iter().enumerate() {
-        if index > 0 {
-            writer.set_frame_delay(delay(*ms), 1000).map_err(unreadable_gif)?;
-        }
-        writer.write_image_data(frame.as_raw()).map_err(unreadable_gif)?;
+    writer.write_image_data(&packed(&frames[0].0)).map_err(unreadable_gif)?;
+    for pair in frames.windows(2) {
+        let (before, (frame, ms)) = (&pair[0].0, &pair[1]);
+        let (x, y, width, height) = crate::images::changed(before, frame);
+        writer.set_frame_delay(delay(*ms), 1000).map_err(unreadable_gif)?;
+        writer.reset_frame_position().map_err(unreadable_gif)?;
+        writer.set_frame_dimension(width, height).map_err(unreadable_gif)?;
+        writer.set_frame_position(x, y).map_err(unreadable_gif)?;
+        let part = image::imageops::crop_imm(frame, x, y, width, height).to_image();
+        writer.write_image_data(&packed(&part)).map_err(unreadable_gif)?;
     }
     writer.finish().map_err(unreadable_gif)?;
     Ok(out)
@@ -863,6 +880,25 @@ mod tests {
         let (n, d) = read[1].delay().numer_denom_ms();
         assert_eq!(n / d, 250);
         assert_eq!(read[1].buffer().get_pixel(0, 0).0, [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn frames_with_only_what_changed_play_the_same() {
+        let clear = |frame: &RgbaImage| {
+            let mut frame = frame.clone();
+            frame.pixels_mut().filter(|pixel| pixel.0[0] == 240).for_each(|pixel| pixel.0 = [9, 8, 7, 100]);
+            frame
+        };
+        let mut frames: Vec<_> = (0..8).map(|step| (scene(160, 60, step), 40 + step * 10)).collect();
+        frames.push(frames[7].clone());
+        let see_through: Vec<_> = frames.iter().map(|(frame, ms)| (clear(frame), *ms)).collect();
+        for frames in [frames, see_through] {
+            let bytes = apng(&frames).unwrap();
+            let packed = Styled { mime: "image/png", bytes, size: (160, 60), edges: [0; 4], animated: true };
+            assert!(played(&packed) == frames);
+        }
+        let photo = scene(90, 40, 2);
+        assert_eq!(image::load_from_memory(&png(&photo)).unwrap(), image::DynamicImage::ImageRgba8(photo).into_rgb8().into());
     }
 
     fn plain() -> PhotoLook {
