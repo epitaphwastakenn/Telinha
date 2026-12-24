@@ -12,29 +12,30 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if window.label() != "main" {
         return;
     }
+    use tauri::Manager;
+    let app = window.app_handle();
     match event {
         // Windows reports a minimized window as zero-sized.
         tauri::WindowEvent::Resized(size) => {
-            set_minimized(window, size.width == 0 || size.height == 0);
+            set_minimized(app, size.width == 0 || size.height == 0);
             #[cfg(desktop)]
             crate::shell::note_placement(window);
         }
         #[cfg(desktop)]
         tauri::WindowEvent::Moved(_) => crate::shell::note_placement(window),
-        tauri::WindowEvent::Focused(true) => set_minimized(window, false),
+        tauri::WindowEvent::Focused(true) => set_minimized(app, false),
         #[cfg(desktop)]
         tauri::WindowEvent::CloseRequested { api, .. } => {
             if crate::shell::should_hide(window) {
                 api.prevent_close();
-                set_minimized(window, true);
+                set_minimized(app, true);
                 let _ = window.hide();
                 use tauri::Emitter;
                 let _ = window.emit("hidden-to-tray", ());
             }
         }
         tauri::WindowEvent::Destroyed => {
-            use tauri::Manager;
-            for (label, pip) in window.app_handle().webview_windows() {
+            for (label, pip) in app.webview_windows() {
                 if label.starts_with("pip-") {
                     let _ = pip.destroy();
                 }
@@ -44,11 +45,11 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
-fn set_minimized(window: &tauri::Window, next: bool) {
+pub fn set_minimized(app: &AppHandle, next: bool) {
     use tauri::{Emitter, Manager};
-    let streams = window.state::<std::sync::Arc<crate::stream::Streams>>();
+    let streams = app.state::<std::sync::Arc<crate::stream::Streams>>();
     if streams.minimized.swap(next, std::sync::atomic::Ordering::Relaxed) != next {
-        let _ = window.emit_to("main", "window-minimized", next);
+        let _ = app.emit_to("main", "window-minimized", next);
     }
 }
 

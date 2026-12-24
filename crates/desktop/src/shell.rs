@@ -121,7 +121,7 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-    app.state::<std::sync::Arc<crate::stream::Streams>>().minimized.store(false, Ordering::Relaxed);
+    crate::window::set_minimized(app, false);
 }
 
 #[tauri::command]

@@ -35,8 +35,10 @@ export function installStage(): () => void {
       };
       unlisten.push(
         win.onFocusChanged(({ payload }) => {
-          if (payload) stage.pip.windowFocused();
-          else setTimeout(hiddenCheck, 300);
+          if (payload) {
+            stage.watch.setWindowHidden(false);
+            stage.pip.windowFocused();
+          } else setTimeout(hiddenCheck, 300);
         }),
         win.onResized(hiddenCheck),
         listen('hidden-to-tray', () => stage.pip.windowHidden()),
@@ -68,8 +70,8 @@ export function installStage(): () => void {
       if (!user) return;
       if (payload.kind === 'mute') stage.volume.toggleMute(user);
       else if (payload.kind === 'back') {
-        void getCurrentWindow().unminimize().catch(() => {});
-        void getCurrentWindow().setFocus().catch(() => {});
+        const win = getCurrentWindow();
+        void win.show().then(() => win.unminimize()).then(() => win.setFocus()).catch(() => {});
         stage.pip.bringBack(user);
       } else void stage.pip.toggle(user);
     }),
