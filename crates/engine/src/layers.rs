@@ -61,8 +61,7 @@ impl LowEncoder {
         if frame.nv12 {
             return Ok(None);
         }
-        let copy = VideoFrame { data: frame.data.clone(), texture: None, width: frame.width, height: frame.height, native_width: frame.native_width, native_height: frame.native_height, nv12: false, gpu: false, captured_at: frame.captured_at };
-        Ok(Some(self.cpu.scale(copy)?))
+        Ok(Some(self.cpu.scale_bgra(frame)?))
     }
 
     pub fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {

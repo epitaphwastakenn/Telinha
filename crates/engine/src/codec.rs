@@ -787,26 +787,8 @@ impl RateGuard {
 }
 
 fn contains_nalu_type(data: &[u8], nalu_type: u8) -> bool {
-    let mut i = 0;
-    while i + 3 <= data.len() {
-        if data[i] == 0 && data[i + 1] == 0 {
-            if data[i + 2] == 1 {
-                if i + 3 < data.len() && (data[i + 3] & 0x1f) == nalu_type {
-                    return true;
-                }
-                i += 3;
-                continue;
-            } else if i + 3 < data.len() && data[i + 2] == 0 && data[i + 3] == 1 {
-                if i + 4 < data.len() && (data[i + 4] & 0x1f) == nalu_type {
-                    return true;
-                }
-                i += 4;
-                continue;
-            }
-        }
-        i += 1;
-    }
-    false
+    let mut kinds = data.windows(4).filter(|window| window[..3] == [0, 0, 1]).map(|window| window[3] & 0x1f);
+    kinds.find(|kind| *kind == nalu_type || (1..=5).contains(kind)) == Some(nalu_type)
 }
 
 pub struct DecodedFrame {
@@ -958,6 +940,17 @@ mod tests {
             out.push(saw(phase) * 0.3 * env * 0.7 + (rnd() - 0.5) * 0.02);
         }
         out
+    }
+
+    #[test]
+    fn nal_scan_stops_at_the_first_slice() {
+        let unit = |kinds: &[u8]| kinds.iter().flat_map(|kind| [0, 0, 0, 1, 0x60 | kind, 9, 9]).collect::<Vec<u8>>();
+        assert!(contains_nalu_type(&unit(&[9, 7, 8, 6, 5, 5]), 5));
+        assert!(contains_nalu_type(&unit(&[7, 8, 5]), 8));
+        assert!(!contains_nalu_type(&unit(&[9, 1, 1]), 5));
+        assert!(!contains_nalu_type(&unit(&[5]), 7));
+        assert!(contains_nalu_type(&[0, 0, 1, 0x65], 5));
+        assert!(!contains_nalu_type(&[0, 0, 1], 5));
     }
 
     #[test]

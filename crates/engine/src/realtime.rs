@@ -150,7 +150,7 @@ fn h264_track(id: &str) -> Arc<TrackLocalStaticSample> {
 }
 
 fn has_idr(data: &[u8]) -> bool {
-    data.windows(4).any(|window| window[0] == 0 && window[1] == 0 && window[2] == 1 && window[3] & 0x1f == 5)
+    data.windows(4).filter(|window| window[..3] == [0, 0, 1]).map(|window| window[3] & 0x1f).find(|kind| (1..=5).contains(kind)) == Some(5)
 }
 
 fn keyframe_due(wanted: &AtomicBool, last: &Mutex<Option<Instant>>) -> bool {
