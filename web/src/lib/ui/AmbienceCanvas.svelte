@@ -35,8 +35,9 @@
   });
 
   $effect(() => {
-    const [w, h, at, themeId, r] = [box.w, box.h, time, id, radius];
+    const [w, h] = [box.w, box.h];
     if (!canvas || !visible || !(w > 0 && h > 0)) return;
+    const [at, themeId, r] = [time, id, radius];
     const dpr = canvasScale(app.layout.mobile);
     const [pw, ph] = [Math.round(w * dpr), Math.round(h * dpr)];
     const resized = canvas.width !== pw || canvas.height !== ph;
