@@ -5,6 +5,28 @@ pub(super) struct BadgeSprite {
     pub(super) pixels: Vec<u32>,
 }
 
+#[inline(always)]
+fn byte(value: f32) -> i32 {
+    let value = value.max(0.0).min(255.0);
+    let whole = unsafe { value.to_int_unchecked::<i32>() };
+    whole + (value - whole as f32 >= 0.5) as i32
+}
+
+#[inline(always)]
+pub(super) fn tint_span(pixels: &mut [u32], color: &[f32], white: &[f32], shadow: &[f32], tint: u32, least: f32) {
+    let r_col = ((tint >> 16) & 0xFF) as f32;
+    let g_col = ((tint >> 8) & 0xFF) as f32;
+    let b_col = (tint & 0xFF) as f32;
+    for (((pixel, &color_a), &white_mix), &shadow_a) in pixels.iter_mut().zip(color).zip(white).zip(shadow) {
+        let total_a = (color_a + shadow_a * (1.0 - color_a)).clamp(0.0, 1.0);
+        let pr = byte((r_col + (255.0 - r_col) * white_mix) * color_a);
+        let pg = byte((g_col + (255.0 - g_col) * white_mix) * color_a);
+        let pb = byte((b_col + (255.0 - b_col) * white_mix) * color_a);
+        let packed = (byte(total_a * 255.0) << 24) | (pr << 16) | (pg << 8) | pb;
+        *pixel = if total_a <= least { 0 } else { packed as u32 };
+    }
+}
+
 #[inline]
 pub(super) fn blend_premul(dst: u32, src: u32, opacity: f32) -> u32 {
     let sa = (((src >> 24) & 0xFF) as f32 * opacity).clamp(0.0, 255.0);
