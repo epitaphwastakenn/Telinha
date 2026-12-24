@@ -47,6 +47,7 @@ struct Source {
 
 struct FrameSink {
     tx: Sender<VideoFrame>,
+    scaler: Option<Sender<VideoFrame>>,
     min_interval: Duration,
     next_frame: Instant,
     dst: Option<(u32, u32)>,
@@ -71,6 +72,7 @@ impl GraphicsCaptureApiHandler for FrameSink {
         let tone = ctx.flags.peak.map(|peak| ToneMapper::new(&ctx.device, &ctx.device_context, peak)).transpose()?;
         Ok(Self {
             tx: ctx.flags.tx,
+            scaler: None,
             min_interval: ctx.flags.min_interval,
             next_frame: Instant::now(),
             dst: ctx.flags.dst,
@@ -101,7 +103,7 @@ impl GraphicsCaptureApiHandler for FrameSink {
             self.end(control);
             return Ok(());
         }
-        if now + self.min_interval / 4 < self.next_frame || self.tx.is_full() {
+        if now + self.min_interval / 4 < self.next_frame || self.outlet().is_full() {
             self.dropped += 1;
             self.log_stats(now);
             return Ok(());
@@ -133,10 +135,10 @@ impl GraphicsCaptureApiHandler for FrameSink {
         };
         self.convert_us += t0.elapsed().as_micros() as u64;
         self.accepted += 1;
-        let _ = self.tx.try_send(VideoFrame {
-            captured_at: now,
-            ..vf
-        });
+        if let Some(dst) = self.dst.filter(|_| vf.texture.is_none() && self.scaler.is_none()) {
+            self.scaler = Some(scale_apart(dst, self.tx.clone()));
+        }
+        let _ = self.outlet().try_send(VideoFrame { captured_at: now, ..vf });
         self.log_stats(now);
         Ok(())
     }
@@ -145,7 +147,12 @@ impl GraphicsCaptureApiHandler for FrameSink {
 impl FrameSink {
     fn end(&mut self, control: InternalCaptureControl) {
         self.tx = bounded(1).0;
+        self.scaler = None;
         control.stop();
+    }
+
+    fn outlet(&self) -> &Sender<VideoFrame> {
+        self.scaler.as_ref().unwrap_or(&self.tx)
     }
 
     fn source(&mut self, frame: &windows_capture::frame::Frame<'_>, white: Option<f32>) -> Result<Source> {
@@ -390,24 +397,24 @@ pub fn start(
     }
 }
 
-/// Starts capture and returns the receiver of scaled frames at the target resolution.
-pub fn start_pipeline(
-    handle: isize,
-    cfg_fps: u32,
-    dst: (u32, u32),
-) -> Result<(CaptureSession, Receiver<VideoFrame>)> {
-    let (tx_raw, rx_raw) = bounded(1);
-    let session = start(handle, cfg_fps, tx_raw, Some(dst))?;
-    let (tx_out, rx_out) = bounded(1);
+fn scale_apart(dst: (u32, u32), tx: Sender<VideoFrame>) -> Sender<VideoFrame> {
+    let (raw_tx, raw_rx) = bounded(1);
     std::thread::spawn(move || {
         let mut scaler = Scaler::new(dst);
-        while let Ok(frame) = rx_raw.recv() {
-            if let Ok(scaled) = scaler.scale(frame) {
-                if tx_out.send(scaled).is_err() {
-                    break;
-                }
+        while let Ok(frame) = raw_rx.recv() {
+            if let Ok(scaled) = scaler.scale(frame)
+                && tx.send(scaled).is_err()
+            {
+                break;
             }
         }
     });
-    Ok((session, rx_out))
+    raw_tx
+}
+
+/// Starts capture and returns the receiver of scaled frames at the target resolution.
+pub fn start_pipeline(handle: isize, cfg_fps: u32, dst: (u32, u32)) -> Result<(CaptureSession, Receiver<VideoFrame>)> {
+    let (tx, rx) = bounded(1);
+    let session = start(handle, cfg_fps, tx, Some(dst))?;
+    Ok((session, rx))
 }
