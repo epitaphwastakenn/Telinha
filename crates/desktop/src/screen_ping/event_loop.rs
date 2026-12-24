@@ -6,7 +6,7 @@ use super::gif::{GifScale, GifState, gif_placement};
 use super::laser::{ActiveLaser, StillLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
 use super::overlay::{Command, CommandSender};
 use super::ping::{ActivePing, PING_SIDE, paint_ping_frame};
-use super::raster::{BadgeSprite, blit_sprite, overlaps};
+use super::raster::{BadgeSprite, Rect, blit_sprite, overlaps};
 use super::reaction::{
     ActiveReaction, REACTION_BOX_H, REACTION_BOX_W, REACTION_DURATION, paint_reactions_frame,
 };
@@ -44,7 +44,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
         let mut active_reactions: Vec<ActiveReaction> = Vec::new();
         let mut emoji_sprites: HashMap<String, Arc<BadgeSprite>> = HashMap::new();
         let mut reaction_seq: u32 = 0;
-        let mut draw_dirty_rect: Option<(i32, i32, i32, i32)> = None;
+        let mut draw_dirty: Vec<Rect> = Vec::new();
         let mut draw_cleared_all = false;
         let mut gifs = GifState { active: Vec::new(), cache: Vec::new(), loading: HashSet::new(), tx: tx_bg.clone() };
         let mut cache = BadgeCache::new(tx_bg.clone());
@@ -65,7 +65,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
                     &mut active_reactions,
                     &mut emoji_sprites,
                     &mut reaction_seq,
-                    &mut draw_dirty_rect,
+                    &mut draw_dirty,
                     &mut draw_cleared_all,
                     &mut cache,
                     &mut gifs,
@@ -82,36 +82,29 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
                     }
                 }
             }
-            if !active_strokes.is_empty()
-                && let Some(dirty) = draw_dirty_rect.take()
+            let mut dirty = std::mem::take(&mut draw_dirty);
+            if active_strokes.is_empty() {
+                if let Some(dc) = &mut draw_canvas {
+                    dc.hide();
+                }
+            } else if !dirty.is_empty()
                 && let Ok((mx, my, mw_u, mh_u)) =
                     sealscreen_engine::capture::monitor_bounds(active_strokes[0].monitor)
             {
                 let (mw, mh) = (mw_u as i32, mh_u as i32);
-                let mut full_repaint = false;
                 if draw_canvas.as_ref().is_none_or(|dc| !dc.matches(mx, my, mw, mh)) {
                     draw_canvas = MonitorCanvas::create(class_name, mx, my, mw, mh);
-                    full_repaint = true;
+                    dirty = vec![(0, 0, mw - 1, mh - 1)];
                 }
                 if let Some(dc) = &mut draw_canvas {
-                    let rect = if full_repaint {
-                        (0, 0, mw - 1, mh - 1)
+                    for &rect in &dirty {
+                        paint_draw_rect(dc.pixels_mut(), mw as usize, mh as usize, rect, &active_strokes);
+                    }
+                    if cleared {
+                        dc.present_part(255, None);
                     } else {
-                        dirty
-                    };
-                    paint_draw_rect(
-                        dc.pixels_mut(),
-                        mw as usize,
-                        mh as usize,
-                        rect,
-                        &active_strokes,
-                    );
-                    dc.present_part(255, (!cleared).then_some(rect));
-                }
-            } else if active_strokes.is_empty() {
-                draw_dirty_rect = None;
-                if let Some(dc) = &mut draw_canvas {
-                    dc.hide();
+                        dirty.iter().for_each(|&rect| dc.present_part(255, Some(rect)));
+                    }
                 }
             }
 

@@ -1,4 +1,4 @@
-use super::raster::{blend_premul, byte};
+use super::raster::{Rect, blend_premul, byte};
 
 pub(super) const MAX_ACTIVE_STROKES: usize = 160;
 pub(super) const MAX_STROKE_POINTS: usize = 1500;
@@ -24,6 +24,19 @@ pub(super) fn union_rect(slot: &mut Option<(i32, i32, i32, i32)>, r: (i32, i32, 
         Some((x0, y0, x1, y1)) => (x0.min(r.0), y0.min(r.1), x1.max(r.2), y1.max(r.3)),
         None => r,
     });
+}
+
+pub(super) fn add_dirty(dirty: &mut Vec<Rect>, rect: Rect) {
+    if rect.0 > rect.2 || rect.1 > rect.3 {
+        return;
+    }
+    let area = |rect: Rect| (rect.2 - rect.0 + 1) as i64 * (rect.3 - rect.1 + 1) as i64;
+    let joined = |a: Rect, b: Rect| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3));
+    let mut rect = rect;
+    while let Some(at) = dirty.iter().position(|&held| area(joined(held, rect)) <= area(held) + area(rect) + 40_000) {
+        rect = joined(dirty.swap_remove(at), rect);
+    }
+    dirty.push(rect);
 }
 
 #[inline]
@@ -330,6 +343,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn dirty_rects_join_only_when_they_are_close() {
+        let mut dirty = Vec::new();
+        add_dirty(&mut dirty, (10, 10, 60, 60));
+        add_dirty(&mut dirty, (9, 5, 3, 5));
+        add_dirty(&mut dirty, (50, 50, 110, 90));
+        assert_eq!(dirty, [(10, 10, 110, 90)]);
+        add_dirty(&mut dirty, (2000, 1200, 2060, 1260));
+        assert_eq!(dirty.len(), 2);
+        add_dirty(&mut dirty, (0, 0, 2559, 1439));
+        assert_eq!(dirty, [(0, 0, 2559, 1439)]);
     }
 
     #[test]

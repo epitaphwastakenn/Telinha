@@ -1,10 +1,10 @@
 use super::badge::BadgeCache;
-use super::draw::{DrawStroke, MAX_ACTIVE_STROKES, MAX_STROKE_POINTS, stroke_radii, union_rect};
+use super::draw::{DrawStroke, MAX_ACTIVE_STROKES, MAX_STROKE_POINTS, add_dirty, stroke_radii};
 use super::gif::{ActiveGif, GifState, load_gif_frames};
 use super::laser::{ActiveLaser, MAX_ACTIVE_LASERS, clamp_screen_trail};
 use super::overlay::Command;
 use super::ping::{ActivePing, MAX_ACTIVE_PINGS};
-use super::raster::{BadgeSprite, decode_rgba_sprite};
+use super::raster::{BadgeSprite, Rect, decode_rgba_sprite};
 use super::reaction::{ActiveReaction, MAX_ACTIVE_REACTIONS, REACTION_BOX_W};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ pub(super) fn apply_command(
     active_reactions: &mut Vec<ActiveReaction>,
     emoji_sprites: &mut HashMap<String, Arc<BadgeSprite>>,
     reaction_seq: &mut u32,
-    draw_dirty_rect: &mut Option<(i32, i32, i32, i32)>,
+    draw_dirty: &mut Vec<Rect>,
     draw_cleared_all: &mut bool,
     cache: &mut BadgeCache,
     gifs: &mut GifState,
@@ -151,7 +151,7 @@ pub(super) fn apply_command(
             if active_strokes.first().is_some_and(|s| s.monitor != req.monitor) {
                 active_strokes.clear();
                 *draw_cleared_all = true;
-                *draw_dirty_rect = None;
+                draw_dirty.clear();
             }
             let res_scale = (mh.min(mw) as f32 / 1080.0).clamp(0.75, 2.5);
             let (_, outline_r) = stroke_radii(req.width, req.scale, res_scale);
@@ -168,7 +168,7 @@ pub(super) fn apply_command(
                 }
                 if active_strokes.len() >= MAX_ACTIVE_STROKES {
                     let evicted = active_strokes.remove(0);
-                    union_rect(draw_dirty_rect, evicted.bbox);
+                    add_dirty(draw_dirty, evicted.bbox);
                 }
                 active_strokes.push(DrawStroke {
                     user_id: req.user_id,
@@ -233,7 +233,7 @@ pub(super) fn apply_command(
                         stroke.bbox.3.max(chunk_rect.3),
                     );
                 }
-                union_rect(draw_dirty_rect, chunk_rect);
+                add_dirty(draw_dirty, chunk_rect);
             }
         }
         Command::DrawClear(req) => {
@@ -241,7 +241,7 @@ pub(super) fn apply_command(
                 if !active_strokes.is_empty() {
                     active_strokes.clear();
                     *draw_cleared_all = true;
-                    *draw_dirty_rect = None;
+                    draw_dirty.clear();
                 }
             } else {
                 let mut removed_any = false;
@@ -254,13 +254,13 @@ pub(super) fn apply_command(
                     };
                     if remove {
                         removed_any = true;
-                        union_rect(draw_dirty_rect, s.bbox);
+                        add_dirty(draw_dirty, s.bbox);
                     }
                     !remove
                 });
                 if removed_any && active_strokes.is_empty() {
                     *draw_cleared_all = true;
-                    *draw_dirty_rect = None;
+                    draw_dirty.clear();
                 }
             }
         }
@@ -369,7 +369,7 @@ pub(super) fn apply_command(
             active_strokes.clear();
             active_reactions.clear();
             *draw_cleared_all = true;
-            *draw_dirty_rect = None;
+            draw_dirty.clear();
         }
     }
 }
