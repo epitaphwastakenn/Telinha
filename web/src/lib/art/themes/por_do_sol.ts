@@ -40,12 +40,14 @@ export function nameplate(p: Pen, r: number, t: number): void {
   const { w, h, X, from, to } = at;
   const fade = (x: number) => clamp((x / w - from) / (to - from), 0, 1);
   p.add((q) => q.blob(X(1.25), h * sea, h * (1.3 + 0.12 * wave(t * 0.6)), h * 0.9, 0xfdba74, 0.18 + 0.1 * wave(t * 0.6)));
+  const sparkle: [number, number, number, number, number][] = [];
   for (let i = 0; i < 9; i++) {
     const y = h * (sea + 0.03 + (i / 9) * (1 - sea - 0.04));
     const spread = h * (0.16 + (i / 9) * 0.5) * (0.7 + 0.3 * Math.sin(t * 1.7 + i * 1.9));
     const x = X(1.25) + Math.sin(t * 1.1 + i * 2.3) * h * 0.06;
-    p.add((q) => q.rect(x - spread, y, spread * 2, Math.max(h * 0.022, 0.8), 1, linear(90, [[0, 0xfff3b0, 0], [0.5, 0xfff3b0, 0.75 - i * 0.05], [1, 0xfff3b0, 0]])));
+    sparkle.push([x, y, spread, Math.max(h * 0.022, 0.8), 0.75 - i * 0.05]);
   }
+  p.add((q) => q.glares(sparkle, linear(90, [[0, 0xfff3b0, 0], [0.5, 0xfff3b0, 1], [1, 0xfff3b0, 0]])));
   each(5, 20, t, 0.08, (life, i, seed) => {
     const x = X(-0.3 + life * 5.6);
     const y = h * (0.14 + hash(seed, 1) * 0.3) + Math.sin(life * 9 + i) * h * 0.02;
