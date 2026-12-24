@@ -296,6 +296,8 @@ pub async fn backdrop_photo(
     .map_err(|e| e.to_string())?
 }
 
+static FADES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// The fade laid over the photo, drawn in the window's shape.
 #[tauri::command]
 pub fn backdrop_fade(
@@ -308,8 +310,12 @@ pub fn backdrop_fade(
 ) -> String {
     let image = crate::backdrop::fade_picture(degrees, f32::from(size) / 100., color, (width, height));
     let path = format!("backdrop/fade-{}.png", next_id());
-    store.remove_prefix("backdrop/fade-");
     store.put(path.clone(), "image/png", crate::backdrop::png(&image));
+    let mut kept = FADES.lock().unwrap();
+    kept.push(path.clone());
+    while kept.len() > 8 {
+        store.remove_prefix(&kept.remove(0));
+    }
     path
 }
 
