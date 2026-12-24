@@ -89,12 +89,39 @@ fn blur_sigma(blur: u8, width: u32) -> f32 {
     (f32::from(blur) * width as f32 / 1600.).max(0.5)
 }
 
+fn fast_blur(image: &RgbaImage, sigma: f32) -> RgbaImage {
+    use image::imageops;
+    let (w, h) = image.dimensions();
+    let margin = (sigma * 3.).ceil() as u32 + 4;
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let bands = if w * h < 1_000_000 { 1 } else { cores.min(8).min(h / (margin * 2)).max(1) };
+    if bands == 1 {
+        return imageops::fast_blur(image, sigma);
+    }
+    let height = h.div_ceil(bands);
+    let mut out = RgbaImage::new(w, h);
+    let rows = out.as_flat_samples_mut().samples.chunks_mut((w * height * 4) as usize);
+    std::thread::scope(|scope| {
+        for (band, rows) in rows.enumerate() {
+            scope.spawn(move || {
+                let top = band as u32 * height;
+                let from = top.saturating_sub(margin);
+                let to = (top + height + margin).min(h);
+                let part = imageops::fast_blur(&imageops::crop_imm(image, 0, from, w, to - from).to_image(), sigma);
+                let start = ((top - from) * w * 4) as usize;
+                rows.copy_from_slice(&part.as_raw()[start..start + rows.len()]);
+            });
+        }
+    });
+    out
+}
+
 /// Blurs by `blur` points, as if the picture spanned a window 1600 points wide.
 fn blurred(image: RgbaImage, blur: u8) -> RgbaImage {
     if blur == 0 {
         return image;
     }
-    image::imageops::fast_blur(&image, blur_sigma(blur, image.width()))
+    fast_blur(&image, blur_sigma(blur, image.width()))
 }
 
 fn blurred_size(look: PhotoLook, (w, h): (u32, u32)) -> (u32, u32) {
@@ -204,7 +231,7 @@ fn bloomed(image: RgbaImage, bloom: u8) -> RgbaImage {
             *channel = (f32::from(*channel) * keep).round() as u8;
         }
     }
-    let glow = image::imageops::fast_blur(&bright, (image.width() as f32 / 1600. * 18.).max(2.));
+    let glow = fast_blur(&bright, (image.width() as f32 / 1600. * 18.).max(2.));
     let mut image = image;
     for (pixel, light) in image.pixels_mut().zip(glow.pixels()) {
         for (channel, added) in pixel.0.iter_mut().zip(light.0).take(3) {
@@ -989,6 +1016,14 @@ mod tests {
 
     fn full_size(image: RgbaImage, look: PhotoLook) -> RgbaImage {
         recolored(blurred(image, look.blur), look.saturation, look.brightness, look.duotone, look.duo)
+    }
+
+    #[test]
+    fn a_large_photo_blurred_in_bands_is_the_same() {
+        let picture = RgbaImage::from_fn(1500, 900, |x, y| image::Rgba([(x * y % 251) as u8, if (x / 60 + y / 40) % 2 == 0 { 255 } else { 0 }, (y % 256) as u8, 255]));
+        for sigma in [2., 9.4, 31.] {
+            assert!(fast_blur(&picture, sigma) == image::imageops::fast_blur(&picture, sigma), "{sigma}");
+        }
     }
 
     #[test]
