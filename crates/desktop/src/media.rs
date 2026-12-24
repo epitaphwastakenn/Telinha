@@ -3,24 +3,24 @@
 //! vignette) and ones fetched from the Worker with the session (avatars, banners, group
 //! icons), kept in memory (up to a budget) and on disk once fetched.
 
-use sealscreen_cloud::Api;
+use sealscreen_cloud::{Api, media::Flights};
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 use tauri::http::{Response, StatusCode};
 
-#[cfg(mobile)]
 const MAX_RAM_BYTES: usize = 32 * 1024 * 1024;
-#[cfg(not(mobile))]
-const MAX_RAM_BYTES: usize = 128 * 1024 * 1024;
 #[cfg(mobile)]
 const MAX_DISK_BYTES: u64 = 64 * 1024 * 1024;
 #[cfg(not(mobile))]
 const MAX_DISK_BYTES: u64 = 256 * 1024 * 1024;
+
+type Picture = (&'static str, Arc<Vec<u8>>);
 
 struct Entry {
     mime: &'static str,
@@ -70,6 +70,7 @@ impl Files {
 #[derive(Default)]
 pub struct Store {
     files: Mutex<Files>,
+    fetching: Flights<Result<Option<Picture>, String>>,
 }
 
 impl Store {
@@ -97,7 +98,7 @@ impl Store {
         self.files.lock().unwrap().remove_where(|path| !keep(path));
     }
 
-    pub fn get(&self, path: &str) -> Option<(&'static str, Arc<Vec<u8>>)> {
+    pub fn get(&self, path: &str) -> Option<Picture> {
         let mut files = self.files.lock().unwrap();
         files.clock += 1;
         let stamp = files.clock;
@@ -133,8 +134,13 @@ fn disk_file(path: &str) -> PathBuf {
 
 fn disk_read(path: &str) -> Option<Vec<u8>> {
     let file = disk_file(path);
-    let bytes = fs::read(&file).ok().filter(|bytes| !bytes.is_empty())?;
-    if let Ok(handle) = fs::OpenOptions::new().write(true).open(&file) {
+    let mut handle = fs::File::open(&file).ok()?;
+    let meta = handle.metadata().ok()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    handle.read_to_end(&mut bytes).ok().filter(|&length| length > 0)?;
+    let day = Duration::from_secs(24 * 60 * 60);
+    let stale = meta.modified().ok().and_then(|at| at.elapsed().ok()).is_some_and(|age| age > day);
+    if stale && let Ok(handle) = fs::OpenOptions::new().write(true).open(&file) {
         let _ = handle.set_modified(SystemTime::now());
     }
     Some(bytes)
@@ -149,7 +155,7 @@ fn disk_write(path: &str, bytes: &[u8]) {
     }
 }
 
-/// Trims the disk cache to `MAX_DISK_BYTES`, the least recently served first.
+/// Trims the disk cache to `MAX_DISK_BYTES`, the least recently served (to the day) first.
 pub fn trim_disk_cache() {
     let Ok(entries) = fs::read_dir(disk_dir()) else { return };
     let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
@@ -204,13 +210,24 @@ pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
     if let Some((mime, bytes)) = store.get(path) {
         return respond(StatusCode::OK, mime, bytes.to_vec());
     }
-    if is_remote(path) {
-        if let Some(bytes) = disk_read(path) {
-            let mime = sniff(&bytes);
-            let body = bytes.clone();
-            store.put(path.to_string(), mime, bytes);
-            return respond(StatusCode::OK, mime, body);
-        }
+    if !is_remote(path) {
+        return respond(StatusCode::NOT_FOUND, "text/plain", Vec::new());
+    }
+    match store.fetching.run(path, || store.get(path).map_or_else(|| fetch(store, &api, path), |found| Ok(Some(found)))) {
+        Ok(Some((mime, bytes))) => respond(StatusCode::OK, mime, bytes.to_vec()),
+        Ok(None) => respond(StatusCode::NOT_FOUND, "text/plain", Vec::new()),
+        Err(error) => respond(StatusCode::BAD_GATEWAY, "text/plain", error.into_bytes()),
+    }
+}
+
+fn fetch(store: &Store, api: &Api, path: &str) -> Result<Option<Picture>, String> {
+    let keep = |bytes: Vec<u8>| {
+        let (mime, bytes) = (sniff(&bytes), Arc::new(bytes));
+        store.put_shared(path.to_string(), mime, bytes.clone());
+        Some((mime, bytes))
+    };
+    if let Some(bytes) = disk_read(path) {
+        return Ok(keep(bytes));
     }
     let parts: Vec<&str> = path.split('/').collect();
     let fetched = match parts.as_slice() {
@@ -225,16 +242,10 @@ pub fn serve(store: &Store, api: Api, path: &str) -> Response<Vec<u8>> {
         ["icon", group, version] => version.parse().ok().map(|v| api.group_icon(group, v)),
         _ => None,
     };
-    match fetched {
-        Some(Ok(bytes)) => {
-            let mime = sniff(&bytes);
-            disk_write(path, &bytes);
-            store.put(path.to_string(), mime, bytes.clone());
-            respond(StatusCode::OK, mime, bytes)
-        }
-        Some(Err(error)) => respond(StatusCode::BAD_GATEWAY, "text/plain", error.to_string().into_bytes()),
-        None => respond(StatusCode::NOT_FOUND, "text/plain", Vec::new()),
-    }
+    let Some(fetched) = fetched else { return Ok(None) };
+    let bytes = fetched.map_err(|error| error.to_string())?;
+    disk_write(path, &bytes);
+    Ok(keep(bytes))
 }
 
 /// `text` with its `%XX` escapes decoded (what `encodeURIComponent` made of it).

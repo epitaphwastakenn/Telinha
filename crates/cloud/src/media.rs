@@ -1,10 +1,45 @@
 //! Downloads GIFs for animated avatars from Tenor share links or direct URLs.
 
 use anyhow::{Context, Result, bail, ensure};
-use std::{io::Read, sync::OnceLock, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    sync::{Arc, Mutex, OnceLock, PoisonError},
+    time::Duration,
+};
 
 const MAX_GIF_BYTES: u64 = 16_000_000;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Telinha";
+
+pub struct Flights<T>(Mutex<BTreeMap<String, Arc<OnceLock<T>>>>);
+
+impl<T> Default for Flights<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Flights<T> {
+    pub const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+
+    fn going(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<OnceLock<T>>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl<T: Clone> Flights<T> {
+    pub fn run(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let flight = self.going().entry(name.to_string()).or_default().clone();
+        let answer = flight.get_or_init(work).clone();
+        let mut going = self.going();
+        if going.get(name).is_some_and(|current| Arc::ptr_eq(current, &flight)) {
+            going.remove(name);
+        }
+        answer
+    }
+}
 
 fn agent() -> ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -100,6 +135,23 @@ pub fn fetch_media(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_asked_for_at_once_runs_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (flights, runs) = (Flights::new(), AtomicUsize::new(0));
+        let work = || {
+            std::thread::sleep(Duration::from_millis(150));
+            runs.fetch_add(1, Ordering::SeqCst)
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| assert_eq!(flights.run("a", work), 0));
+            }
+        });
+        assert_eq!(flights.run("a", work), 1);
+        assert!(flights.going().is_empty());
+    }
 
     #[test]
     fn extracts_gif_from_tenor_markup() {
