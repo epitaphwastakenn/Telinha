@@ -5,10 +5,11 @@ use std::{
     collections::BTreeMap,
     io::Read,
     sync::{Arc, Mutex, OnceLock, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MAX_GIF_BYTES: u64 = 16_000_000;
+const RECENT_BYTES: usize = 16 << 20;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Telinha";
 
 pub struct Flights<T>(Mutex<BTreeMap<String, Arc<OnceLock<T>>>>);
@@ -119,9 +120,75 @@ pub fn fetch_gif(url: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+#[derive(Default)]
+struct Recent {
+    kept: Vec<(String, Instant, Arc<Vec<u8>>)>,
+    sweeping: bool,
+}
+
+impl Recent {
+    fn find(&mut self, url: &str, now: Instant) -> Option<Arc<Vec<u8>>> {
+        let at = self.kept.iter().position(|(kept, ..)| kept == url)?;
+        let (url, _, bytes) = self.kept.remove(at);
+        self.kept.push((url, now, bytes.clone()));
+        Some(bytes)
+    }
+
+    fn keep(&mut self, url: &str, bytes: &Arc<Vec<u8>>, now: Instant) {
+        self.kept.retain(|(kept, ..)| kept != url);
+        self.kept.push((url.to_string(), now, bytes.clone()));
+        let mut held: usize = self.kept.iter().map(|(.., bytes)| bytes.len()).sum();
+        while held > RECENT_BYTES {
+            held -= self.kept.remove(0).2.len();
+        }
+    }
+
+    fn forget_old(&mut self, now: Instant) {
+        self.kept.retain(|&(_, used, _)| now.duration_since(used) < Duration::from_secs(60));
+    }
+}
+
+fn recent() -> std::sync::MutexGuard<'static, Recent> {
+    static RECENT: Mutex<Recent> = Mutex::new(Recent { kept: Vec::new(), sweeping: false });
+    RECENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn sweep() {
+    if std::mem::replace(&mut recent().sweeping, true) {
+        return;
+    }
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(Duration::from_secs(30));
+            let mut recent = recent();
+            recent.forget_old(Instant::now());
+            if recent.kept.is_empty() {
+                recent.sweeping = false;
+                return;
+            }
+        }
+    });
+}
+
 /// Downloads a chat GIF (or its picker preview); only https, at most `max_bytes`.
 pub fn fetch_media(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
+    static LOADING: Flights<Result<Arc<Vec<u8>>, String>> = Flights::new();
     ensure!(url.starts_with("https://"), "endereço de mídia inválido");
+    let loaded = LOADING.run(&format!("{max_bytes}|{url}"), || {
+        if let Some(bytes) = recent().find(url, Instant::now()) {
+            return Ok(bytes);
+        }
+        let bytes = Arc::new(download(url, max_bytes).map_err(|error| format!("{error:#}"))?);
+        recent().keep(url, &bytes, Instant::now());
+        sweep();
+        Ok(bytes)
+    });
+    let bytes = loaded.map_err(anyhow::Error::msg)?;
+    ensure!(bytes.len() as u64 <= max_bytes, "GIF grande demais");
+    Ok(Arc::unwrap_or_clone(bytes))
+}
+
+fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
     let response = agent().get(url).call().context("não foi possível baixar o GIF")?;
     let mut bytes = Vec::new();
     response
@@ -151,6 +218,23 @@ mod tests {
         });
         assert_eq!(flights.run("a", work), 1);
         assert!(flights.going().is_empty());
+    }
+
+    #[test]
+    fn media_stays_a_minute_after_its_last_use_within_the_budget() {
+        let (mut recent, start) = (Recent::default(), Instant::now());
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let bytes = |size: usize| Arc::new(vec![0u8; size]);
+        recent.keep("a", &bytes(9 << 20), at(0));
+        recent.keep("b", &bytes(5 << 20), at(1));
+        assert!(recent.find("a", at(40)).is_some());
+        recent.keep("c", &bytes(4 << 20), at(41));
+        assert!(recent.find("b", at(41)).is_none());
+        assert!(recent.find("a", at(41)).is_some() && recent.find("c", at(50)).is_some());
+        recent.forget_old(at(105));
+        assert!(recent.find("a", at(105)).is_none() && recent.find("c", at(105)).is_some());
+        recent.keep("big", &bytes(17 << 20), at(106));
+        assert!(recent.kept.is_empty());
     }
 
     #[test]
