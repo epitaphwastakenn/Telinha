@@ -252,6 +252,10 @@ impl MonitorCanvas {
     pub(super) fn wanted(&self) -> bool {
         self.visible || self.used.elapsed() < idle_keep()
     }
+
+    pub(super) fn expires_in(&self) -> Option<Duration> {
+        (!self.visible).then(|| idle_keep().saturating_sub(self.used.elapsed()))
+    }
 }
 
 impl Drop for MonitorCanvas {

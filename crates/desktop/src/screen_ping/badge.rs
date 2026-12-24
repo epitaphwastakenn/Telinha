@@ -1,6 +1,5 @@
-use super::overlay::Command;
+use super::overlay::{Command, CommandSender};
 use super::raster::{BadgeSprite, Rect, blend_premul, blend_span};
-use crossbeam_channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -250,11 +249,11 @@ pub(super) struct BadgeCache {
     avatars: HashMap<(String, i64), Arc<Vec<u32>>>,
     fetching: HashSet<(String, i64)>,
     badges: HashMap<(String, i64, String, u32), Arc<BadgeSprite>>,
-    tx: Sender<Command>,
+    tx: CommandSender,
 }
 
 impl BadgeCache {
-    pub(super) fn new(tx: Sender<Command>) -> Self {
+    pub(super) fn new(tx: CommandSender) -> Self {
         Self {
             avatars: HashMap::new(),
             fetching: HashSet::new(),

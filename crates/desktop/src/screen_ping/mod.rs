@@ -26,6 +26,8 @@ mod raster;
 mod reaction;
 #[cfg(windows)]
 mod requests;
+#[cfg(windows)]
+mod wake;
 #[cfg(not(windows))]
 mod stub;
 

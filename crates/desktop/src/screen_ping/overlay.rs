@@ -2,9 +2,11 @@ use super::event_loop::run_overlay_loop;
 use super::gif::GifFrames;
 use super::laser::LASER_TRAIL_DURATION;
 use super::requests::{DrawClearRequest, DrawRequest, GifRequest, LaserRequest, PingRequest, ReactionRequest};
-use crossbeam_channel::{Sender, unbounded};
+use super::wake::Wake;
+use crossbeam_channel::{Receiver, SendError, Sender, unbounded};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 pub(super) enum Command {
     Ping(PingRequest),
@@ -22,13 +24,36 @@ pub(super) enum Command {
     Clear,
 }
 
-pub struct ScreenPingOverlay {
+#[derive(Clone)]
+pub(super) struct CommandSender {
     tx: Sender<Command>,
+    wake: Arc<Wake>,
+}
+
+impl CommandSender {
+    pub(super) fn new() -> (Self, Receiver<Command>) {
+        let (tx, rx) = unbounded();
+        (Self { tx, wake: Arc::new(Wake::new()) }, rx)
+    }
+
+    pub(super) fn send(&self, cmd: Command) -> Result<(), SendError<Command>> {
+        self.tx.send(cmd)?;
+        self.wake.signal();
+        Ok(())
+    }
+
+    pub(super) fn wait(&self, pause: Option<Duration>) {
+        self.wake.wait(pause);
+    }
+}
+
+pub struct ScreenPingOverlay {
+    tx: CommandSender,
 }
 
 impl ScreenPingOverlay {
     pub fn new() -> Self {
-        let (tx, rx) = unbounded();
+        let (tx, rx) = CommandSender::new();
         let tx_bg = tx.clone();
         thread::Builder::new()
             .name("screen-ping-overlay".into())

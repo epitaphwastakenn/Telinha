@@ -1,6 +1,5 @@
 use super::canvas::{MonitorCanvas, idle_keep};
-use super::overlay::Command;
-use crossbeam_channel::Sender;
+use super::overlay::CommandSender;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread;
@@ -65,17 +64,18 @@ pub(super) struct GifState {
     pub(super) active: Vec<ActiveGif>,
     pub(super) cache: Vec<(String, Arc<GifFrames>, Instant)>,
     pub(super) loading: HashSet<String>,
-    pub(super) tx: Sender<Command>,
+    pub(super) tx: CommandSender,
 }
 
 impl GifState {
-    pub(super) fn forget_unused(&mut self) {
-        for (_, frames, used) in &mut self.cache {
+    pub(super) fn forget_unused(&mut self) -> Option<Duration> {
+        self.cache.retain_mut(|(_, frames, used)| {
             if Arc::strong_count(frames) > 1 {
                 *used = Instant::now();
             }
-        }
-        self.cache.retain(|(_, _, used)| used.elapsed() < idle_keep());
+            used.elapsed() < idle_keep()
+        });
+        self.cache.iter().map(|(_, _, used)| idle_keep().saturating_sub(used.elapsed())).min()
     }
 
     pub(super) fn rest(&self, now: Instant) -> Option<Duration> {
@@ -232,7 +232,7 @@ mod tests {
         let frames = || Arc::new(GifFrames { width: 1, height: 1, frames: vec![vec![0]], ends: vec![3.0] });
         let playing = frames();
         let cache = vec![("playing".into(), playing.clone(), old), ("old".into(), frames(), old), ("recent".into(), frames(), Instant::now())];
-        let mut gifs = GifState { active: Vec::new(), cache, loading: HashSet::new(), tx: crossbeam_channel::unbounded().0 };
+        let mut gifs = GifState { active: Vec::new(), cache, loading: HashSet::new(), tx: CommandSender::new().0 };
         gifs.forget_unused();
         assert_eq!(gifs.cache.iter().map(|(key, _, _)| key.as_str()).collect::<Vec<_>>(), ["playing", "recent"]);
         gifs.cache[0].2 = old;

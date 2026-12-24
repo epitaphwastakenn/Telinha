@@ -4,13 +4,13 @@ use super::commands::apply_command;
 use super::draw::{DrawStroke, paint_draw_rect};
 use super::gif::{GifState, gif_placement, paint_gif_frame};
 use super::laser::{ActiveLaser, StillLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
-use super::overlay::Command;
+use super::overlay::{Command, CommandSender};
 use super::ping::{ActivePing, PING_SIDE, paint_ping_frame};
 use super::raster::{BadgeSprite, blit_sprite};
 use super::reaction::{
     ActiveReaction, REACTION_BOX_H, REACTION_BOX_W, REACTION_DURATION, paint_reactions_frame,
 };
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use crossbeam_channel::Receiver;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::thread;
@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
+pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
     unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let class_name = w!("TelinhaScreenPingOverlay");
@@ -47,9 +47,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
         let mut draw_dirty_rect: Option<(i32, i32, i32, i32)> = None;
         let mut draw_cleared_all = false;
         let mut gifs = GifState { active: Vec::new(), cache: Vec::new(), loading: HashSet::new(), tx: tx_bg.clone() };
-        let mut cache = BadgeCache::new(tx_bg);
-
-        let mut now = Instant::now();
+        let mut cache = BadgeCache::new(tx_bg.clone());
 
         loop {
             let mut msg = MSG::default();
@@ -58,19 +56,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 DispatchMessageW(&msg);
             }
 
-            let animating = !active_pings.is_empty() || !active_lasers.is_empty() || !active_reactions.is_empty();
-            let pause = if animating {
-                Some(Duration::ZERO)
-            } else {
-                let holding = draw_canvas.is_some() || reaction_canvas.is_some() || !ping_canvases.is_empty() || !laser_canvases.is_empty() || !gifs.cache.is_empty();
-                gifs.rest(now).or_else(|| holding.then_some(Duration::from_millis(200)))
-            };
-            let first = match pause.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |pause| rx.recv_timeout(pause)) {
-                Ok(cmd) => Some(cmd),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => break,
-            };
-            for cmd in first.into_iter().chain(rx.try_iter()) {
+            for cmd in rx.try_iter() {
                 apply_command(
                     cmd,
                     &mut active_pings,
@@ -129,7 +115,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 }
             }
 
-            now = Instant::now();
+            let now = Instant::now();
 
             // 1. Update Ping windows
             active_pings.retain(|p| now.duration_since(p.started).as_secs_f32() < p.duration);
@@ -269,10 +255,13 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
             laser_canvases.retain(|(canvas, _)| canvas.wanted());
             draw_canvas.take_if(|canvas| !canvas.wanted());
             reaction_canvas.take_if(|canvas| !canvas.wanted());
-            gifs.forget_unused();
+            let forget = gifs.forget_unused();
 
             if !active_pings.is_empty() || !active_lasers.is_empty() || !active_reactions.is_empty() {
                 thread::sleep(Duration::from_millis(14));
+            } else {
+                let idle = laser_canvases.iter().map(|(canvas, _)| canvas).chain(&ping_canvases).chain(&draw_canvas).chain(&reaction_canvas);
+                tx_bg.wait(idle.filter_map(|canvas| canvas.expires_in()).chain(forget).chain(gifs.rest(now)).min());
             }
         }
     }
