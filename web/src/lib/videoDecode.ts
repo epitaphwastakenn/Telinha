@@ -1,24 +1,14 @@
-// Watched streams arrive from Rust as H.264 access units (Annex B, one per message) and
-// are decoded here on the GPU with WebCodecs; the local preview of your own screen
-// arrives as JPEG frames. Either way the result is an ImageBitmap for the stage (and for
+// Your own preview arrives from Rust as H.264 access units (Annex B, one per message) and
+// is decoded here on the GPU with WebCodecs, into an ImageBitmap for the stage (and for
 // the picture-in-picture window, which has a decoder of its own on a channel of its own).
 
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from './api';
 
-export interface FrameSink {
-  /** A decoded frame; the sink owns (and closes) it. */
-  frame(bitmap: ImageBitmap): void;
-  /** The first frame of a connection was decoded (again after every reconnect). */
-  first(): void;
-}
-
 /** One stream's decoder. */
 export interface Decoder {
-  /** An access unit (or a JPEG). */
+  /** An access unit. */
   push(data: ArrayBuffer): void;
-  /** A new connection starts: what was decoded so far no longer counts. */
-  reset(): void;
   close(): void;
 }
 
@@ -46,14 +36,12 @@ function codecOf(data: Uint8Array): string | null {
   return null;
 }
 
-/** Decodes `user`'s H.264 stream. */
-export function h264Decoder(user: string, sink: FrameSink): Decoder {
+/** Decodes `user`'s H.264 stream; `show` owns (and closes) each frame. */
+export function h264Decoder(user: string, show: (bitmap: ImageBitmap) => void): Decoder {
   let decoder: VideoDecoder | null = null;
   let waitingKey = true;
-  let shown = false;
   let timestamp = 0;
-  /** Frames of a connection that ended are dropped. */
-  let epoch = 0;
+  let closed = false;
   let currentCodec: string | null = null;
   let lastAsk = -Infinity;
   const askKeyframe = () => {
@@ -77,15 +65,10 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
     release();
     decoder = new VideoDecoder({
       output: (frame) => {
-        const mine = epoch;
         void createImageBitmap(frame).then((bitmap) => {
           frame.close();
-          if (mine !== epoch) return bitmap.close();
-          sink.frame(bitmap);
-          if (!shown) {
-            shown = true;
-            sink.first();
-          }
+          if (closed) return bitmap.close();
+          show(bitmap);
         }, () => frame.close());
       },
       error: () => {
@@ -128,65 +111,16 @@ export function h264Decoder(user: string, sink: FrameSink): Decoder {
         askKeyframe();
       }
     },
-    reset() {
-      // The connection dropped and came back: its parameter sets and keyframe are new, and
-      // its first frame is announced again (the room is told once, Rust sees to that).
-      epoch++;
-      release();
-      shown = false;
-      lastAsk = -Infinity;
-      askKeyframe();
-    },
-    close() {
-      epoch++;
-      release();
-    },
-  };
-}
-
-/** Shows the JPEG frames of the local preview. */
-export function jpegFrames(sink: FrameSink): Decoder {
-  let shown = false;
-  let busy = false;
-  let closed = false;
-  return {
-    push(buffer) {
-      // A frame still decoding drops the next one rather than piling them up.
-      if (busy || closed) return;
-      busy = true;
-      void createImageBitmap(new Blob([buffer], { type: 'image/jpeg' })).then(
-        (bitmap) => {
-          busy = false;
-          if (closed) return bitmap.close();
-          sink.frame(bitmap);
-          if (!shown) {
-            shown = true;
-            sink.first();
-          }
-        },
-        () => (busy = false),
-      );
-    },
-    reset() {
-      shown = false;
-    },
     close() {
       closed = true;
+      release();
     },
   };
 }
 
-/** What a stream's channel carries: its video, one message each, and now and then the news
- *  that the connection started over. */
-export type VideoMessage = ArrayBuffer | string;
-
-/** The channel Rust sends a stream's video through, feeding `decoder`. `active` says
- *  whether anything is still watching (frames of a stream that was stopped are dropped). */
-export function videoChannel(decoder: Decoder, active: () => boolean = () => true): Channel<VideoMessage> {
-  const channel = new Channel<VideoMessage>();
-  channel.onmessage = (message) => {
-    if (typeof message === 'string') decoder.reset();
-    else if (active()) decoder.push(message);
-  };
+/** The channel Rust sends a stream's video through, one access unit each. */
+export function videoChannel(push: (data: ArrayBuffer) => void): Channel<ArrayBuffer> {
+  const channel = new Channel<ArrayBuffer>();
+  channel.onmessage = push;
   return channel;
 }

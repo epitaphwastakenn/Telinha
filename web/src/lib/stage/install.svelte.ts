@@ -173,9 +173,8 @@ export function installStage(): () => void {
  *  invoke('watch_self', { user, monitor, fps, onFrame })
  *  invoke('watch_stop', { user })
  *  invoke('watch_ready', { room, user })                               (first frame of a connection)
- *  invoke('watch_volume', { user, volume })
  *  invoke('watch_visibility', { user, bits })
- *  invoke('pip_frames', { user, onFrame }) -> 'h264' | 'jpeg'          (picture-in-picture window's own channel)
+ *  invoke('pip_frames', { user, onFrame })                             (picture-in-picture window's own channel)
  *  invoke('pip_release', { user })                                     (the window is gone)
  *  invoke('streams_stop_all')                                          (logging out)
  *  events: 'share' { kind: 'started' | 'failed' | 'stopped' }, 'watch' { user, error }, 'window-minimized' boolean

@@ -1,10 +1,9 @@
 import type { Channel } from '@tauri-apps/api/core';
-import { invoke } from '../api';
 import { extras } from '../chatExtras.svelte';
-import { app, playSound } from '../state.svelte';
+import { app } from '../state.svelte';
 import { toast } from '../toasts.svelte';
 import { getVideoElement } from '../ui/stage/FrameView.svelte';
-import { h264Decoder, jpegFrames, videoChannel, type Decoder, type VideoMessage } from '../videoDecode';
+import { h264Decoder, videoChannel, type Decoder } from '../videoDecode';
 import { buildCssFilter } from '../videoFilters';
 import type { Stage } from './stage.svelte';
 import type { Frame } from './types';
@@ -123,41 +122,22 @@ export class VideoStore {
     app.rooms.framesLive = false;
   }
 
-  /** The channel Rust sends a stream's video through: H.264 access units of a watched
-   *  stream (decoded here with WebCodecs), or JPEG frames of the local preview. */
-  frameChannel(user: string, room: string | null, kind: 'h264' | 'jpeg'): Channel<VideoMessage> {
-    // The viewer plays its own sound when its first frame decodes, the first time only
-    // (the GPUI app's `!had_frames`); the room is told then too.
-    let sounded = false;
-    const sink = {
-      frame: (bitmap: ImageBitmap) => {
-        if (!app.rooms.watching.has(user)) return bitmap.close();
-        this.countFrame(user, 0, 1);
-        this.setFrame(user, bitmap);
-      },
-      // The first frame of every connection: Rust times a connection out without one.
-      first: () => {
-        if (kind !== 'h264' || !room) return;
-        if (!sounded) {
-          sounded = true;
-          playSound('SomeoneStartedWatchingYourStream.mp3', app.settings);
-        }
-        void invoke('watch_ready', { room, user }).catch(() => {});
-      },
-    };
+  /** The channel Rust sends your own preview through: H.264 access units, decoded here
+   *  with WebCodecs. */
+  frameChannel(user: string): Channel<ArrayBuffer> {
     this.decoders[user]?.close();
-    const decoder = kind === 'h264' ? h264Decoder(user, sink) : jpegFrames(sink);
+    const decoder = h264Decoder(user, (bitmap) => {
+      if (!app.rooms.watching.has(user)) return bitmap.close();
+      this.countFrame(user, 0, 1);
+      this.setFrame(user, bitmap);
+    });
     this.decoders[user] = decoder;
     this.startStats();
-    const counted: Decoder = {
-      push: (data) => {
-        this.countFrame(user, data.byteLength, 0);
-        decoder.push(data);
-      },
-      reset: () => decoder.reset(),
-      close: () => decoder.close()
-    };
-    return videoChannel(counted, () => app.rooms.watching.has(user));
+    return videoChannel((data) => {
+      if (!app.rooms.watching.has(user)) return;
+      this.countFrame(user, data.byteLength, 0);
+      decoder.push(data);
+    });
   }
 
   dropDecoder(user: string) {

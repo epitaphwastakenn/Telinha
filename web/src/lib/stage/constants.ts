@@ -26,9 +26,7 @@ export const inPipBit = 2;
 export const streamZoomMin = 1;
 export const streamZoomMax = 8;
 
-export const stagePingMs = 2600;
 export const stageLaserTtlMs = 520;
-export const stageLaserTrailMs = 360;
 export const pingCooldownMs = 350;
 export const laserSendMs = 16;
 export const drawSendMs = 20;

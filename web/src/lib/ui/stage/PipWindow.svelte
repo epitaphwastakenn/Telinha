@@ -12,7 +12,7 @@
   import { app } from '../../state.svelte';
   import type { Frame, PipState, StageGif, StageLaser, StagePing, StageReaction, StageStroke } from '../../stage.svelte';
   import type { Settings } from '../../theme';
-  import { h264Decoder, jpegFrames, videoChannel, type Decoder } from '../../videoDecode';
+  import { h264Decoder, videoChannel, type Decoder } from '../../videoDecode';
   import { createRtcViewer, type RtcViewer } from '../../rtcViewer';
   import Tooltip from '../Tooltip.svelte';
   import PipView from './PipView.svelte';
@@ -46,29 +46,17 @@
 
     let decoder: Decoder | null = null;
     let gone = false;
-    const sink = {
-      frame: (bitmap: ImageBitmap) => {
+    if (isSelf) {
+      decoder = h264Decoder(user, (bitmap) => {
         if (gone) return bitmap.close();
         const old = frame;
         frame = bitmap;
         if (old instanceof ImageBitmap) old.close();
-      },
-      first: () => {},
-    };
-    if (isSelf) {
-      const channel = videoChannel({
-        push: (data) => decoder?.push(data),
-        reset: () => decoder?.reset(),
-        close: () => decoder?.close(),
       });
-      void invoke<'h264' | 'jpeg'>('pip_frames', { user, onFrame: channel })
-        .then((kind) => {
-          decoder = kind === 'jpeg' ? jpegFrames(sink) : h264Decoder(user, sink);
-        })
-        .catch((e) => {
-          console.error('pip_frames', e);
-          void getCurrentWindow().close();
-        });
+      void invoke('pip_frames', { user, onFrame: videoChannel((data) => decoder?.push(data)) }).catch((e) => {
+        console.error('pip_frames', e);
+        void getCurrentWindow().close();
+      });
     } else {
       viewer = createRtcViewer({
         room,

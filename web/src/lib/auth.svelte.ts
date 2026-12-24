@@ -185,22 +185,6 @@ function onRecovered(code: string) {
   }
 }
 
-/**
- * Generates a new recovery code (`renew_recovery_code`, from the profile editor): shows it in
- * the modal and returns it. Throws the server's error text, which the profile shows itself.
- */
-export async function renewRecoveryCode(password: string): Promise<string> {
-  if (app.account.loading || auth.recoveryPending) throw new Error('');
-  auth.recoveryPending = true;
-  try {
-    const code = await invoke<string>('api_renew_recovery_code', { password });
-    auth.recoveryCode = code;
-    return code;
-  } finally {
-    auth.recoveryPending = false;
-  }
-}
-
 /** `Message::LoggedOut(Ok)`'s part in the form: it starts over on the user field. */
 export function onLoggedOut() {
   focusField('username');

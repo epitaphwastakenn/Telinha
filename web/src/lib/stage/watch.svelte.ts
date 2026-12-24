@@ -127,7 +127,7 @@ export class WatchStore {
       user: userId,
       monitor: this.stage.share.sharingMonitor,
       fps,
-      onFrame: this.stage.video.frameChannel(userId, null, 'h264'),
+      onFrame: this.stage.video.frameChannel(userId),
     }).catch((e) => this.ended(userId, String(e)));
     this.visibleBits[userId] = onStageBit;
     this.updateVisibility();
