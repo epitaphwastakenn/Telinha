@@ -72,7 +72,15 @@ fn mft_name(act: &IMFActivate) -> String {
     String::from_utf16_lossy(&buf[..len as usize])
 }
 
-fn activate_hardware_mft() -> Option<(IMFTransform, String)> {
+struct HardwareActivation(IMFActivate);
+
+impl Drop for HardwareActivation {
+    fn drop(&mut self) {
+        let _ = unsafe { self.0.ShutdownObject() };
+    }
+}
+
+fn activate_hardware_mft() -> Option<(IMFTransform, String, HardwareActivation)> {
     unsafe {
         let input = MFT_REGISTER_TYPE_INFO {
             guidMajorType: MFMediaType_Video,
@@ -92,20 +100,19 @@ fn activate_hardware_mft() -> Option<(IMFTransform, String)> {
             &mut activates,
             &mut count,
         );
-        if count == 0 || activates.is_null() {
+        if activates.is_null() {
             return None;
         }
-        let acts = std::slice::from_raw_parts(activates, count as usize);
-        let found = acts.iter().find_map(|slot| {
-            let act = slot.as_ref()?;
-            let name = mft_name(act);
+        let acts: Vec<IMFActivate> = std::slice::from_raw_parts_mut(activates, count as usize).iter_mut().filter_map(Option::take).collect();
+        CoTaskMemFree(Some(activates as *mut _));
+        acts.into_iter().find_map(|act| {
+            let name = mft_name(&act);
             if name.to_ascii_lowercase().contains("microsoft") {
                 return None;
             }
-            act.ActivateObject::<IMFTransform>().ok().map(|t| (t, name))
-        });
-        CoTaskMemFree(Some(activates as *mut _));
-        found
+            let transform = act.ActivateObject::<IMFTransform>().ok()?;
+            Some((transform, name, HardwareActivation(act)))
+        })
     }
 }
 
@@ -135,19 +142,29 @@ pub struct MediaFoundationH264Encoder {
     nv12_staging: Option<ID3D11Texture2D>,
     output_sample: Option<IMFSample>,
     output_buffer: Option<IMFMediaBuffer>,
+    _activation: Option<HardwareActivation>,
+}
+
+impl Drop for MediaFoundationH264Encoder {
+    fn drop(&mut self) {
+        for message in [MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_END_STREAMING] {
+            let _ = unsafe { self.transform.ProcessMessage(message, 0) };
+        }
+    }
 }
 
 impl MediaFoundationH264Encoder {
     fn from_transform(
         transform: IMFTransform,
         name: String,
-        hardware: bool,
+        activation: Option<HardwareActivation>,
         width: u32,
         height: u32,
         fps: u32,
         bitrate_kbps: u32,
         device: Option<&ID3D11Device>,
     ) -> Result<Self> {
+        let hardware = activation.is_some();
         unsafe {
             if let Ok(attrs) = transform.GetAttributes() {
                 let _ = attrs.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1);
@@ -301,6 +318,7 @@ impl MediaFoundationH264Encoder {
                 nv12_staging: None,
                 output_sample,
                 output_buffer,
+                _activation: activation,
             })
         }
     }
@@ -544,11 +562,13 @@ impl H264Encoder {
         if choice == "openh264" {
             return Self::software(fps, bitrate_kbps);
         }
-        if let Some((transform, name)) = activate_hardware_mft().filter(|_| choice != "msmft") {
+        if choice != "msmft"
+            && let Some((transform, name, activation)) = activate_hardware_mft()
+        {
             return Ok(Self::Hardware(MediaFoundationH264Encoder::from_transform(
                 transform,
                 name,
-                true,
+                Some(activation),
                 width,
                 height,
                 fps,
@@ -560,7 +580,7 @@ impl H264Encoder {
             Ok(transform) => Ok(Self::Hardware(MediaFoundationH264Encoder::from_transform(
                 transform,
                 "Microsoft H.264 Encoder MFT".into(),
-                false,
+                None,
                 width,
                 height,
                 fps,
@@ -580,8 +600,8 @@ impl H264Encoder {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
         }
-        let (transform, name) = activate_hardware_mft().ok_or_else(|| anyhow::anyhow!("sem encoder H.264 na placa de vídeo"))?;
-        let encoder = MediaFoundationH264Encoder::from_transform(transform, name, true, width, height, fps, bitrate_kbps, Some(device))?;
+        let (transform, name, activation) = activate_hardware_mft().ok_or_else(|| anyhow::anyhow!("sem encoder H.264 na placa de vídeo"))?;
+        let encoder = MediaFoundationH264Encoder::from_transform(transform, name, Some(activation), width, height, fps, bitrate_kbps, Some(device))?;
         anyhow::ensure!(encoder.dxgi, "o encoder não lê texturas da placa de vídeo");
         Ok(Self::Hardware(encoder))
     }
