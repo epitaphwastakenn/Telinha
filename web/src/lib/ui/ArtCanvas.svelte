@@ -52,7 +52,7 @@
   const stillLimit = 48;
   let frameAt = NaN;
   const frameSources = new Map<string, HTMLCanvasElement>();
-  const holding = new WeakMap<HTMLCanvasElement, string>();
+  const holding = new WeakMap<HTMLCanvasElement, { key: string; at: number }>();
   const stillFrames = new Map<string, HTMLCanvasElement>();
 
   function frameSource(key: string, at: number): HTMLCanvasElement | undefined {
@@ -62,11 +62,18 @@
       return undefined;
     }
     const source = frameSources.get(key);
-    return source && holding.get(source) === `${key}@${at}` ? source : undefined;
+    const held = source && holding.get(source);
+    return held && held.at === at && held.key === key ? source : undefined;
+  }
+
+  function hold(key: string, at: number, canvas: HTMLCanvasElement) {
+    const held = holding.get(canvas);
+    if (!held) holding.set(canvas, { key, at });
+    else [held.key, held.at] = [key, at];
   }
 
   function keepFrame(key: string, at: number, canvas: HTMLCanvasElement) {
-    holding.set(canvas, `${key}@${at}`);
+    hold(key, at, canvas);
     if (frameSources.size < frameLimit) frameSources.set(key, canvas);
   }
 
@@ -99,6 +106,7 @@
   import type { PhotoMask } from '../art/photoMask';
   import { decorationPending, paintDecoration, MARGIN } from '../art/decorations';
   import { paintNameplate } from '../art/nameplates';
+  import { byTheme } from '../art/registry';
 
   let {
     kind,
@@ -126,6 +134,10 @@
   let box = $state({ w: 0, h: 0 });
   let visible = $state(true);
   const time = $derived(artTime(t));
+  const look = $derived.by(() => {
+    if (kind === 'decoration') return decorationPending(id) ? '' : `${id}|${mask ? `m${mask.id}` : front ? 1 : 0}|${size}|${box.w}|${box.h}`;
+    return kind === 'nameplate' && byTheme(id) ? `placa|${id}|${radius}|${flat}|${box.w}|${box.h}` : '';
+  });
   let painted = false;
 
   $effect(() => {
@@ -169,14 +181,14 @@
         paintNameplate(id, pen, radius, at);
       }
     };
-    const key = kind === 'decoration' && !decorationPending(id) ? `${id}|${mask ? `m${mask.id}` : front ? 1 : 0}|${size}|${w}|${h}|${pw}|${ph}` : '';
+    const key = look;
     if (key && !still) {
       const source = frameSource(key, at);
       if (source === canvas) return;
       wipe(ctx, pw, ph);
       if (source && source.width === pw && source.height === ph) {
         ctx.drawImage(source, 0, 0);
-        holding.set(canvas, `${key}@${at}`);
+        hold(key, at, canvas);
       } else {
         paint(ctx);
         keepFrame(key, at, canvas);
@@ -186,7 +198,7 @@
     }
     holding.delete(canvas);
     wipe(ctx, pw, ph);
-    if (key) ctx.drawImage(stillFrame(key, pw, ph, paint), 0, 0);
+    if (key && kind === 'decoration') ctx.drawImage(stillFrame(`${key}|${pw}|${ph}`, pw, ph, paint), 0, 0);
     else paint(ctx);
     painted = true;
   });
