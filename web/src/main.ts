@@ -15,7 +15,6 @@ addEventListener('unhandledrejection', (e) => report('rejection', e.reason));
 
 // A desktop app, not a page: no browser menu, zoom or page keys.
 addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'f5' || (e.ctrlKey && ['r', 'p', 'f', 'g', 'j', 'u', 's', '+', '-', '=', '0'].includes(k) && !e.shiftKey) || (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(k))) {
