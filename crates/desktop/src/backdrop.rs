@@ -85,13 +85,27 @@ const BAYER: [[u8; 8]; 8] = [
     [63, 31, 55, 23, 61, 29, 53, 21],
 ];
 
+fn blur_sigma(blur: u8, width: u32) -> f32 {
+    (f32::from(blur) * width as f32 / 1600.).max(0.5)
+}
+
 /// Blurs by `blur` points, as if the picture spanned a window 1600 points wide.
 fn blurred(image: RgbaImage, blur: u8) -> RgbaImage {
     if blur == 0 {
         return image;
     }
-    let sigma = f32::from(blur) * image.width() as f32 / 1600.;
-    image::imageops::fast_blur(&image, sigma.max(0.5))
+    image::imageops::fast_blur(&image, blur_sigma(blur, image.width()))
+}
+
+fn blurred_size(look: PhotoLook, (w, h): (u32, u32)) -> (u32, u32) {
+    let smooth = PhotoLook { blur: 0, saturation: 100, brightness: 100, duotone: 0, invert: 0, ..look };
+    let gentle = look.saturation <= 100 && look.brightness <= 100;
+    let factor = blur_sigma(look.blur, w) / 6.;
+    if look.blur == 0 || !gentle || !untouched(smooth) || factor < 1.25 {
+        return (w, h);
+    }
+    let side = |full: u32| ((full as f32 / factor).round() as u32).max(1);
+    (side(w), side(h))
 }
 
 /// Saturation and brightness, in percent, then the duotone: each pixel moved toward
@@ -334,9 +348,15 @@ fn scanned(image: &mut RgbaImage, scanlines: u8) {
 /// outlined; then laid on a grid `DOT_GRID / look.pixel` cells wide, dotted and grained
 /// cell by cell, and enlarged back without smoothing so each cell stays a crisp block
 /// on screen; then posterized, printed in dots, split, glitched and lined. Small stills
-/// grow to `width` first, so their dots and lines are not smoothed away by the window.
+/// grow to `width` first, so their dots and lines are not smoothed away by the window. A
+/// photo that is only blurred and recolored comes out smaller, at the size its blur needs.
 fn styled(image: RgbaImage, look: PhotoLook, width: u32) -> RgbaImage {
-    let mut image = recolored(blurred(image, look.blur), look.saturation, look.brightness, look.duotone, look.duo);
+    let small = blurred_size(look, image.dimensions());
+    let mut image = blurred(image, look.blur);
+    if small != image.dimensions() {
+        image = image::imageops::resize(&image, small.0, small.1, image::imageops::FilterType::Triangle);
+    }
+    let mut image = recolored(image, look.saturation, look.brightness, look.duotone, look.duo);
     turned(&mut image, look.hue, look.invert);
     let mut image = bloomed(image, look.bloom);
     outlined(&mut image, look.edges);
@@ -437,6 +457,7 @@ pub fn vignette_picture() -> RgbaImage {
 pub struct Styled {
     pub mime: &'static str,
     pub bytes: Vec<u8>,
+    /// The size it shows at: a blurred picture has fewer pixels.
     pub size: (u32, u32),
     /// The average color along each edge: bottom, top, left, right.
     pub edges: [u32; 4],
@@ -454,6 +475,10 @@ pub fn png(image: &RgbaImage) -> Vec<u8> {
         image::ExtendedColorType::Rgba8,
     );
     out
+}
+
+fn shown_size(base: (u32, u32), look: PhotoLook, styled: (u32, u32)) -> (u32, u32) {
+    if blurred_size(look, base) == base { styled } else { base }
 }
 
 fn untouched(look: PhotoLook) -> bool {
@@ -649,7 +674,7 @@ fn load_animation(bytes: &[u8], animation: crate::images::Animation<'_>, look: P
             });
         }
     });
-    let size = frames[0].0.dimensions();
+    let size = shown_size((w, h), look, frames[0].0.dimensions());
     let edges = edge_colors(&frames[0].0);
     if frames.len() == 1 {
         return Ok(Styled { mime: "image/png", bytes: png(&frames[0].0), size, edges, animated: false });
@@ -682,8 +707,9 @@ fn style_photo(bytes: Vec<u8>, look: PhotoLook) -> Result<Styled, String> {
     if fits && untouched(look) && let Some(mime) = plain_photo(&bytes) {
         return Ok(Styled { mime, size: base.dimensions(), edges: edge_colors(&base), bytes, animated: false });
     }
+    let full = base.dimensions();
     let rgba = styled(base, look, STYLED_WIDTH);
-    Ok(Styled { mime: "image/png", size: rgba.dimensions(), edges: edge_colors(&rgba), bytes: png(&rgba), animated: false })
+    Ok(Styled { mime: "image/png", size: shown_size(full, look, rgba.dimensions()), edges: edge_colors(&rgba), bytes: png(&rgba), animated: false })
 }
 
 
@@ -922,6 +948,41 @@ mod tests {
         let mut tuned = bytes.clone();
         tuned.splice(33..33, *b"\x00\x00\x00\x04gAMA\x00\x00\xB1\x8F\x0B\xFC\x61\x05");
         assert!(plain_png(&bytes) && !plain_png(&tuned));
+    }
+
+    fn full_size(image: RgbaImage, look: PhotoLook) -> RgbaImage {
+        recolored(blurred(image, look.blur), look.saturation, look.brightness, look.duotone, look.duo)
+    }
+
+    #[test]
+    fn a_blurred_photo_kept_small_looks_the_same() {
+        use image::imageops::{FilterType, resize};
+        let look = |blur: u8| PhotoLook { blur, saturation: 70, brightness: 60, duotone: 30, duo: [0x101830, 0xE0F0FF], ..plain() };
+        let mut saved = Vec::new();
+        for (blur, w, h) in [(12, 1280, 720), (25, 1280, 720), (50, 960, 540), (50, 498, 280), (100, 1280, 720)] {
+            let picture = RgbaImage::from_fn(w, h, |x, y| {
+                let square = (x / 90 + y / 70) % 2 == 0;
+                let line = x % 160 < 6 || (y > h / 2 && y < h / 2 + 9);
+                if line { image::Rgba([255, 255, 255, 255]) } else if square { image::Rgba([230, 30, (x % 256) as u8, 255]) } else { image::Rgba([10, (y % 256) as u8, 200, 255]) }
+            });
+            let small = styled(picture.clone(), look(blur), 0);
+            let reference = full_size(picture, look(blur));
+            assert!(small.width() < w * 4 / 5, "{blur} at {w}");
+            assert_eq!(shown_size((w, h), look(blur), small.dimensions()), (w, h));
+            for (a, b) in edge_colors(&small).into_iter().zip(edge_colors(&reference)) {
+                assert!([16, 8, 0].iter().all(|shift| ((a >> shift & 0xFF) as i32 - (b >> shift & 0xFF) as i32).abs() <= 2));
+            }
+            let shown = resize(&small, w, h, FilterType::Triangle);
+            let mut gaps: Vec<u8> = shown.as_raw().iter().zip(reference.as_raw()).map(|(a, b)| a.abs_diff(*b)).collect();
+            gaps.sort_unstable();
+            let (most, nearly) = (gaps[gaps.len() - 1], gaps[gaps.len() * 999 / 1000]);
+            assert!(most <= 3 && nearly <= 1, "{blur} at {w}: {most} at most, {nearly} for nearly all");
+            saved.push(w * h / (small.width() * small.height()));
+        }
+        assert!(saved[0] >= 2 && saved[1] >= 9 && saved[4] >= 100, "{saved:?}");
+        for other in [PhotoLook { grain: 5, ..look(50) }, PhotoLook { saturation: 130, ..look(50) }, PhotoLook { hue: 4, ..look(50) }, look(0), look(4)] {
+            assert_eq!(blurred_size(other, (1280, 720)), (1280, 720));
+        }
     }
 
     #[test]
