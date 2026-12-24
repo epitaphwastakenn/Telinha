@@ -32,5 +32,5 @@ export function paintNameplate(id: string, p: Pen, r: number, t: number) {
   p.hue = hue;
   // Glassy light along the top edge ties every plate together.
   const [w, h] = [p.w, p.h];
-  p.rect(0, 0, w, h * 0.5, Math.min(r, h * 0.25), grad(180, 0xffffff, 0.07, 0xffffff, 0));
+  p.still(`placa-luz|${r}`, 0, 0, w, h * 0.5, (q) => q.rect(0, 0, w, h * 0.5, Math.min(r, h * 0.25), grad(180, 0xffffff, 0.07, 0xffffff, 0)));
 }
