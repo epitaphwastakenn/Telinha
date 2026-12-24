@@ -1,5 +1,5 @@
 import { Pen, clamp, cssAngle, hash, linear, polar, solid, wave, PI, TAU } from '../pen';
-import { cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
+import { cardEdge, each, edgeSweep, glowRing, lean, leaning, plate, twinkles } from '../kit';
 
 function tongue(p: Pen, x: number, y: number, dx: number, dy: number, len: number, width: number, heat: number): void {
   const angle = cssAngle(dx, dy);
@@ -8,15 +8,42 @@ function tongue(p: Pen, x: number, y: number, dx: number, dy: number, len: numbe
   p.flame(x, y, dx, dy, len * 0.42, width * 0.32, linear(angle, [[0, 0xfffbd0, 0.9 * heat], [1, 0xfbbf24, 0]]));
 }
 
+const lenStep = 1.15;
+const shortest = 2.4;
+
+type Burn = (x: number, y: number, angle: number, len: number) => void;
+
+function tongues(p: Pen, longest: number, width: number, heat: number, reach: number, many: boolean): Burn {
+  const vector: Burn = (x, y, angle, len) => tongue(p, x, y, Math.sin(angle), -Math.cos(angle), len, width, heat);
+  if (!many) return vector;
+  const rows = Math.ceil(Math.log(Math.max(longest / shortest, 1)) / Math.log(lenStep)) + 1;
+  const leans = lean(reach)[0] + 1;
+  const wide = width * 1.1 + 2;
+  const tail = width * 0.35 + 2;
+  const foot = (row: number) => (longest * (1 - lenStep ** -(row + 1))) / (1 - 1 / lenStep) + row * tail + 1;
+  const sheet = p.sprite(`brasas-linguas|${heat}`, leans * wide, foot(rows - 1) + tail, (q) => q.add(() => {
+    for (let row = 0; row < rows; row++) leaning(q, 0, wide, foot(row), (z, a) => tongue(z, 0, 0, Math.sin(a), -Math.cos(a), longest / lenStep ** row, width, heat), leans);
+  }), 2);
+  return (x, y, angle, len) => {
+    if (len < shortest || !sheet) return vector(x, y, angle, len);
+    const row = clamp(Math.round(Math.log(longest / len) / Math.log(lenStep)), 0, rows - 1);
+    const drawn = longest / lenStep ** row;
+    const [tilt, side] = lean(angle);
+    const cell = Math.min(tilt, leans - 1);
+    p.part(sheet, [cell * wide, foot(row) - drawn - 1, wide, drawn + tail], [(cell + 0.5) * wide, foot(row)], x, y, side, len / drawn, angle);
+  };
+}
+
 function blaze(p: Pen, x: number, y: number, size: number, count: number, t: number, salt: number): void {
-  p.add((q) => {
+  const burn = tongues(p, size * 1.2, size * 0.34, 1, 0.38, size < 64);
+  p.add(() => {
     for (let i = 0; i < count; i++) {
       const u = count === 1 ? 0.5 : i / (count - 1);
       const side = u - 0.5;
       const flick = 0.72 + 0.28 * Math.sin(t * (5.5 + hash(i, salt) * 4) + i * 2.1) * Math.sin(t * 2.3 + i);
       const len = size * (1 - Math.abs(side) * 1.25) * (0.7 + 0.5 * hash(i, salt + 1)) * flick;
       const lean = side * 0.5 + Math.sin(t * 2.6 + i * 1.3) * 0.12;
-      tongue(q, x + side * size * 1.1, y, Math.sin(lean), -Math.cos(lean), Math.max(len, 1), size * 0.34, 1);
+      burn(x + side * size * 1.1, y, lean, Math.max(len, 1));
     }
   });
 }
@@ -72,6 +99,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     p.add((q) => {
       q.blob(c, c * 0.92, c * 1.85, c * 1.85, 0xb91c1c, 0.55);
       q.blob(c, c * 0.8, c * 1.4, c * 1.4, 0xf97316, 0.28 + 0.1 * wave(t * 3.7));
+      const burn = tongues(p, c * 1.1, c * 0.3, 0.9, PI / 4, s < 80);
       const n = small ? 16 : 30;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * TAU + Math.sin(t * 0.7 + i) * 0.04;
@@ -79,9 +107,8 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
         const flick = 0.7 + 0.3 * Math.sin(t * (5 + hash(i, 3) * 4) + i * 2.3) * Math.sin(t * 2.1 + i * 0.7);
         const len = c * (0.26 + 0.68 * up) * (0.65 + 0.5 * hash(i, 4)) * flick;
         const [dx, dy] = [Math.cos(a) * (1 - up * 0.35), Math.sin(a) * (1 - up * 0.2) - 0.55 * (1 - up * 0.4)];
-        const norm = Math.hypot(dx, dy) || 1;
         const [bx, by] = polar(c, c, a, c + w * 0.4);
-        tongue(q, bx, by, dx / norm, dy / norm, Math.max(len, 1), c * 0.3, 0.9);
+        burn(bx, by, Math.atan2(dx, -dy), Math.max(len, 1));
       }
     });
     glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.12, 1);
