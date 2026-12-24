@@ -1,8 +1,6 @@
 import './app.css';
 import { mount } from 'svelte';
 import { invoke } from '@tauri-apps/api/core';
-import App from './App.svelte';
-import { maybeDump } from './lib/dump';
 
 // Errors go to %LOCALAPPDATA%\SealScreen\port.log as well.
 const report = (...parts: unknown[]) =>
@@ -30,6 +28,6 @@ const pip = new URLSearchParams(location.search).get('pip');
 if (pip) {
   void import('./lib/ui/stage/PipWindow.svelte').then(({ default: PipWindow }) => mount(PipWindow, { target: document.getElementById('app')! }));
 } else {
-  mount(App, { target: document.getElementById('app')! });
-  void maybeDump();
+  void import('./App.svelte').then(({ default: App }) => mount(App, { target: document.getElementById('app')! }));
+  void import('./lib/dump').then(({ maybeDump }) => maybeDump());
 }
