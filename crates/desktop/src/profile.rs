@@ -127,6 +127,9 @@ fn encode_gif(frames: &[(RgbaImage, image::Delay)]) -> anyhow::Result<Vec<u8>> {
             frame.make_lzw_pre_encoded();
             frame
         };
+        if !solid {
+            frame.dispose = gif::DisposalMethod::Background;
+        }
         let (numerator, denominator) = delay.numer_denom_ms();
         frame.delay = u16::try_from(numerator / denominator.max(1) / 10).unwrap_or(u16::MAX);
         frame
@@ -478,5 +481,12 @@ mod tests {
             assert!(now <= before * 1.02, "{now} against {before}");
         }
         assert!(encode_gif(&calm).unwrap().len() * 2 < full_frames(&calm).len());
+    }
+
+    #[test]
+    fn a_see_through_gif_leaves_no_trail() {
+        let frames = timed((0..5).map(|step| RgbaImage::from_fn(96, 80, |x, y| if ball(x, y, step) { Rgba([250, 220, 40, 255]) } else { Rgba([0, 0, 0, 0]) })));
+        let shown = played(&encode_gif(&frames).unwrap());
+        assert!(shown.iter().zip(&frames).all(|((shown, _), (source, _))| shown.pixels().zip(source.pixels()).all(|(a, b)| a.0[3] == b.0[3])));
     }
 }
