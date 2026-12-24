@@ -4,6 +4,7 @@
 // gradient laid out over the shape's own bounds the way GPUI does, and soft light as a
 // gaussian-blurred rounded box (`glow`).
 
+import { SpriteShelf } from './spriteShelf';
 import { hueShift } from './variant';
 
 const TAU = Math.PI * 2;
@@ -141,11 +142,28 @@ export interface Sprite {
   h: number;
 }
 
-const sprites = new Map<string, Sprite>();
-const spriteLimit = 220;
+const spriteLimit = 600;
 const spriteBudget = 9_000_000;
 const sheetBudget = 1_200_000;
-let spritePixels = 0;
+const idleBudget = 2_000_000;
+const idleTime = 30_000;
+const trimEvery = 10_000;
+const sprites = new SpriteShelf<Sprite>(spriteBudget, spriteLimit, (gone) => {
+  gone.canvas.width = 0;
+  gone.canvas.height = 0;
+});
+let moment = 0;
+let trimming = false;
+
+function watchIdle() {
+  if (trimming || sprites.pixels <= idleBudget) return;
+  trimming = true;
+  setTimeout(() => {
+    trimming = false;
+    sprites.trim(idleBudget, performance.now() - idleTime);
+    watchIdle();
+  }, trimEvery);
+}
 
 /** Linear gradient between two translucent colors. `angle` follows CSS. */
 export function grad(angle: number, from: number, fromAlpha: number, to: number, toAlpha: number): Paint {
@@ -267,40 +285,47 @@ const GLOW_SIGMA = 0.38;
 const GLOW_REACH = GLOW_CORE + 3 * GLOW_SIGMA;
 const glowSize = 64;
 const glowProfile = [0.504, 0.4923, 0.4585, 0.4071, 0.3442, 0.2768, 0.2115, 0.1533, 0.1053, 0.0684, 0.042, 0.0243, 0.0133, 0.0068, 0.0033, 0.0015, 0];
-const glowLimit = 96;
-const glowSprites = new Map<number, HTMLCanvasElement>();
+const lightLimit = 320;
+
+interface Light {
+  canvas: HTMLCanvasElement;
+  used: number;
+}
+
+const glowSprites = new Map<number, Light>();
+
+function lightSprite(lights: Map<number, Light>, key: number, size: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const cached = lights.get(key);
+  if (cached) {
+    cached.used = moment;
+    return cached.canvas;
+  }
+  if (lights.size >= lightLimit) {
+    let oldest = key;
+    let used = Infinity;
+    for (const [k, light] of lights) if (light.used < used) [oldest, used] = [k, light.used];
+    lights.delete(oldest);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  paint(canvas.getContext('2d')!);
+  lights.set(key, { canvas, used: moment });
+  return canvas;
+}
 
 /** The glow of `color` at full alpha, as an image to draw scaled with `globalAlpha`. */
 function glowSprite(color: number): HTMLCanvasElement {
   const key = color & 0xf8f8f8;
-  const cached = glowSprites.get(key);
-  if (cached) {
-    glowSprites.delete(key);
-    glowSprites.set(key, cached);
-    return cached;
-  }
-  let canvas: HTMLCanvasElement | undefined;
-  if (glowSprites.size >= glowLimit) {
-    const oldest = glowSprites.keys().next().value!;
-    canvas = glowSprites.get(oldest);
-    glowSprites.delete(oldest);
-  }
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.width = canvas.height = glowSize;
-  }
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, glowSize, glowSize);
-  const tint = key | 0x040404;
-  const [r, g, b] = [(tint >>> 16) & 255, (tint >>> 8) & 255, tint & 255];
-  const half = glowSize / 2;
-  const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
-  const last = glowProfile.length - 1;
-  for (let i = 0; i <= last; i++) gradient.addColorStop(i / last, `rgba(${r},${g},${b},${glowProfile[i]})`);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, glowSize, glowSize);
-  glowSprites.set(key, canvas);
-  return canvas;
+  return lightSprite(glowSprites, key, glowSize, (ctx) => {
+    const tint = key | 0x040404;
+    const [r, g, b] = [(tint >>> 16) & 255, (tint >>> 8) & 255, tint & 255];
+    const half = glowSize / 2;
+    const gradient = ctx.createRadialGradient(half, half, 0, half, half, half);
+    const last = glowProfile.length - 1;
+    for (let i = 0; i <= last; i++) gradient.addColorStop(i / last, `rgba(${r},${g},${b},${glowProfile[i]})`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, glowSize, glowSize);
+  });
 }
 
 let edge = new Float64Array(1024);
@@ -331,6 +356,7 @@ export class Pen {
   private join: CanvasLineJoin;
 
   constructor(private ctx: CanvasRenderingContext2D, public w: number, public h: number, scaleX = 0, scaleY = scaleX) {
+    moment = performance.now();
     if (scaleX > 0) [this.a, this.d] = [scaleX, scaleY];
     else {
       const m = ctx.getTransform();
@@ -433,7 +459,7 @@ export class Pen {
   }
 
   private pixels(): number {
-    return Math.hypot(this.a, this.b) || 1;
+    return Math.sqrt(this.a * this.a + this.b * this.b) || 1;
   }
 
   layer(opts: { blend?: GlobalCompositeOperation; alpha?: number; shadow?: [number, number, number] }, draw: (p: Pen) => void) {
@@ -523,13 +549,9 @@ export class Pen {
     const k = this.pixels() * quality;
     const [pw, ph] = [Math.ceil(w * k), Math.ceil(h * k)];
     if (pw * ph > 3_000_000) return undefined;
-    const id = `${key}|${Math.round(w * 4)}|${Math.round(h * 4)}|${pw}|${ph}|${this.hue}`;
-    const cached = sprites.get(id);
-    if (cached) {
-      sprites.delete(id);
-      sprites.set(id, cached);
-      return cached;
-    }
+    const [wide, tall] = [Math.round(w * 4), Math.round(h * 4)];
+    const cached = sprites.find(key, wide, tall, pw, ph, this.hue, moment);
+    if (cached) return cached;
     const canvas = document.createElement('canvas');
     canvas.width = pw;
     canvas.height = ph;
@@ -540,15 +562,8 @@ export class Pen {
     pen.hue = this.hue;
     draw(pen);
     const made = { canvas, w, h };
-    sprites.set(id, made);
-    spritePixels += pw * ph;
-    while (sprites.size > spriteLimit || spritePixels > spriteBudget) {
-      const oldest = sprites.keys().next().value!;
-      if (oldest === id) break;
-      const gone = sprites.get(oldest)!;
-      spritePixels -= gone.canvas.width * gone.canvas.height;
-      sprites.delete(oldest);
-    }
+    sprites.keep(key, wide, tall, pw, ph, this.hue, moment, made);
+    watchIdle();
     return made;
   }
 
