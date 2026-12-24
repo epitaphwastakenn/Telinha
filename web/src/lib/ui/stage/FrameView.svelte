@@ -2,6 +2,7 @@
      frame (`ImageBitmap`, drawn on a canvas), a `MediaStream` or the address of a picture. -->
 <script module lang="ts">
   export const videoElements = new Map<string, HTMLVideoElement>();
+  const attached = new WeakSet<MediaStream>();
 
   export function getVideoElement(streamId: string): HTMLVideoElement | undefined {
     return videoElements.get(streamId);
@@ -9,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { invoke } from '../../api';
   import type { Frame } from '../../stage.svelte';
 
   let {
@@ -38,6 +40,8 @@
     if (!video || !(source instanceof MediaStream)) return;
     if (video.srcObject !== source) {
       video.srcObject = source;
+      if (attached.has(source) && streamId) void invoke('watch_keyframe', { user: streamId }).catch(() => {});
+      attached.add(source);
       video.play().catch(() => {});
     }
   });
