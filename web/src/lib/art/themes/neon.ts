@@ -1,5 +1,5 @@
-import { Pen, circlePoints, clamp, hash, linear, polar, solid, wave, PI, TAU, type Pt } from '../pen';
-import { cardEdge, each, edgeSweep, plate, starfield, twinkles } from '../kit';
+import { Pen, circlePoints, clamp, hash, linear, mix, polar, solid, wave, PI, TAU, type Paint, type Pt } from '../pen';
+import { cardEdge, each, edgeSweep, plate, spun, starfield, twinkles } from '../kit';
 
 const pink = 0xff2bd6;
 const cyan = 0x22e5ff;
@@ -14,6 +14,11 @@ function arcPoints(cx: number, cy: number, r: number, from: number, to: number):
   return Array.from({ length: n + 1 }, (_, i) => polar(cx, cy, from + ((to - from) * i) / n, r));
 }
 
+function glass(width: number, color: number, alpha: number): [number, Paint][] {
+  const hot = mix(color, 0xffffff, 0.75);
+  return [[width * 5, solid(color, alpha * 0.08)], [width * 2.6, solid(color, alpha * 0.2)], [width, solid(color, alpha)], [width * 0.4, solid(hot, alpha)]];
+}
+
 function grid(p: Pen, x0: number, x1: number, top: number, bottom: number, vx: number, lines: number, alpha: number): void {
   p.add((q) => {
     for (let i = 0; i <= lines; i++) {
@@ -26,13 +31,12 @@ function grid(p: Pen, x0: number, x1: number, top: number, bottom: number, vx: n
 }
 
 function rungs(p: Pen, x0: number, x1: number, top: number, bottom: number, t: number, count: number, alpha: number, width: number): void {
-  p.add((q) => {
-    for (let k = 0; k < count; k++) {
-      const f = ((k + t * 0.45) % count) / count;
-      const y = top + (bottom - top) * f * f;
-      q.rect(x0, y, x1 - x0, width * (0.5 + f), 0, linear(90, [[0, pink, 0], [0.35, pink, alpha * (0.25 + 0.75 * f)], [1, 0xff8be9, alpha * (0.25 + 0.75 * f)]]));
-    }
-  });
+  const rows: [number, number, number][] = [];
+  for (let k = 0; k < count; k++) {
+    const f = ((k + t * 0.45) % count) / count;
+    rows.push([top + (bottom - top) * f * f, width * (0.5 + f), alpha * (0.25 + 0.75 * f)]);
+  }
+  p.add((q) => q.bars(x0, x1 - x0, rows, linear(90, [[0, pink, 0], [0.35, pink, 1], [1, 0xff8be9, 1]])));
 }
 
 function sun(p: Pen, x: number, y: number, r: number): void {
@@ -87,15 +91,18 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     });
     const spin = t * 0.5;
     const arcs = [0, 1, 2].map((i) => arcPoints(c, c, c + w * 2.5, spin + (i * TAU) / 3, spin + (i * TAU) / 3 + 1.5));
-    p.neon(arcs, tube * 0.8, cyan, flicker(t, 3));
-    if (!small) p.neon([arcPoints(c, c, c + w * 3.7, -spin * 0.7, -spin * 0.7 + 0.8), arcPoints(c, c, c + w * 3.7, -spin * 0.7 + PI, -spin * 0.7 + PI + 0.8)], tube * 0.55, 0xfde047, 0.85);
-    p.neon([circlePoints(c, c, c + w * 0.7, 56)], tube, pink, flicker(t, 7));
+    p.tubes(arcs, glass(tube * 0.8, cyan, flicker(t, 3)));
+    if (!small) p.tubes([arcPoints(c, c, c + w * 3.7, -spin * 0.7, -spin * 0.7 + 0.8), arcPoints(c, c, c + w * 3.7, -spin * 0.7 + PI, -spin * 0.7 + PI + 0.8)], glass(tube * 0.55, 0xfde047, 0.85));
+    const reach = c + w * 0.7 + tube * 2.5 + 1;
+    const lit = flicker(t, 7);
+    glass(tube, pink, 1).forEach(([width, bg], i) => p.still(`neon-anel|${i}`, c - reach, c - reach, reach * 2, reach * 2, (q) => q.line(circlePoints(c, c, c + w * 0.7, 56), width, bg), lit));
     return;
   }
   for (let k = 0; k < (small ? 1 : 2); k++) {
     const head = t * 1.6 + k * PI;
     p.add((q) => {
-      q.trail(c, c, c + w * 0.7, head, 1.3, tube * 1.5, 0xffffff, 0.8);
+      if (s < 80) spun(q, 'neon-rastro', c, c, c + w * 0.7 + tube * 1.5 + 1, head, (z, m) => z.add(() => z.trail(m, m, c + w * 0.7, 0, 1.3, tube * 1.5, 0xffffff, 0.8)));
+      else q.trail(c, c, c + w * 0.7, head, 1.3, tube * 1.5, 0xffffff, 0.8);
       const [x, y] = polar(c, c, head, c + w * 0.7);
       q.glow(x, y, w * 2.2, 0xffd6f5, 0.9);
     });
