@@ -25,7 +25,7 @@ export function installStage(): () => void {
   const visibility = () => stage.watch.setWindowHidden(document.hidden, document.hidden);
   document.addEventListener('visibilitychange', visibility);
   stops.push(() => document.removeEventListener('visibilitychange', visibility));
-  unlisten.push(listen<boolean>('window-minimized', ({ payload }) => stage.watch.setWindowHidden(payload)));
+  unlisten.push(listen<boolean>('window-minimized', ({ payload }) => payload || stage.watch.setWindowHidden(false)));
 
   if (!app.layout.mobile) {
     try {

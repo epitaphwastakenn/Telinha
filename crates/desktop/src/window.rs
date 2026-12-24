@@ -17,13 +17,13 @@ pub fn on_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     match event {
         // Windows reports a minimized window as zero-sized.
         tauri::WindowEvent::Resized(size) => {
-            set_minimized(app, size.width == 0 || size.height == 0);
+            set_minimized(app, size.width == 0 || size.height == 0 || window.is_minimized().unwrap_or(false));
             #[cfg(desktop)]
             crate::shell::note_placement(window);
         }
         #[cfg(desktop)]
         tauri::WindowEvent::Moved(_) => crate::shell::note_placement(window),
-        tauri::WindowEvent::Focused(true) => set_minimized(app, false),
+        tauri::WindowEvent::Focused(true) if window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false) => set_minimized(app, false),
         #[cfg(desktop)]
         tauri::WindowEvent::CloseRequested { api, .. } => {
             if crate::shell::should_hide(window) {
@@ -65,7 +65,7 @@ fn rest_page(app: &AppHandle, rest: bool) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_secs(15));
         show_page(&app, false, move || TURN.load(Ordering::Relaxed) == turn);
     });
 }
