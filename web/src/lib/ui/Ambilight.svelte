@@ -17,36 +17,55 @@
     if (!own || own.x !== box.x || own.y !== box.y || own.w !== box.w || own.h !== box.h) own = box;
   }
 
-  const px = (v: number) => `${Math.round(v * 10) / 10}px`;
+  const canvasSide = 256;
+  let canvases = $state<HTMLCanvasElement[]>([]);
 
-  function paint(z: AmbilightZones) {
-    if (!source || !own || !z.active) return 'none';
+  function halosOf(z: AmbilightZones, at: LightBox, box: LightBox): [number, number, number, number, number, number][] {
     const a = Math.min(0.92, 0.42 * gain * (0.35 + 0.65 * z.energy));
-    const [x, y] = [source.x - own.x, source.y - own.y];
-    const [midX, midY] = [x + source.w / 2, y + source.h / 2];
-    const reach = clamp(source.w * 0.34, 240, 440);
-    const rise = clamp(source.h * 0.34, 150, 260);
-    const halos: [number, number, number, number, number, number][] = [
-      [z.top, a, midX, y, source.w * 0.6, rise],
-      [z.bottom, a * 0.95, midX, y + source.h, source.w * 0.6, rise],
-      [z.left, a * 0.9, x, midY, reach, source.h * 0.62],
-      [z.right, a * 0.9, x + source.w, midY, reach, source.h * 0.62],
+    const [x, y] = [at.x - box.x, at.y - box.y];
+    const [midX, midY] = [x + at.w / 2, y + at.h / 2];
+    const reach = clamp(at.w * 0.34, 240, 440);
+    const rise = clamp(at.h * 0.34, 150, 260);
+    return [
+      [z.right, a * 0.9, x + at.w, midY, reach, at.h * 0.62],
+      [z.left, a * 0.9, x, midY, reach, at.h * 0.62],
+      [z.bottom, a * 0.95, midX, y + at.h, at.w * 0.6, rise],
+      [z.top, a, midX, y, at.w * 0.6, rise],
     ];
-    const { w, h } = own;
-    const seen = halos.filter(([, , cx, cy, rx, ry]) => cx + rx > 0 && cx - rx < w && cy + ry > 0 && cy - ry < h);
-    if (!seen.length) return 'none';
-    return seen
-      .map(([color, alpha, cx, cy, rx, ry]) => `radial-gradient(${px(rx)} ${px(ry)} at ${px(cx)} ${px(cy)}, ${withAlpha(color, alpha)} 0%, ${withAlpha(color, alpha * 0.6)} 30%, ${withAlpha(color, alpha * 0.22)} 60%, transparent 100%)`)
-      .join(',');
   }
 
-  const sheets = $derived([paint(ambilight.layers[0]), paint(ambilight.layers[1])]);
+  function paint(canvas: HTMLCanvasElement | undefined, z: AmbilightZones) {
+    if (!canvas || !source || !own || !z.active || !(own.w > 0 && own.h > 0)) return;
+    const scale = Math.min(1, canvasSide / Math.max(own.w, own.h));
+    const size = (side: number) => Math.max(Math.min(16, Math.ceil(side)), Math.round(side * scale));
+    const [w, h] = [size(own.w), size(own.h)];
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    const [sx, sy] = [w / own.w, h / own.h];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    for (const [color, alpha, cx, cy, rx, ry] of halosOf(z, source, own)) {
+      if (!(cx + rx > 0 && cx - rx < own.w && cy + ry > 0 && cy - ry < own.h)) continue;
+      ctx.setTransform(rx * sx, 0, 0, ry * sy, cx * sx, cy * sy);
+      const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const [at, share] of [[0, 1], [0.3, 0.6], [0.6, 0.22], [1, 0]]) halo.addColorStop(at, withAlpha(color, alpha * share));
+      ctx.fillStyle = halo;
+      ctx.fillRect(-1, -1, 2, 2);
+    }
+  }
+
+  $effect(() => paint(canvases[0], ambilight.layers[0]));
+  $effect(() => paint(canvases[1], ambilight.layers[1]));
 </script>
 
 {#if wanted}
   <div class="light" class:behind use:ambilight.sheet={place} style="opacity:{lit ? 1 : 0}" aria-hidden="true">
-    {#each sheets as sheet, i (i)}
-      <div class="sheet" style="background:{sheet};opacity:{ambilight.front === i ? 1 : 0}"></div>
+    {#each [0, 1] as i (i)}
+      <canvas class="sheet" bind:this={canvases[i]} style="opacity:{ambilight.front === i ? 1 : 0}"></canvas>
     {/each}
   </div>
 {/if}
@@ -65,6 +84,8 @@
   .sheet {
     position: absolute;
     inset: 0;
+    width: 100%;
+    height: 100%;
     transition: opacity 0.3s steps(10);
     will-change: opacity;
   }
