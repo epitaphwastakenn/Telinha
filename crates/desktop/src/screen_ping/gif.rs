@@ -2,7 +2,6 @@ use super::canvas::{MonitorCanvas, idle_keep};
 use super::overlay::CommandSender;
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 pub(super) struct GifFrames {
@@ -161,10 +160,9 @@ pub(super) fn gif_placement(mw: i32, mh: i32, fw: usize, fh: usize, cover: f32, 
 
 #[inline]
 fn lerp_pixel(a: u32, b: u32, weight: u32) -> u32 {
-    let rest = 256 - weight;
-    let rb = (((a & 0x00FF_00FF) * rest + (b & 0x00FF_00FF) * weight) >> 8) & 0x00FF_00FF;
-    let ag = ((((a >> 8) & 0x00FF_00FF) * rest + ((b >> 8) & 0x00FF_00FF) * weight) >> 8) & 0x00FF_00FF;
-    rb | (ag << 8)
+    let spread = |pixel: u32| (pixel as u64 | (pixel as u64) << 24) & 0x00FF_00FF_00FF_00FF;
+    let mixed = ((spread(a) * (256 - weight) as u64 + spread(b) * weight as u64) >> 8) & 0x00FF_00FF_00FF_00FF;
+    (mixed | mixed >> 24) as u32
 }
 
 fn sample_axis(len: usize, origin: f32, span: f32, count: usize) -> Vec<(usize, usize, u32)> {
@@ -178,34 +176,40 @@ fn sample_axis(len: usize, origin: f32, span: f32, count: usize) -> Vec<(usize, 
         .collect()
 }
 
+fn stretch_row(out: &mut [u32], line: &[u32], cols: &[(usize, usize, u32)]) {
+    for (out, &(x0, x1, wx)) in out.iter_mut().zip(cols) {
+        *out = lerp_pixel(line[x0], line[x1], wx);
+    }
+}
+
+fn mix_rows(out: &mut [u32], top: &[u32], bottom: &[u32], weight: u32) {
+    let (rest, weight) = (256 - weight as u16, weight as u16);
+    let bytes = |row: &[u32]| unsafe { std::slice::from_raw_parts(row.as_ptr() as *const u8, row.len() * 4) };
+    let out = unsafe { std::slice::from_raw_parts_mut(out.as_mut_ptr() as *mut u8, out.len() * 4) };
+    for ((out, &a), &b) in out.iter_mut().zip(bytes(top)).zip(bytes(bottom)) {
+        *out = ((a as u16 * rest + b as u16 * weight) >> 8) as u8;
+    }
+}
+
 pub(super) fn paint_gif_frame(dst: &mut [u32], dw: usize, dh: usize, src: &[u32], sw: usize, sh: usize, crop: (f32, f32, f32, f32)) {
     if dw == 0 || dh == 0 || sw == 0 || sh == 0 || dst.len() < dw * dh || src.len() < sw * sh {
         return;
     }
     let cols = sample_axis(sw, crop.0, crop.2, dw);
     let rows = sample_axis(sh, crop.1, crop.3, dh);
-    let fill = |chunk: &mut [u32], first: usize| {
-        for (offset, line) in chunk.chunks_exact_mut(dw).enumerate() {
-            let (y0, y1, wy) = rows[first + offset];
-            let (top, bottom) = (&src[y0 * sw..(y0 + 1) * sw], &src[y1 * sw..(y1 + 1) * sw]);
-            for (out, &(x0, x1, wx)) in line.iter_mut().zip(&cols) {
-                *out = lerp_pixel(lerp_pixel(top[x0], top[x1], wx), lerp_pixel(bottom[x0], bottom[x1], wx), wy);
+    let (mut top, mut bottom) = ((usize::MAX, vec![0u32; dw]), (usize::MAX, vec![0u32; dw]));
+    for (line, &(y0, y1, wy)) in dst.chunks_exact_mut(dw).zip(&rows) {
+        if top.0 != y0 {
+            std::mem::swap(&mut top, &mut bottom);
+        }
+        for (held, y) in [(&mut top, y0), (&mut bottom, y1)] {
+            if held.0 != y {
+                stretch_row(&mut held.1, &src[y * sw..(y + 1) * sw], &cols);
+                held.0 = y;
             }
         }
-    };
-    let workers = if dw * dh > 600_000 { thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 8) } else { 1 };
-    let band = dh.div_ceil(workers);
-    let dst = &mut dst[..dw * dh];
-    if workers == 1 {
-        fill(dst, 0);
-        return;
+        mix_rows(line, &top.1, &bottom.1, wy);
     }
-    thread::scope(|scope| {
-        for (index, chunk) in dst.chunks_mut(band * dw).enumerate() {
-            let fill = &fill;
-            scope.spawn(move || fill(chunk, index * band));
-        }
-    });
 }
 
 #[cfg(test)]
