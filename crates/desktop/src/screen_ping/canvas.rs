@@ -32,7 +32,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-unsafe fn update_layered(hwnd: HWND, mem_dc: Option<HDC>, position: (i32, i32), size: (i32, i32), alpha: u8, dirty: Option<Rect>) {
+unsafe fn update_layered(hwnd: HWND, mem_dc: Option<HDC>, position: (i32, i32), size: (i32, i32), alpha: u8, dirty: Option<Rect>) -> bool {
     let dst = POINT { x: position.0, y: position.1 };
     let size = SIZE { cx: size.0, cy: size.1 };
     let src = POINT { x: 0, y: 0 };
@@ -51,10 +51,11 @@ unsafe fn update_layered(hwnd: HWND, mem_dc: Option<HDC>, position: (i32, i32), 
         prcDirty: dirty.as_ref().map_or(null(), |rect| rect as *const RECT),
     };
     unsafe {
-        if !UpdateLayeredWindowIndirect(hwnd, &info).as_bool() && dirty.is_some() {
-            info.prcDirty = null();
-            let _ = UpdateLayeredWindowIndirect(hwnd, &info);
+        if UpdateLayeredWindowIndirect(hwnd, &info).as_bool() {
+            return true;
         }
+        info.prcDirty = null();
+        dirty.is_some() && UpdateLayeredWindowIndirect(hwnd, &info).as_bool()
     }
 }
 
@@ -97,6 +98,7 @@ pub(super) struct MonitorCanvas {
     painted: Option<Rect>,
     dirty: Option<Rect>,
     sent: Option<(i32, i32, u8)>,
+    missed: bool,
     moving: bool,
     visible: bool,
     raised: Option<Instant>,
@@ -163,6 +165,7 @@ impl MonitorCanvas {
                 painted: None,
                 dirty: None,
                 sent: None,
+                missed: false,
                 moving: false,
                 visible: false,
                 raised: None,
@@ -238,15 +241,15 @@ impl MonitorCanvas {
     pub(super) unsafe fn present_unchanged(&mut self, alpha: u8) {
         if self.sent != Some((self.mx, self.my, alpha)) {
             self.sent = Some((self.mx, self.my, alpha));
-            unsafe { update_layered(self.hwnd, None, (self.mx, self.my), (self.width, self.height), alpha, None) }
+            unsafe { update_layered(self.hwnd, None, (self.mx, self.my), (self.width, self.height), alpha, None) };
         }
     }
 
     pub(super) unsafe fn present_part(&mut self, alpha: u8, dirty: Option<Rect>) {
         unsafe {
-            let dirty = dirty.filter(|_| self.visible);
+            let dirty = dirty.filter(|_| self.visible && !self.missed);
             self.sent = Some((self.mx, self.my, alpha));
-            update_layered(self.hwnd, Some(self.mem_dc), (self.mx, self.my), (self.width, self.height), alpha, dirty);
+            self.missed = !update_layered(self.hwnd, Some(self.mem_dc), (self.mx, self.my), (self.width, self.height), alpha, dirty);
             if !self.visible || !self.moving && self.raised.is_none_or(|raised| raised.elapsed() >= Duration::from_millis(500)) {
                 let _ = SetWindowPos(
                     self.hwnd,
