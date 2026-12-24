@@ -7,6 +7,11 @@
   import { stage } from '../stage.svelte';
   import { hsvToRgb, rgbToHsv, withAlpha } from '../theme';
 
+  const lightFps = 15;
+  const canvasSide = 320;
+  const spriteSide = 256;
+  const sprites = new Map<number, OffscreenCanvas>();
+  let canvas = $state<HTMLCanvasElement>();
   const p = $derived(app.palette);
   const s = $derived(app.settings);
   const wave = (x: number) => Math.sin(x) * 0.5 + 0.5;
@@ -14,11 +19,12 @@
 
   useClockWhen(() => s.ambient && !still && !app.layout.mobile);
 
+  const beat = $derived(still || app.layout.mobile ? 0 : Math.floor(clock.t * lightFps) / lightFps);
+
   const lights = $derived.by(() => {
     const strength = [0.5, 0.5, 0.8, 1.15][Math.min(s.ambient_level, 3)];
     const live = app.rooms.framesLive || app.rooms.sharing;
-    let t = still || app.layout.mobile ? 0 : clock.t;
-    if (calm()) t *= 0.5;
+    const t = calm() ? beat * 0.5 : beat;
     const [w, h] = [app.layout.viewportW, app.layout.viewportH];
     if (!(w > 8 && h > 8)) return [];
     const z = ambilight.zones;
@@ -36,19 +42,48 @@
       const alpha = Math.min(0.85, strength * boost * (0.22 + 0.07 * wave(t * 0.25 + i * 1.7)) * (i === 2 ? 0.7 : 1));
       const [rx, ry] = [w * 0.34, h * 0.3];
       const [ow, oh] = [rx * 3.1, ry * 3.1];
-      const bg = `radial-gradient(closest-side, ${withAlpha(color, alpha)} 0%, ${withAlpha(color, alpha * 0.55)} 35%, ${withAlpha(color, alpha * 0.18)} 65%, transparent 100%)`;
-      return { x: x - ow / 2, y: y - oh / 2, w: ow, h: oh, bg };
+      return { x: x - ow / 2, y: y - oh / 2, w: ow, h: oh, color, alpha };
     });
+  });
+
+  function sprite(color: number): OffscreenCanvas {
+    const cached = sprites.get(color);
+    if (cached) return cached;
+    if (sprites.size >= 24) sprites.clear();
+    const made = new OffscreenCanvas(spriteSide, spriteSide);
+    const ctx = made.getContext('2d', { willReadFrequently: true })!;
+    const half = spriteSide / 2;
+    const glow = ctx.createRadialGradient(half, half, 0, half, half, half);
+    for (const [at, alpha] of [[0, 1], [0.35, 0.55], [0.65, 0.18], [1, 0]]) glow.addColorStop(at, withAlpha(color, alpha));
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, spriteSide, spriteSide);
+    sprites.set(color, made);
+    return made;
+  }
+
+  $effect(() => {
+    if (!canvas || !lights.length) return;
+    const [vw, vh] = [app.layout.viewportW, app.layout.viewportH];
+    const scale = Math.min(1, canvasSide / Math.max(vw, vh));
+    const [w, h] = [Math.max(1, Math.round(vw * scale)), Math.max(1, Math.round(vh * scale))];
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(w / vw, 0, 0, h / vh, 0, 0);
+    for (const light of lights) {
+      ctx.globalAlpha = light.alpha;
+      ctx.drawImage(sprite(light.color), light.x, light.y, light.w, light.h);
+    }
+    ctx.globalAlpha = 1;
   });
 </script>
 
 {#if s.ambient || (s.ambilight && s.ambilight_bleed && ambilight.zones.active)}
   <div class="inset0" style="pointer-events:none;overflow:hidden">
-    {#each lights as l, i (i)}
-      <div
-        class="abs"
-        style="left:0;top:0;transform:translate3d({l.x}px,{l.y}px,0);width:{l.w}px;height:{l.h}px;background:{l.bg}"
-      ></div>
-    {/each}
+    <canvas bind:this={canvas} style="width:100%;height:100%;display:block"></canvas>
   </div>
 {/if}
