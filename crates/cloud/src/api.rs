@@ -1,5 +1,5 @@
 use crate::http::agent;
-use crate::live::{LiveRoomHandle, live_runtime, live_task};
+use crate::live::{LiveRoomHandle, live_runtime, live_task, open_live_socket};
 use crate::types::*;
 use crate::{Appearance, secret, server};
 use anyhow::{Context, Result, anyhow};
@@ -741,7 +741,11 @@ Content-Type: application/octet-stream").as_bytes());
             .replacen("http://", "ws://", 1);
         let (outbound, outbound_rx) = tokio::sync::mpsc::channel(256);
         let (stop, stop_rx) = tokio::sync::watch::channel(false);
-        live_runtime().spawn(live_task(url, token, outbound_rx, stop_rx, passive, on_event));
+        let connect = move |resume| {
+            let (url, token) = (url.clone(), token.clone());
+            async move { open_live_socket(&url, &token, resume, passive).await }
+        };
+        live_runtime().spawn(live_task(connect, outbound_rx, stop_rx, passive, on_event));
         Ok(LiveRoomHandle { outbound, stop: Some(stop) })
     }
 

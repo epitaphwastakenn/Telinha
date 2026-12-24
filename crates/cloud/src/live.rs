@@ -2,8 +2,10 @@ use crate::http::tls_config;
 use crate::types::RoomEvent;
 use anyhow::{Context, Result, anyhow};
 use std::sync::OnceLock;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_tungstenite::WebSocketStream;
 
-type LiveSocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+type LiveSocket = WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub(crate) fn live_runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -40,7 +42,7 @@ pub fn poke_passive() {
     pokes().send_modify(|count| *count += 1);
 }
 
-async fn open_live_socket(url: &str, token: &str, resume: bool, passive: bool) -> Result<LiveSocket> {
+pub(crate) async fn open_live_socket(url: &str, token: &str, resume: bool, passive: bool) -> Result<LiveSocket> {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut request = url.into_client_request()?;
     request.headers_mut().insert(tungstenite::http::header::AUTHORIZATION, format!("Bearer {token}").parse()?);
@@ -78,7 +80,7 @@ async fn stopped(stop: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-async fn close_live_socket(socket: &mut LiveSocket) {
+async fn close_live_socket<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut WebSocketStream<S>) {
     use futures_util::StreamExt;
     let handshake = async {
         if socket.close(None).await.is_ok() {
@@ -88,15 +90,20 @@ async fn close_live_socket(socket: &mut LiveSocket) {
     let _ = tokio::time::timeout(std::time::Duration::from_secs(2), handshake).await;
 }
 
-pub(crate) async fn live_task(
-    url: String,
-    token: String,
+async fn send_live<S: AsyncRead + AsyncWrite + Unpin>(socket: &mut WebSocketStream<S>, text: String) -> bool {
+    use futures_util::SinkExt;
+    let sending = socket.send(tokio_tungstenite::tungstenite::Message::text(text));
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(10), sending).await, Ok(Ok(())))
+}
+
+pub(crate) async fn live_task<S: AsyncRead + AsyncWrite + Unpin, F: Future<Output = Result<WebSocketStream<S>>>>(
+    connect: impl Fn(bool) -> F,
     mut outbound: tokio::sync::mpsc::Receiver<String>,
     mut stop: tokio::sync::watch::Receiver<bool>,
     passive: bool,
     on_event: impl Fn(Result<RoomEvent, String>) -> bool + Send + Sync + 'static,
 ) {
-    use futures_util::{SinkExt, StreamExt};
+    use futures_util::StreamExt;
     use std::time::Duration;
     use tokio_tungstenite::tungstenite::Message;
     let mut resume = false;
@@ -107,7 +114,7 @@ pub(crate) async fn live_task(
         let connected = tokio::select! {
             biased;
             _ = stopped(&mut stop) => return,
-            result = tokio::time::timeout(Duration::from_secs(20), open_live_socket(&url, &token, resume, passive)) => {
+            result = tokio::time::timeout(Duration::from_secs(20), connect(resume)) => {
                 result.map_err(|_| anyhow!("tempo esgotado")).and_then(|result| result)
             }
         };
@@ -130,7 +137,7 @@ pub(crate) async fn live_task(
                         }
                         payload = outbound.recv(), if outbound_open => match payload {
                             Some(payload) => {
-                                if socket.send(Message::text(payload)).await.is_err() {
+                                if !send_live(&mut socket, payload).await {
                                     break;
                                 }
                             }
@@ -153,15 +160,13 @@ pub(crate) async fn live_task(
                             Some(Ok(_)) => {}
                         },
                         _ = ping.tick() => {
-                            if socket.send(Message::text("ping")).await.is_err() {
+                            if !send_live(&mut socket, "ping".into()).await {
                                 break;
                             }
-                            if passive {
-                                answer.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(20));
-                            }
+                            answer.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(if passive { 20 } else { 40 }));
                         }
                         changed = poke.changed(), if passive => {
-                            if changed.is_err() || socket.send(Message::text("ping")).await.is_err() {
+                            if changed.is_err() || !send_live(&mut socket, "ping".into()).await {
                                 break;
                             }
                             answer.get_or_insert(tokio::time::Instant::now() + Duration::from_secs(20));
@@ -214,6 +219,10 @@ impl Drop for LiveRoomHandle {
         self.stop();
     }
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod simulation;
 
 #[cfg(test)]
 mod tests {
