@@ -51,33 +51,41 @@ pub fn set_minimized(app: &AppHandle, next: bool) {
     if streams.minimized.swap(next, std::sync::atomic::Ordering::Relaxed) != next {
         let _ = app.emit_to("main", "window-minimized", next);
         #[cfg(windows)]
-        rest_page(app, next, 5);
+        rest_page(app, next);
     }
 }
 
 #[cfg(windows)]
-fn rest_page(app: &AppHandle, rest: bool, after: u64) {
+fn rest_page(app: &AppHandle, rest: bool) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static TURN: AtomicU64 = AtomicU64::new(0);
     let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
     if !rest {
-        return show_page(app, true);
+        return show_page(app, true, || true);
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(after));
-        if TURN.load(Ordering::Relaxed) == turn {
-            show_page(&app, false);
-        }
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        show_page(&app, false, move || TURN.load(Ordering::Relaxed) == turn);
     });
 }
 
 #[cfg(windows)]
-fn show_page(app: &AppHandle, visible: bool) {
+fn show_page(app: &AppHandle, visible: bool, still: impl FnOnce() -> bool + Send + 'static) {
     use tauri::Manager;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
     let Some(main) = app.get_webview_window("main") else { return };
-    let _ = main.with_webview(move |webview| {
-        let _ = unsafe { webview.controller().SetIsVisible(visible) };
+    let window = main.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or_default();
+    let _ = main.with_webview(move |webview| unsafe {
+        if !still() {
+            return;
+        }
+        let page = webview.controller();
+        let _ = page.SetIsVisible(visible);
+        if visible && GetForegroundWindow().0 as isize == window {
+            let _ = page.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
     });
 }
 
@@ -149,15 +157,21 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     } else {
         use tauri::Manager;
         app.state::<std::sync::Arc<crate::stream::Streams>>().minimized.store(true, std::sync::atomic::Ordering::Relaxed);
-        #[cfg(windows)]
-        rest_page(app, true, 30);
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            if app.get_webview_window("main").is_some_and(|main| !main.is_visible().unwrap_or(true)) {
+                app.state::<std::sync::Arc<crate::stream::Streams>>().minimized.store(false, std::sync::atomic::Ordering::Relaxed);
+                set_minimized(&app, true);
+            }
+        });
     }
     Ok(())
 }
 
 #[cfg(windows)]
 pub fn browser_args() -> &'static str {
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --enable-blink-features=CSSImageAnimation"
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,IntensiveWakeUpThrottling --autoplay-policy=no-user-gesture-required --enable-blink-features=CSSImageAnimation"
 }
 
 #[cfg(windows)]

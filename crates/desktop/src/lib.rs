@@ -108,6 +108,7 @@ pub fn run() {
             provision::community_admin,
             provision::community_update,
             shell::shell_prefs,
+            shell::show_window,
             hotkeys::hotkeys_set,
             shell::tray_state,
             shell::autostart_get,

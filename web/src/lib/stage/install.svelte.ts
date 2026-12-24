@@ -70,8 +70,7 @@ export function installStage(): () => void {
       if (!user) return;
       if (payload.kind === 'mute') stage.volume.toggleMute(user);
       else if (payload.kind === 'back') {
-        const win = getCurrentWindow();
-        void win.show().then(() => win.unminimize()).then(() => win.setFocus()).catch(() => {});
+        void invoke('show_window').catch(() => {});
         stage.pip.bringBack(user);
       } else void stage.pip.toggle(user);
     }),

@@ -119,9 +119,17 @@ pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
+        crate::window::set_minimized(app, false);
         let _ = window.set_focus();
     }
-    crate::window::set_minimized(app, false);
+}
+
+#[tauri::command]
+pub fn show_window(app: AppHandle) {
+    #[cfg(desktop)]
+    show_main(&app);
+    #[cfg(mobile)]
+    let _ = app;
 }
 
 #[tauri::command]
