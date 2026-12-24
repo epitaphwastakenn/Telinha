@@ -215,7 +215,7 @@
       >
         {#if natural}
           <img {src} alt="" draggable="false" />
-        {:else}
+        {:else if !viewer.failed}
           <LoadingDots color={0xffffff} />
         {/if}
       </div>
