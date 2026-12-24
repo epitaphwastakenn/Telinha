@@ -435,6 +435,7 @@ pub fn fetch_embed(url: &str) -> Result<Option<Embed>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn finds_posts_on_x() {
@@ -484,6 +485,56 @@ mod tests {
     #[test]
     fn unescapes_entities() {
         assert_eq!(unescape("a &lt;b&gt; &#39;c&#x27; &amp;amp; &bogus d"), "a <b> 'c' &amp; &bogus d");
+        assert_eq!(unescape("tijolo & construção"), "tijolo & construção");
+    }
+
+    fn html_soup() -> impl Strategy<Value = String> {
+        let piece = prop_oneof![
+            4 => prop::sample::select(vec!["<meta", "<title", "</title>", "<head>", " property=", " content=", "og:title", "og:image", "theme-color", "\"", "'", "=", ">", "/", "&", "&#", "&#x", ";", "&amp;", "#", " "]).prop_map(str::to_string),
+            1 => any::<String>(),
+            1 => "[áçãé😀İ]{1,6}"
+        ];
+        prop::collection::vec(piece, 0..30).prop_map(|pieces| pieces.concat())
+    }
+
+    fn escaped(text: &str) -> String {
+        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    }
+
+    proptest! {
+        #[test]
+        fn no_page_breaks_the_reader(html in html_soup(), url in any::<String>()) {
+            let _ = page_embed("https://example.com/a", &html);
+            let _ = page_embed(&url, &html);
+            let _ = (unescape(&html), tweet_id(&url), color(&html), absolute(&html, &url));
+        }
+
+        #[test]
+        fn escaped_text_comes_back_the_same(title in "[^\\s\\p{C}]([^\\p{C}]{0,40}[^\\s\\p{C}])?") {
+            prop_assert_eq!(unescape(&escaped(&title)), title.clone());
+            let html = format!("<head><meta property=\"og:title\" content=\"{}\"></head>", escaped(&title));
+            prop_assert_eq!(page_embed("https://example.com", &html).unwrap().title, Some(title));
+        }
+
+        #[test]
+        fn text_without_entities_is_untouched(text in "[^&]{0,40}") {
+            prop_assert_eq!(unescape(&text), text);
+        }
+
+        #[test]
+        fn reading_stops_at_the_head_however_it_arrives(before in "[a-z<>/]{0,200}", after in "[a-z]{0,50}", size in 1usize..40) {
+            struct Slow<'a>(&'a [u8], usize);
+            impl Read for Slow<'_> {
+                fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                    let end = self.1.min(out.len());
+                    self.0.read(&mut out[..end])
+                }
+            }
+            prop_assume!(!before.contains("</head>"));
+            let page = format!("{before}</HEAD>{after}");
+            let head = read_head(Slow(page.as_bytes(), size)).unwrap();
+            prop_assert_eq!(head, format!("{before}</HEAD>").into_bytes());
+        }
     }
 }
 
