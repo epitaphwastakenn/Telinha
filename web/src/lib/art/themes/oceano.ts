@@ -59,10 +59,12 @@ function manta(p: Pen, t: number) {
     p.taper(bezier(tip, [5, side * 28], [11, side * 13], [26, side * 3], 20), 2.4, 0.3, solid(violet, 0.96));
     p.taper(bezier([-21, side * 10], [-33, side * 14], [-31, side * 5], [-40, side * 6], 12), 7, 0.9, solid(0x031336, 1));
     p.taper(bezier([-24, side * 7], [-17, side * 14], [-5, side * 8], [0, side * 22], 14), 3.4, 0, solid(0x5cdfff, 0.92));
+    const lights: [number, number, number][] = [];
     for (let i = 0; i < 14; i++) {
       const [x, y] = leading[i + 2];
-      p.circle(x + 3 + hash(i, 2) * 5, y - side * 3, 0.45 + hash(i, 8) * 0.82, solid(ice, 0.85));
+      lights.push([x + 3 + hash(i, 2) * 5, y - side * 3, 0.45 + hash(i, 8) * 0.82]);
     }
+    p.dots(lights, ice, 0.85);
     p.circle(-24, side * 10, 1.35, solid(ice, 1));
   }
   p.taper(bezier([-22, 0], [-8, 0], [0, 0], [24, 0], 10), 5, 0.4, grad(90, 0x073d7a, 1, 0x088ebb, 0.5));
@@ -109,6 +111,12 @@ function bubble(p: Pen, x: number, y: number, r: number, a: number) {
   p.circle(x - r * 0.34, y - r * 0.4, r * 0.28, solid(0xffffff, a));
 }
 
+function floating(p: Pen, x: number, y: number, r: number, a: number, small: boolean) {
+  if (!small) return bubble(p, x, y, r, a);
+  const m = r * 3.4;
+  p.stampAt(p.sprite(`oceano-bolha|${a}`, m * 2, m * 2, (q) => bubble(q, m, m, r, a), 2), x, y);
+}
+
 export function decoration(p: Pen, front: boolean, s: number, t: number) {
   const c = s / 2;
   const small = s < 40;
@@ -120,21 +128,18 @@ export function decoration(p: Pen, front: boolean, s: number, t: number) {
       const ripple = 0.032 * Math.sin(8 * a - t * 1.5) + 0.015 * Math.cos(13 * a + t);
       return polar(c, c, a, s * (0.636 + ripple - 0.043 * Math.max(0, Math.sin(a)) ** 8));
     });
-    p.add(() => {
-      p.line(tide, s * 0.17, solid(0x0584fc, 0.31));
-      p.line(tide, s * 0.09, solid(0x21ddff, 0.35));
-      p.line(tide, s * 0.013, solid(ice, 0.76));
-    });
+    p.add(() => p.strokes(tide, [[s * 0.17, solid(0x0584fc, 0.31)], [s * 0.09, solid(0x21ddff, 0.35)], [s * 0.013, solid(ice, 0.76)]]));
     return;
   }
   p.ring(c, c, s * 0.536, s * 0.036, mint, 1);
   for (let i = 0; i < 3; i++) {
     const angle = i * PI * 2 / 3 + 0.22 * Math.sin(t * 0.85) - 0.25;
-    const stream = (offset: number) => Array.from({ length: 33 }, (_, j) => {
-      const v = j / 32;
+    const flow = (v: number, offset: number) => {
       const crest = v ** 4 * (0.068 + 0.017 * Math.sin(t * 1.8 + i));
       return polar(c, c, angle + v * 2.42, s * (0.56 + crest + offset * v + 0.014 * Math.sin(v * 13 + t * 2 + i)));
-    });
+    };
+    const links = small ? 20 : 32;
+    const stream = (offset: number) => Array.from({ length: links + 1 }, (_, j) => flow(j / links, offset));
     const body = stream(0.016);
     p.ribbon(body, (v) => s * (0.052 + 0.11 * Math.sin(v * 2.55)), linear(145, [[0, mint, 1], [0.45, 0x048bf3, 1], [0.74, 0x0344bd, 1], [1, 0x29dfff, 1]]));
     p.taper(stream(-0.018), s * 0.026, 0.4, solid(ice, 0.84));
@@ -148,12 +153,12 @@ export function decoration(p: Pen, front: boolean, s: number, t: number) {
       p.circle(...polar(c, c, a, r), s * (0.009 + hash(j, 4) * 0.022), solid(ice, 0.93));
     }
     const pos = polar(c, c, angle + 2.6, s * (0.66 + 0.045 * wave(t * 2 + i)));
-    bubble(p, ...pos, s * 0.056, 0.96);
+    floating(p, ...pos, s * 0.056, 0.96, small);
     if (!small) {
       bubble(p, ...polar(c, c, angle + 1.35, s * 0.706), s * 0.033, 0.89);
-      p.add(() => p.glow(...body[25], s * 0.23, mint, 0.75));
+      p.add(() => p.glow(...flow(25 / 32, 0.016), s * 0.23, mint, 0.75));
     }
-    p.glint(...body[25], s * (0.09 + 0.09 * wave(t * 2 + i * 2)), ice, 0.98);
+    p.glint(...flow(25 / 32, 0.016), s * (0.09 + 0.09 * wave(t * 2 + i * 2)), ice, 0.98);
   }
 }
 
