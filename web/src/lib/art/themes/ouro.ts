@@ -49,13 +49,19 @@ function sheen(p: Pen, x: number, top: number, bottom: number, wide: number, alp
 }
 
 function band(p: Pen, c: number, r: number, w: number, t: number): void {
-  p.add((q) => {
-    q.conicRing(c, c, r, w * 2.8, (u) => [0xf59e0b, 0.14]);
-    q.conicRing(c, c, r, w * 1.7, (u) => [0xfbbf24, 0.2]);
-  });
-  p.conicRing(c, c, r, w, (u) => [cycle(metal, u * 2 + 0.08), 1]);
-  p.ring(c, c, r + w * 0.5, Math.max(w * 0.16, 0.5), 0xfffbeb, 0.75);
-  p.ring(c, c, r - w * 0.3, Math.max(w * 0.14, 0.4), 0x7c3f08, 0.45);
+  const m = r + w * 1.4 + 1;
+  const quality = r < 48 ? 2 : 1.5;
+  const halo = p.sprite(`ouro-halo|${w.toFixed(2)}`, m * 2, m * 2, (q) => q.add(() => {
+    q.ring(m, m, r + w * 1.4, w * 2.8, 0xf59e0b, 0.14);
+    q.ring(m, m, r + w * 0.85, w * 1.7, 0xfbbf24, 0.2);
+  }), quality);
+  const metalBand = p.sprite(`ouro-anel|${w.toFixed(2)}`, m * 2, m * 2, (q) => {
+    q.conicRing(m, m, r, w, (u) => [cycle(metal, u * 2 + 0.08), 1]);
+    q.ring(m, m, r + w * 0.5, Math.max(w * 0.16, 0.5), 0xfffbeb, 0.75);
+    q.ring(m, m, r - w * 0.3, Math.max(w * 0.14, 0.4), 0x7c3f08, 0.45);
+  }, quality);
+  p.add(() => p.stampAt(halo, c, c));
+  p.stampAt(metalBand, c, c);
   const a = t * 0.8;
   p.add((q) => q.arc(c, c, r, a - 0.5, a + 0.5, w * 0.8, linear((a * 180) / PI + 180, [[0, 0xffffff, 0], [0.5, 0xffffff, 0.85], [1, 0xffffff, 0]])));
 }

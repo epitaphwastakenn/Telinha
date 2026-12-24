@@ -1,4 +1,4 @@
-import { Pen, bezier, clamp, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
+import { Pen, bezier, clamp, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, starfield, twinkles } from '../kit';
 
 const night = 0x1a0f2e;
@@ -88,6 +88,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 3, (i, n) => [X(1.9 + hash(i * 5 + n, 7) * 2.4), h * (0.12 + hash(i * 5 + n, 8) * 0.4)], h * 0.17, 30, t, 0xf5d0fe, 0.5);
 }
 
+const ringColors = [0xf5e8ff, 0xc4b5fd, 0xa78bfa, 0xf0abfc, 0xc084fc, 0xddd6fe];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -102,7 +104,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     ear(p, lx, ly, s * 0.36, -0.52 - twitch);
     const [rx, ry] = polar(c, c, -0.94, c * 0.98);
     ear(p, rx, ry, s * 0.36, 0.52);
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xf5e8ff, 0xc4b5fd, 0xa78bfa, 0xf0abfc, 0xc084fc, 0xddd6fe], u + t * 0.04));
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.04);
     return;
   }
   const sway = Math.sin(t * 1.3);

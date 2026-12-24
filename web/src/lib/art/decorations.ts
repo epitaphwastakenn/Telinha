@@ -4,7 +4,7 @@
 import { byDecoration, decorationPending } from './registry';
 import { each, glowRing } from './kit';
 import { splitHue } from './variant';
-import { cycle, fade, grad, hash, mix, Pen, PI, polar, radial, solid, TAU, wave } from './pen';
+import { fade, grad, hash, mix, Pen, PI, polar, radial, solid, TAU, wave } from './pen';
 
 /** (id stored on the profile, name shown in the editor) */
 export const DECORATIONS: [string, string][] = [
@@ -39,6 +39,11 @@ export function paintDecoration(id: string, p: Pen, front: boolean, s: number, t
   p.hue = hue;
 }
 
+const bubbleRing = [0xcffafe, 0x67e8f9, 0x0891b2, 0xa5f3fc, 0x22d3ee, 0x0e7490];
+const orbitRing = [0xdbeafe, 0x60a5fa, 0x6366f1, 0xc084fc, 0x93c5fd, 0x818cf8];
+const starRing = [0xfffbeb, 0xfde68a, 0xf59e0b, 0xfef3c7, 0xfbbf24, 0xd97706];
+const crystalRing = [0xffffff, 0xbae6fd, 0x7dd3fc, 0xc4b5fd, 0xe0f2fe, 0x38bdf8];
+
 /** The borders that belong to no theme. */
 function others(id: string, p: Pen, front: boolean, s: number, t: number) {
   const c = s / 2;
@@ -60,7 +65,7 @@ function others(id: string, p: Pen, front: boolean, s: number, t: number) {
       q.blob(c, c, c * 1.8, c * 1.8, 0x0e7490, 0.5);
       q.blob(c, c, c * 1.4, c * 1.4, 0x67e8f9, 0.1 + 0.06 * wave(t));
     });
-    glowRing(p, c, c, ringR, w, (u) => cycle([0xcffafe, 0x67e8f9, 0x0891b2, 0xa5f3fc, 0x22d3ee, 0x0e7490], u + t * 0.06));
+    glowRing(p, c, c, ringR, w, bubbleRing, t * 0.06);
   } else if (id === 'orbita') {
     const orbits: [number, number, number][] = [[0.45, 1.1, 0x60a5fa], [-0.45, -0.8, 0xc084fc]];
     const width = Math.max(s * 0.014, 0.7);
@@ -87,13 +92,13 @@ function others(id: string, p: Pen, front: boolean, s: number, t: number) {
         p.ball(x, y, r, [[0, 0xffffff, 1], [0.5, color, 1], [1, color, 1]]);
       }
     }
-    if (!front) glowRing(p, c, c, ringR, w, (u) => cycle([0xdbeafe, 0x60a5fa, 0x6366f1, 0xc084fc, 0x93c5fd, 0x818cf8], u + t * 0.05));
+    if (!front) glowRing(p, c, c, ringR, w, orbitRing, t * 0.05);
   } else if (id === 'estrelas' && !front) {
     p.add((q) => {
       q.blob(c, c, c * 1.8, c * 1.8, 0xb45309, 0.45);
       q.blob(c, c, c * 1.4, c * 1.4, 0xfbbf24, 0.1 + 0.06 * wave(t));
     });
-    glowRing(p, c, c, ringR, w, (u) => cycle([0xfffbeb, 0xfde68a, 0xf59e0b, 0xfef3c7, 0xfbbf24, 0xd97706], u + t * 0.05));
+    glowRing(p, c, c, ringR, w, starRing, t * 0.05);
   } else if (id === 'estrelas') {
     const n = small ? 4 : 7;
     for (let i = 0; i < n; i++) {
@@ -123,7 +128,7 @@ function others(id: string, p: Pen, front: boolean, s: number, t: number) {
       p.poly([polar(c, c, a, root), tip, right, polar(c, c, a + spread, root)], grad(135, 0xbae6fd, 0.95, 0x4f6fe0, 0.9));
       p.add((q) => q.line([polar(c, c, a, root + w), tip], Math.max(s * 0.012, 0.5), solid(0xffffff, 0.7)));
     }
-    glowRing(p, c, c, ringR, w, (u) => cycle([0xffffff, 0xbae6fd, 0x7dd3fc, 0xc4b5fd, 0xe0f2fe, 0x38bdf8], u - t * 0.05));
+    glowRing(p, c, c, ringR, w, crystalRing, -t * 0.05);
   } else if (id === 'cristal') {
     for (let i = 0; i < 3; i++) {
       const life = (t * 0.9 + i / 3) % 1;

@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, mix, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
+import { Pen, clamp, hash, linear, mix, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
 import { cardEdge, cloud, edgeSweep, fadeLeft, glowRing, meteor, reveal, starfield, twinkles } from '../kit';
 
 const open = 0.32;
@@ -150,6 +150,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 3, (i, n) => spots[(i + n) % spots.length], h * 0.22, 30, t, 0xe9d5ff);
 }
 
+const ringColors = [0x22d3ee, 0x6366f1, 0xa855f7, 0xf0abfc, 0x8b5cf6, 0x3b82f6];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -182,7 +184,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       }
     });
     p.stampAt(halo, c, c, 1, t * 0.1);
-    glowRing(p, c, c, ringR, w, (u) => cycle([0x22d3ee, 0x6366f1, 0xa855f7, 0xf0abfc, 0x8b5cf6, 0x3b82f6], u + t * 0.06));
+    glowRing(p, c, c, ringR, w, ringColors, t * 0.06);
     return;
   }
   const head = -t * 0.8;

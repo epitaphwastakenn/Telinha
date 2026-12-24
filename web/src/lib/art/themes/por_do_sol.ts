@@ -1,4 +1,4 @@
-import { Pen, clamp, cssAngle, cycle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
+import { Pen, clamp, cssAngle, hash, linear, polar, radial, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, twinkles } from '../kit';
 
 function streak(p: Pen, x: number, y: number, len: number, thick: number, lit: number): void {
@@ -56,6 +56,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 3, (i, n) => [X(0.3 + hash(i * 5 + n, 7) * 2.4), h * (sea + 0.05 + hash(i * 5 + n, 8) * 0.14)], h * 0.16, 20, t, 0xfde68a, 0.6);
 }
 
+const ringColors = [0xa855f7, 0xf472b6, 0xfb923c, 0xfde68a, 0xfb923c, 0xf472b6];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -67,7 +69,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.stampAt(beams(p, 'por-do-sol-raios', s * 0.95, 22), c, c, 1, t * 0.05, 0.75 + 0.25 * wave(t * 0.7));
       q.stampAt(beams(p, 'por-do-sol-raios-b', s * 0.8, 14), c, c, 1, -t * 0.035, 0.6);
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xa855f7, 0xf472b6, 0xfb923c, 0xfde68a, 0xfb923c, 0xf472b6], u + 0.5 + Math.sin(t * 0.3) * 0.04));
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, 0.5 + Math.sin(t * 0.3) * 0.04);
     return;
   }
   const drift = Math.sin(t * 0.35) * s * 0.06;

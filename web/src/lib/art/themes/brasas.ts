@@ -1,4 +1,4 @@
-import { Pen, clamp, cssAngle, cycle, hash, linear, polar, solid, wave, PI, TAU } from '../pen';
+import { Pen, clamp, cssAngle, hash, linear, polar, solid, wave, PI, TAU } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, twinkles } from '../kit';
 
 function tongue(p: Pen, x: number, y: number, dx: number, dy: number, len: number, width: number, heat: number): void {
@@ -62,6 +62,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   if (w / h > 6.4) sparks(p, 4, 50, t, (seed) => X(3.6 + hash(seed, 1) * 1.2), h * 0.9, h * 0.8, Math.max(h * 0.018, 0.5), h * 0.2);
 }
 
+const ringColors = [0xfff7ad, 0xfbbf24, 0xf97316, 0xef4444, 0xf97316, 0xfbbf24];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -82,7 +84,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
         tongue(q, bx, by, dx / norm, dy / norm, Math.max(len, 1), c * 0.3, 0.9);
       }
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xfff7ad, 0xfbbf24, 0xf97316, 0xef4444, 0xf97316, 0xfbbf24], u + t * 0.12), 1);
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.12, 1);
     return;
   }
   sparks(p, small ? 5 : 11, 60, t, (seed) => c + (hash(seed, 1) - 0.5) * s * 1.3, c * 0.9, s * 0.8, Math.max(s * 0.012, 0.5), s * 0.12);

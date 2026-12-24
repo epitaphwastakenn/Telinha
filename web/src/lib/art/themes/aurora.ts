@@ -79,6 +79,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   twinkles(p, 2, (i, n) => [X(0.4 + hash(i * 5 + n, 7) * 3.2), h * (0.14 + hash(i * 5 + n, 8) * 0.3)], h * 0.2, 20, t, 0x99f6e4);
 }
 
+const ringColors = [0x2dd4bf, 0x4ade80, 0x22d3ee, 0x8b5cf6, 0xe879f9, 0x22d3ee];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -91,7 +93,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.stampAt(a, c, c, 1, t * 0.09, 0.55 + 0.4 * wave(t * 0.6));
       q.stampAt(b, c, c, 1, -t * 0.07, 0.5 + 0.45 * wave(t * 0.6 + 2.4));
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0x2dd4bf, 0x4ade80, 0x22d3ee, 0x8b5cf6, 0xe879f9, 0x22d3ee], u - t * 0.05));
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, -t * 0.05);
     return;
   }
   each(small ? 4 : 9, 30, t, 0.22, (life, i, seed) => {

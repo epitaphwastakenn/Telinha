@@ -1,4 +1,4 @@
-import { Pen, circlePoints, clamp, cssAngle, hash, linear, mix, solid, PI, type Paint, type Pt, type Shape, type Stop } from './pen';
+import { Pen, circlePoints, clamp, cssAngle, cycle, hash, linear, mix, solid, PI, TAU, type Paint, type Pt, type Shape, type Stop } from './pen';
 
 export function cloud(p: Pen, x: number, y: number, w: number, h: number, colors: number[], count: number, salt: number, alpha: number) {
   p.add((q) => {
@@ -59,14 +59,33 @@ export function reveal(x: number, w: number, from: number, to: number): number {
   return k * k * (3 - 2 * k);
 }
 
-export function glowRing(p: Pen, cx: number, cy: number, r: number, w: number, colorAt: (u: number) => number, hot = 0.8) {
-  p.add((q) => {
-    q.conicRing(cx, cy, r, w * 3, (u) => [colorAt(u), 0.13]);
-    q.conicRing(cx, cy, r, w * 1.8, (u) => [colorAt(u), 0.2]);
-  });
-  p.conicRing(cx, cy, r, w, (u) => [colorAt(u), 1]);
-  p.line(circlePoints(cx, cy, r, 56), w, linear(135, [[0, 0xffffff, 0.5], [0.45, 0xffffff, 0], [0.62, 0x000000, 0], [1, 0x000000, 0.2]]));
-  p.conicRing(cx, cy, r + w * 0.1, Math.max(w * 0.26, 0.5), (u) => [mix(colorAt(u), 0xffffff, 0.85), hot * (0.35 + 0.65 * Math.abs(Math.cos(u * PI * 2 + 0.6)))]);
+const wheelIds = new WeakMap<number[], number>();
+let nextWheel = 0;
+
+function wheelId(colors: number[]): number {
+  let id = wheelIds.get(colors);
+  if (id === undefined) wheelIds.set(colors, (id = nextWheel++));
+  return id;
+}
+
+export function glowRing(p: Pen, cx: number, cy: number, r: number, w: number, colors: number[], phase: number, hot = 0.8, turns = 1) {
+  const m = r + w * 2 + 1;
+  const colorAt = (u: number) => cycle(colors, u * turns);
+  const key = `anel|${wheelId(colors)}|${turns}|${hot}|${w.toFixed(2)}`;
+  const quality = r < 48 ? 2 : 1.5;
+  const turn = (-phase / turns) * TAU;
+  const halo = p.sprite(`${key}|halo`, m * 2, m * 2, (q) => q.add(() => {
+    q.conicRing(m, m, r, w * 3, (u) => [colorAt(u), 0.13]);
+    q.conicRing(m, m, r, w * 1.8, (u) => [colorAt(u), 0.2]);
+  }), quality);
+  const body = p.sprite(`${key}|corpo`, m * 2, m * 2, (q) => q.conicRing(m, m, r, w, (u) => [colorAt(u), 1]), quality);
+  const gloss = p.sprite(`${key}|brilho`, m * 2, m * 2, (q) => {
+    q.line(circlePoints(m, m, r, 56), w, linear(135, [[0, 0xffffff, 0.5], [0.45, 0xffffff, 0], [0.62, 0x000000, 0], [1, 0x000000, 0.2]]));
+    q.conicRing(m, m, r + w * 0.1, Math.max(w * 0.26, 0.5), (u) => [mix(colorAt(u), 0xffffff, 0.85), hot * (0.35 + 0.65 * Math.abs(Math.cos(u * PI * 2 + 0.6)))]);
+  }, quality);
+  p.add(() => p.stampAt(halo, cx, cy, 1, turn));
+  p.stampAt(body, cx, cy, 1, turn);
+  p.stampAt(gloss, cx, cy);
 }
 
 export interface Plate {

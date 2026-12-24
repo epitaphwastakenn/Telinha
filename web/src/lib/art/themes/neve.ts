@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, grad, hash, linear, mix, polar, radial, solid, wave, PI } from '../pen';
+import { Pen, clamp, grad, hash, linear, mix, polar, radial, solid, wave, PI } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, ridge, shade, starfield, twinkles } from '../kit';
 import { cardUnit } from '../kit';
 
@@ -139,6 +139,8 @@ function snowman(p: Pen) {
   });
 }
 
+const ringColors = [0xffffff, 0x59ffdf, 0x437cc1, 0xe0f2fe, 0x38bdf8, 0xdbeafe];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.075, 1.8);
@@ -148,7 +150,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.blob(c, c, c * 1.8, c * 1.8, 0x1d4ed8, 0.45);
       q.blob(c, c, c * 1.4, c * 1.4, 0xbae6fd, 0.1 + 0.07 * wave(t * 0.9));
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle([0xffffff, 0x59ffdf, 0x437cc1, 0xe0f2fe, 0x38bdf8, 0xdbeafe], u + t * 0.03));
+    glowRing(p, c, c, c + w * 0.5, w, ringColors, t * 0.03);
     return;
   }
   const span = s * 1.9;

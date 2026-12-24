@@ -1,4 +1,4 @@
-import { Pen, TAU, cycle, grad, hash, linear, polar, solid, wave, type Pt } from '../pen';
+import { Pen, TAU, grad, hash, linear, polar, solid, wave, type Pt } from '../pen';
 import { cardEdge, cardUnit, each, glowRing, plate, shade, spark, zigzag } from '../kit';
 
 const night = 0x070d26;
@@ -130,11 +130,13 @@ export function nameplate(p: Pen, r: number, t: number) {
   rain(p, p.flat ? 46 : 20, 20, t * 1.45, w, h, h * 0.21, 0.62, fade);
 }
 
+const ringColors = [blue, violet, 0x3940dc, ice];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number) {
   const c = s / 2;
   if (!front) {
     p.glow(c, c, s * 0.87, 0x393eff, 0.93);
-    glowRing(p, c, c, s * 0.554, s * 0.085, (v) => cycle([blue, violet, 0x3940dc, ice], v + t * 0.08));
+    glowRing(p, c, c, s * 0.554, s * 0.085, ringColors, t * 0.08);
     return;
   }
   for (let i = 0; i < 3; i++) {

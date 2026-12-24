@@ -96,10 +96,19 @@ export function bezier(p0: Pt, p1: Pt, p2: Pt, p3: Pt, n: number): Pt[] {
   return out;
 }
 
+const cssColors = new Map<number, string>();
+const cssColorLimit = 8000;
+
 /** CSS color of `color` at `alpha`, truncated to a byte like GPUI's `with_alpha`. */
 export function rgbaOf(color: number, alpha: number): string {
   const a = Math.trunc(clamp(alpha, 0, 1) * 255) & 0xff;
-  return `rgba(${(color >>> 16) & 255},${(color >>> 8) & 255},${color & 255},${a / 255})`;
+  const key = (color & 0xffffff) * 256 + a;
+  const cached = cssColors.get(key);
+  if (cached !== undefined) return cached;
+  const made = `rgba(${(color >>> 16) & 255},${(color >>> 8) & 255},${color & 255},${a / 255})`;
+  if (cssColors.size >= cssColorLimit) cssColors.clear();
+  cssColors.set(key, made);
+  return made;
 }
 
 /** What a shape is filled with: a solid color, or a linear gradient between two. */

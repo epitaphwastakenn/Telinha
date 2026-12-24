@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, mix, polar, solid, wave, PI, TAU, type Sprite } from '../pen';
+import { Pen, clamp, hash, linear, mix, polar, solid, wave, PI, TAU, type Sprite } from '../pen';
 import { cardEdge, each, edgeSweep, glowRing, plate, shade } from '../kit';
 
 const green = 0x4ade80;
@@ -86,6 +86,8 @@ export function nameplate(p: Pen, r: number, t: number): void {
   p.rect(X(2.9), h * 0.7, h * 0.7, Math.max(h * 0.03, 0.8), 0, solid(green, 0.5 * fade(X(2.9))));
 }
 
+const ringColors = [mint, green, deep, green, 0x86efac, deep];
+
 export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const c = s / 2;
   const w = Math.max(s * 0.06, 1.5);
@@ -96,7 +98,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
       q.blob(c, c, c * 1.8, c * 1.8, 0x15803d, 0.45);
       q.blob(c, c, c * 1.4, c * 1.4, green, 0.08 + 0.06 * wave(t * 2));
     });
-    glowRing(p, c, c, rr, w, (u) => cycle([mint, green, deep, green, 0x86efac, deep], u - t * 0.08), 0.7);
+    glowRing(p, c, c, rr, w, ringColors, -t * 0.08, 0.7);
     p.add((q) => {
       dashes(q, c, c, rr + w * 1.7, 3, 0.7, t * 0.4, Math.max(w * 0.4, 0.7), green, 0.85);
       dashes(q, c, c, rr + w * 2.9, small ? 12 : 24, 0.35, -t * 0.25, Math.max(w * 0.5, 0.7), mint, 0.5);

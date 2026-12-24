@@ -1,4 +1,4 @@
-import { Pen, clamp, cycle, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
+import { Pen, clamp, hash, linear, polar, solid, wave, PI, TAU, type Pt, type Sprite } from '../pen';
 import { cardEdge, edgeSweep, glowRing, plate, shade, starfield, twinkles } from '../kit';
 
 const gold = 0xfcd34d;
@@ -94,7 +94,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     });
     p.stampAt(dial(p, 'astrolabio-mostrador', c + w * 3.3, small ? 30 : 60), c, c, 1, t * 0.06, 0.9);
     for (const [tilt, , color] of orbits) hoop(p, c, c, rx, ry, tilt, PI, TAU, width, color, 0.55);
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle(iris, u + t * 0.05), 0.9);
+    glowRing(p, c, c, c + w * 0.5, w, iris, t * 0.05, 0.9);
     return;
   }
   for (const [tilt, speed, color] of orbits) {

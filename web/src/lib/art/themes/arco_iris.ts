@@ -63,11 +63,13 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const w = Math.max(s * 0.085, 2);
   const small = s < 40;
   if (!front) {
+    const m = c + w * 2.6 + 1;
+    const wash = p.sprite('arco-iris-luz', m * 2, m * 2, (q) => q.conicRing(m, m, c + w * 0.5, w * 4.2, (u) => [cycle(bands, u), 1]));
     p.add((q) => {
       q.blob(c, c, c * 1.8, c * 1.8, 0x7c3aed, 0.35);
-      q.conicRing(c, c, c + w * 0.5, w * 4.2, (u) => [cycle(bands, u + t * 0.05), 0.1 + 0.04 * wave(t)]);
+      q.stampAt(wash, c, c, 1, -t * 0.05 * TAU, 0.1 + 0.04 * wave(t));
     });
-    glowRing(p, c, c, c + w * 0.5, w, (u) => cycle(bands, u + t * 0.05), 0.9);
+    glowRing(p, c, c, c + w * 0.5, w, bands, t * 0.05, 0.9);
     return;
   }
   const bob = Math.sin(t * 0.8) * s * 0.012;
