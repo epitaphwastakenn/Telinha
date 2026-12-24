@@ -27,7 +27,7 @@
   }}
   style="margin-top:4px;width:{size[0]}px;max-width:100%;aspect-ratio:{size[0]} / {size[1]};border-radius:{rad(8)}px;background:{rgba(p.glass_elevated)}"
 >
-  <img src={gif.url} alt="" loading="lazy" draggable="false" style="opacity:{loaded ? 1 : 0}" onload={() => (loaded = true)} />
+  <img src={gif.url} alt="" data-animated="true" loading="lazy" draggable="false" style="opacity:{loaded ? 1 : 0}" onload={() => (loaded = true)} />
   {#if !loaded}
     <div class="label" style="font-size:{ts(11)}px;color:{rgb(p.muted)}">GIF</div>
   {/if}

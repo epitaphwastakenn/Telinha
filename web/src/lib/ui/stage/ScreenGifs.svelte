@@ -155,7 +155,7 @@
         {@const at = place(gif.width, gif.height, gif.cover, gif.x, gif.y)}
         <div class="gif" use:playOnce={gif} style:left="{at.x}px" style:top="{at.y}px" style:width="{at.w}px" style:height="{at.h}px">
           {#if gif.plain}
-            <img src={gif.url} alt="" draggable="false" style="object-fit:{at.full ? 'cover' : 'fill'}" />
+            <img src={gif.url} alt="" data-animated="true" draggable="false" style="object-fit:{at.full ? 'cover' : 'fill'}" />
           {:else}
             <canvas style="object-fit:{at.full ? 'cover' : 'fill'}"></canvas>
           {/if}
@@ -178,7 +178,7 @@
           oncontextmenu={(e) => e.preventDefault()}
         >
           <div class="ghost" style="left:{ghost.x}px;top:{ghost.y}px;width:{ghost.w}px;height:{ghost.h}px;border-radius:{rad(6)}px;outline:2px dashed {rgb(p.accent)}">
-            {#if !previewOn}<img src={placing.preview} alt="" draggable="false" />{/if}
+            {#if !previewOn}<img src={placing.preview} alt="" data-animated="true" draggable="false" />{/if}
             <canvas class:on={previewOn} use:preview={{ url: placing.url, style }}></canvas>
           </div>
           <div class="hint" style="border-radius:{rad(999)}px;font-size:{ts(11.5)}px">

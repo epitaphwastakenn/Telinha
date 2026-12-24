@@ -123,6 +123,7 @@
         <img
           src={imageUrl(key)}
           alt=""
+          data-animated={image.animated ? 'true' : 'false'}
           draggable="false"
           decoding="async"
           style="opacity:{loaded ? 1 : 0}"
