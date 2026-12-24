@@ -41,6 +41,13 @@
     return isWindowPaused() || (typeof document !== 'undefined' && document.hidden);
   }
 
+  export function wipe(ctx: CanvasRenderingContext2D, pw: number, ph: number) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, pw, ph);
+  }
+
   const frameLimit = 32;
   const stillLimit = 48;
   let frameAt = NaN;
@@ -149,7 +156,7 @@
     const paint = (target: CanvasRenderingContext2D) => {
       target.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (kind === 'decoration') {
-        const pen = new Pen(target, w, h);
+        const pen = new Pen(target, w, h, dpr);
         pen.shift(size * MARGIN, size * MARGIN);
         if (mask) {
           paintDecoration(id, pen, false, size, at);
@@ -157,7 +164,7 @@
         }
         paintDecoration(id, pen, front, size, at);
       } else if (kind === 'nameplate') {
-        const pen = new Pen(target, w, h);
+        const pen = new Pen(target, w, h, dpr);
         if (flat) pen.flatBottom();
         paintNameplate(id, pen, radius, at);
       }
@@ -166,8 +173,7 @@
     if (key && !still) {
       const source = frameSource(key, at);
       if (source === canvas) return;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, pw, ph);
+      wipe(ctx, pw, ph);
       if (source && source.width === pw && source.height === ph) {
         ctx.drawImage(source, 0, 0);
         holding.set(canvas, `${key}@${at}`);
@@ -179,8 +185,7 @@
       return;
     }
     holding.delete(canvas);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
+    wipe(ctx, pw, ph);
     if (key) ctx.drawImage(stillFrame(key, pw, ph, paint), 0, 0);
     else paint(ctx);
     painted = true;

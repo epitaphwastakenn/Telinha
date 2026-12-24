@@ -7,7 +7,7 @@
   import { byTheme } from '../art/registry';
   import { baseOf } from '../art/variant';
   import { app } from '../state.svelte';
-  import { observeSize, observeVisible, canvasScale, holdFrame } from './ArtCanvas.svelte';
+  import { observeSize, observeVisible, canvasScale, holdFrame, wipe } from './ArtCanvas.svelte';
 
   let { id, radius = 0, t, front = false, enter = false, style = '' }: { id: string; radius?: number; t: number; front?: boolean; enter?: boolean; style?: string } = $props();
 
@@ -48,12 +48,11 @@
       canvas.height = ph;
     }
     const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pw, ph);
+    wipe(ctx, pw, ph);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const theme = findTheme(themeId);
     if (!theme || !(w >= 8 && h >= 8)) return;
-    const pen = new Pen(ctx, w, h);
+    const pen = new Pen(ctx, w, h, dpr);
     if (front) {
       pen.hue = theme.hue;
       const art = byTheme(themeId);
