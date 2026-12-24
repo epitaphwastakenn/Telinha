@@ -175,7 +175,10 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
     }
   });
   p.stampAt(cap, c, c);
-  p.placed(s * 0.96, s * 0.8, s * (small ? 0.012 : 0.0097), 0.14 + 0.06 * Math.sin(t * 1.7), snowman);
+  const unit = s * (small ? 0.012 : 0.0097);
+  const swing = 0.14 + 0.06 * Math.sin(t * 1.7);
+  if (s < 80) p.part(p.sprite('neve-boneco', unit * 30, unit * 46, (q) => q.placed(unit * 15, unit * 27, unit, 0, snowman), 2), [0, 0, unit * 30, unit * 46], [unit * 15, unit * 27], s * 0.96, s * 0.8, 1, 1, swing);
+  else p.placed(s * 0.96, s * 0.8, unit, swing, snowman);
   if (!small) crystal(p, s * 0.02, s * 0.81, s * 0.12, t * 0.3, 0.95);
   p.translated(-s * 0.4, -s * 0.4, (q) => snow(q, small ? 3 : 8, 40, t, s * 1.8, s * 1.8, Math.max(s * 0.014, 0.6), 0.2, 0.9));
   twinkles(p, small ? 1 : 3, (i, n) => polar(c, c, -PI * (0.2 + hash(i * 3 + n, 5) * 0.6), c * (1.15 + hash(n + i, 6) * 0.2)), s * (small ? 0.16 : 0.1), 50, t, 0xffffff, 0.6);
