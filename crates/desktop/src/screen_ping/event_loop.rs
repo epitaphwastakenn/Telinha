@@ -10,7 +10,7 @@ use super::raster::{BadgeSprite, blit_sprite};
 use super::reaction::{
     ActiveReaction, REACTION_BOX_H, REACTION_BOX_W, REACTION_DURATION, paint_reactions_frame,
 };
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::thread;
@@ -49,6 +49,8 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
         let mut gifs = GifState { active: Vec::new(), cache: Vec::new(), loading: HashSet::new(), tx: tx_bg.clone() };
         let mut cache = BadgeCache::new(tx_bg);
 
+        let mut now = Instant::now();
+
         loop {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).into() {
@@ -56,64 +58,18 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 DispatchMessageW(&msg);
             }
 
-            if active_pings.is_empty()
-                && active_lasers.is_empty()
-                && active_reactions.is_empty()
-                && !gifs.playing()
-                && draw_dirty_rect.is_none()
-                && !draw_cleared_all
-            {
-                for c in &mut ping_canvases {
-                    c.hide();
-                }
-                for (c, _) in &mut laser_canvases {
-                    c.hide();
-                }
-                if let Some(rc) = &mut reaction_canvas {
-                    rc.hide();
-                }
-                if active_strokes.is_empty() {
-                    if let Some(dc) = &mut draw_canvas {
-                        dc.hide();
-                    }
-                    match rx.recv() {
-                        Ok(cmd) => apply_command(
-                            cmd,
-                            &mut active_pings,
-                            &mut active_lasers,
-                            &mut active_strokes,
-                            &mut active_reactions,
-                            &mut emoji_sprites,
-                            &mut reaction_seq,
-                            &mut draw_dirty_rect,
-                            &mut draw_cleared_all,
-                            &mut cache,
-                            &mut gifs,
-                        ),
-                        Err(_) => break,
-                    }
-                } else {
-                    match rx.recv_timeout(Duration::from_millis(200)) {
-                        Ok(cmd) => apply_command(
-                            cmd,
-                            &mut active_pings,
-                            &mut active_lasers,
-                            &mut active_strokes,
-                            &mut active_reactions,
-                            &mut emoji_sprites,
-                            &mut reaction_seq,
-                            &mut draw_dirty_rect,
-                            &mut draw_cleared_all,
-                            &mut cache,
-                            &mut gifs,
-                        ),
-                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            }
-
-            while let Ok(cmd) = rx.try_recv() {
+            let animating = !active_pings.is_empty() || !active_lasers.is_empty() || !active_reactions.is_empty();
+            let pause = if animating {
+                Some(Duration::ZERO)
+            } else {
+                gifs.rest(now).or_else(|| (!active_strokes.is_empty()).then_some(Duration::from_millis(200)))
+            };
+            let first = match pause.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |pause| rx.recv_timeout(pause)) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            for cmd in first.into_iter().chain(rx.try_iter()) {
                 apply_command(
                     cmd,
                     &mut active_pings,
@@ -172,7 +128,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 }
             }
 
-            let now = Instant::now();
+            now = Instant::now();
 
             // 1. Update Ping windows
             active_pings.retain(|p| now.duration_since(p.started).as_secs_f32() < p.duration);
@@ -308,11 +264,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 }
             }
 
-            if !active_pings.is_empty()
-                || !active_lasers.is_empty()
-                || !active_reactions.is_empty()
-                || gifs.playing()
-            {
+            if !active_pings.is_empty() || !active_lasers.is_empty() || !active_reactions.is_empty() {
                 thread::sleep(Duration::from_millis(14));
             }
         }

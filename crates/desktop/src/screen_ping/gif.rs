@@ -4,7 +4,7 @@ use crossbeam_channel::Sender;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(super) struct GifFrames {
     pub(super) width: usize,
@@ -47,6 +47,20 @@ pub(super) struct ActiveGif {
     pub(super) painted: Option<usize>,
 }
 
+impl ActiveGif {
+    fn rest(&self, now: Instant) -> Option<f32> {
+        let (frames, started) = (self.frames.as_ref()?, self.started?);
+        let elapsed = now.duration_since(started).as_secs_f32();
+        let left = self.duration - elapsed;
+        if elapsed < 0.12 || left < 0.2 {
+            return Some(0.014);
+        }
+        let index = frames.index_at(elapsed * self.speed);
+        let change = if index + 1 < frames.frames.len() { frames.ends[index] / self.speed - elapsed } else { left };
+        Some(change.min(left - 0.2).max(0.0) + 0.0005)
+    }
+}
+
 pub(super) struct GifState {
     pub(super) active: Vec<ActiveGif>,
     pub(super) cache: Vec<(String, Arc<GifFrames>)>,
@@ -55,8 +69,9 @@ pub(super) struct GifState {
 }
 
 impl GifState {
-    pub(super) fn playing(&self) -> bool {
-        self.active.iter().any(|gif| gif.frames.is_some())
+    pub(super) fn rest(&self, now: Instant) -> Option<Duration> {
+        let rest = self.active.iter().filter_map(|gif| gif.rest(now)).min_by(f32::total_cmp)?;
+        Some((now + Duration::from_secs_f32(rest)).saturating_duration_since(Instant::now()))
     }
 }
 
@@ -200,6 +215,23 @@ mod tests {
         let (x, y, w, h, crop) = gif_placement(1920, 1080, 400, 400, 1.0, (0.2, 0.9));
         assert_eq!((x, y, w, h), (0, 0, 1920, 1080));
         assert!((crop.0).abs() < 0.01 && (crop.1 - 87.5).abs() < 0.01 && (crop.2 - 400.0).abs() < 0.01 && (crop.3 - 225.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_gif_rests_until_its_next_frame_or_fade_step() {
+        let now = Instant::now();
+        let frames = Arc::new(GifFrames { width: 1, height: 1, frames: vec![vec![0]; 3], ends: vec![0.5, 1.0, 1.5] });
+        let mut gif = ActiveGif { monitor: 0, user_id: String::new(), display_name: String::new(), avatar_version: 0, color: 0, show_label: false, key: String::new(), cover: 0.5, x: 0.5, y: 0.5, seconds: 5.0, speed: 1.0, duration: 1.5, requested: now, started: Some(now), frames: Some(frames), canvas: None, painted: None };
+        let rest = |gif: &ActiveGif, ms: u64| gif.rest(now + Duration::from_millis(ms)).unwrap();
+        assert!((rest(&gif, 50) - 0.014).abs() < 0.0001);
+        assert!((rest(&gif, 200) - 0.3).abs() < 0.001);
+        assert!((rest(&gif, 700) - 0.3).abs() < 0.001);
+        assert!((rest(&gif, 1100) - 0.2).abs() < 0.001);
+        assert!((rest(&gif, 1400) - 0.014).abs() < 0.0001);
+        gif.speed = 2.0;
+        assert!((rest(&gif, 200) - 0.05).abs() < 0.001);
+        gif.frames = None;
+        assert!(gif.rest(now).is_none());
     }
 
     #[test]
