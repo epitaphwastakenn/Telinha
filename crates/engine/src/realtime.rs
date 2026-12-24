@@ -14,7 +14,7 @@ use webrtc::{
         media_engine::MediaEngine, setting_engine::SettingEngine,
     },
     ice_transport::ice_server::RTCIceServer,
-    interceptor::registry::Registry,
+    interceptor::{nack::responder::Responder, registry::Registry, report::sender::SenderReport},
     media::{Sample, io::sample_builder::SampleBuilder},
     peer_connection::{
         RTCPeerConnection, configuration::RTCConfiguration,
@@ -41,10 +41,15 @@ fn rtc_runtime() -> Result<Runtime> {
         .build()?)
 }
 
-fn build_api() -> Result<API> {
+fn build_api(sending: bool) -> Result<API> {
     let mut media = MediaEngine::default();
     media.register_default_codecs()?;
-    let registry = register_default_interceptors(Registry::new(), &mut media)?;
+    let mut registry = register_default_interceptors(Registry::new(), &mut media)?;
+    if sending {
+        registry = Registry::new();
+        registry.add(Box::new(Responder::builder().with_log2_size(11)));
+        registry.add(Box::new(SenderReport::builder()));
+    }
     // Link-local and loopback addresses can never reach the SFU; every extra host
     // candidate is another pair ICE has to try before connecting.
     let mut settings = SettingEngine::default();
@@ -212,7 +217,7 @@ impl Publisher {
         let low_keyframe_flag = low_keyframe_wanted.clone();
         let (peer, video_sender, audio_sender, session_id, video_track, audio_name, mids, low_sender, low_layer) = runtime
             .block_on(async move {
-                let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+                let peer = Arc::new(build_api(true)?.new_peer_connection(rtc_config()).await?);
                 let track = h264_track("screen");
                 let transceiver = peer
                     .add_transceiver_from_track(
@@ -500,7 +505,7 @@ async fn connect_video(
     feed: VideoFeed,
     low: bool,
 ) -> Result<VideoLink> {
-    let peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+    let peer = Arc::new(build_api(false)?.new_peer_connection(rtc_config()).await?);
     let peer_weak = Arc::downgrade(&peer);
     let track_feed = feed.clone();
     let id = feed.links.fetch_add(1, Ordering::Relaxed) + 1;
@@ -901,7 +906,7 @@ async fn connect_audio(
     publisher_id: String,
     audio_tx: crossbeam_channel::Sender<AudioPacket>,
 ) -> Result<Option<AudioLink>> {
-    let audio_peer = Arc::new(build_api()?.new_peer_connection(rtc_config()).await?);
+    let audio_peer = Arc::new(build_api(false)?.new_peer_connection(rtc_config()).await?);
     audio_peer.on_track(Box::new(move |track, _, _| {
         let audio_tx = audio_tx.clone();
         Box::pin(async move {
