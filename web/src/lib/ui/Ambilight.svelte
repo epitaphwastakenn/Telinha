@@ -43,7 +43,7 @@
       canvas.width = w;
       canvas.height = h;
     }
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const [sx, sy] = [w / own.w, h / own.h];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
