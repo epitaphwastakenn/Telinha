@@ -186,7 +186,7 @@ function tick(now: number) {
   }
   // Looping decorative motion is capped at 30 fps (the GPUI app's `AMBIENT`), and
   // completely paused while the window is hidden/away or motion is turned off.
-  if (ambientActive() && (wanted || now - lastAmbient >= 32)) {
+  if (ambientActive() && now - lastAmbient >= 32) {
     lastAmbient = now;
     clock.t = (now - epoch) / 1000;
   }
