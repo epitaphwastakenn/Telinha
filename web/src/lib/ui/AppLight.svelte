@@ -9,7 +9,7 @@
 
   const lightFps = 15;
   const canvasSide = 320;
-  const spriteSide = 256;
+  const spriteSide = 128;
   const sprites = new Map<number, OffscreenCanvas>();
   let canvas = $state<HTMLCanvasElement>();
   const p = $derived(app.palette);
@@ -17,11 +17,13 @@
   const wave = (x: number) => Math.sin(x) * 0.5 + 0.5;
   const still = $derived(s.still_art || s.motion === 0);
 
-  useClockWhen(() => s.ambient && !still && !app.layout.mobile);
+  const seen = $derived(!app.window.fullscreen && !stage.controls.cinemaActive());
+  useClockWhen(() => s.ambient && !still && !app.layout.mobile && seen);
 
   const beat = $derived(still || app.layout.mobile ? 0 : Math.floor(clock.t * lightFps) / lightFps);
 
   const lights = $derived.by(() => {
+    if (!seen) return [];
     const strength = [0.5, 0.5, 0.8, 1.15][Math.min(s.ambient_level, 3)];
     const live = app.rooms.framesLive || app.rooms.sharing;
     const t = calm() ? beat * 0.5 : beat;
@@ -46,7 +48,8 @@
     });
   });
 
-  function sprite(color: number): OffscreenCanvas {
+  function sprite(exact: number): OffscreenCanvas {
+    const color = exact & 0xfcfcfc;
     const cached = sprites.get(color);
     if (cached) return cached;
     if (sprites.size >= 24) sprites.clear();
