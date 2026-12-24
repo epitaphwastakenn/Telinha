@@ -1,5 +1,5 @@
 import { Pen, clamp, hash, linear, mix, polar, radial, solid, wave, PI, TAU, type Paint, type Pt, type Shape } from '../pen';
-import { cardEdge, cloud, edgeSweep, fadeLeft, glowRing, meteor, reveal, starfield, twinkles } from '../kit';
+import { cardEdge, cloud, edgeSweep, fadeLeft, glowRing, meteor, reveal, spun, starfield, twinkles } from '../kit';
 
 const open = 0.32;
 const tilt = -0.34;
@@ -190,7 +190,9 @@ export function decoration(p: Pen, front: boolean, s: number, t: number): void {
   const head = -t * 0.8;
   const orbit = c + w * 2.1;
   p.add((q) => {
-    q.trail(c, c, orbit, head, -1.5, Math.max(w * 0.5, 1), 0xc4b5fd, 0.85);
+    const thick = Math.max(w * 0.5, 1);
+    if (s < 80) spun(q, 'galaxia-rastro', c, c, orbit + thick + 1, head, (z, m) => z.add(() => z.trail(m, m, orbit, 0, -1.5, thick, 0xc4b5fd, 0.85)));
+    else q.trail(c, c, orbit, head, -1.5, thick, 0xc4b5fd, 0.85);
     const [hx, hy] = polar(c, c, head, orbit);
     q.glow(hx, hy, w * 1.5, 0xe9d5ff, 0.9);
     q.circle(hx, hy, Math.max(w * 0.26, 0.6), solid(0xffffff, 1));
