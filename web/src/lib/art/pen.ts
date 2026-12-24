@@ -285,6 +285,10 @@ const GLOW_SIGMA = 0.38;
 const GLOW_REACH = GLOW_CORE + 3 * GLOW_SIGMA;
 const glowSize = 64;
 const glowProfile = [0.504, 0.4923, 0.4585, 0.4071, 0.3442, 0.2768, 0.2115, 0.1533, 0.1053, 0.0684, 0.042, 0.0243, 0.0133, 0.0068, 0.0033, 0.0015, 0];
+const blobSize = 129;
+const blobLimit = 96;
+const blobReach = blobSize / (blobSize - 1);
+const blobProfile = [[0, 1], [0.45, 0.5], [1, 0]];
 const lightLimit = 320;
 
 interface Light {
@@ -293,6 +297,7 @@ interface Light {
 }
 
 const glowSprites = new Map<number, Light>();
+const blobSprites = new Map<number, Light>();
 
 function lightSprite(lights: Map<number, Light>, key: number, size: number, paint: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   const cached = lights.get(key);
@@ -328,6 +333,16 @@ function glowSprite(color: number): HTMLCanvasElement {
   });
 }
 
+function blobSprite(color: number): HTMLCanvasElement {
+  return lightSprite(blobSprites, color & 0xffffff, blobSize, (ctx) => {
+    const half = blobSize / 2;
+    const gradient = ctx.createRadialGradient(half, half, 0, half, half, half - 0.5);
+    for (const [at, alpha] of blobProfile) gradient.addColorStop(at, rgbaOf(color, alpha));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, blobSize, blobSize);
+  });
+}
+
 let edge = new Float64Array(1024);
 
 function edgeRoom(size: number): Float64Array {
@@ -352,6 +367,7 @@ export class Pen {
   private level = 1;
   private setBlend: GlobalCompositeOperation = 'source-over';
   private setLevel = 1;
+  private exact = false;
   private cap: CanvasLineCap;
   private join: CanvasLineJoin;
 
@@ -558,6 +574,7 @@ export class Pen {
     const ctx = canvas.getContext('2d')!;
     ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
     const pen = new Pen(ctx, w, h, pw / w, ph / h);
+    pen.exact = true;
     pen.flat = this.flat;
     pen.hue = this.hue;
     draw(pen);
@@ -620,8 +637,30 @@ export class Pen {
   }
 
   blob(cx: number, cy: number, rx: number, ry: number, color: number, alpha: number, rot = 0) {
-    if (!shows(alpha) || !(rx > 0 && ry > 0)) return;
-    this.placed(cx, cy, rx, rot, (p) => p.fill((s) => s.circle(0, 0, 1), radial(0.5, 0.5, 1, [[0, color, alpha], [0.45, color, alpha * 0.5], [1, color, 0]])), ry);
+    if (!shows(alpha) || !(rx > 0 && ry > 0) || !Number.isFinite(cx + cy + rx + ry + rot)) return;
+    if (this.exact || Math.max(rx, ry) * this.pixels() > blobLimit) {
+      this.placed(cx, cy, rx, rot, (p) => p.fill((s) => s.circle(0, 0, 1), radial(0.5, 0.5, 1, [[0, color, alpha], [0.45, color, alpha * 0.5], [1, color, 0]])), ry);
+      return;
+    }
+    const sprite = blobSprite(this.hue ? hueShift(color, this.hue) : color);
+    const strength = clamp(alpha, 0, 1);
+    const level = this.level * ((Math.trunc(strength * 255) + Math.trunc(strength * 127.5) * 2) / 510);
+    const [X, Y] = [cx + this.ox, cy + this.oy];
+    const [reachX, reachY] = [rx * blobReach, ry * blobReach];
+    if (rot === 0) {
+      this.ready(level).drawImage(sprite, X - reachX, Y - reachY, reachX * 2, reachY * 2);
+      return;
+    }
+    const { a, b, c, d, e, f } = this;
+    this.turn(X, Y, 1, 1, rot);
+    this.ready(level).drawImage(sprite, -reachX, -reachY, reachX * 2, reachY * 2);
+    this.a = a;
+    this.b = b;
+    this.c = c;
+    this.d = d;
+    this.e = e;
+    this.f = f;
+    this.moved = true;
   }
 
   glint(cx: number, cy: number, r: number, color: number, alpha: number, rot = 0) {
