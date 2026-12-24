@@ -50,7 +50,35 @@ pub fn set_minimized(app: &AppHandle, next: bool) {
     let streams = app.state::<std::sync::Arc<crate::stream::Streams>>();
     if streams.minimized.swap(next, std::sync::atomic::Ordering::Relaxed) != next {
         let _ = app.emit_to("main", "window-minimized", next);
+        #[cfg(windows)]
+        rest_page(app, next, 5);
     }
+}
+
+#[cfg(windows)]
+fn rest_page(app: &AppHandle, rest: bool, after: u64) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TURN: AtomicU64 = AtomicU64::new(0);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
+    if !rest {
+        return show_page(app, true);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(after));
+        if TURN.load(Ordering::Relaxed) == turn {
+            show_page(&app, false);
+        }
+    });
+}
+
+#[cfg(windows)]
+fn show_page(app: &AppHandle, visible: bool) {
+    use tauri::Manager;
+    let Some(main) = app.get_webview_window("main") else { return };
+    let _ = main.with_webview(move |webview| {
+        let _ = unsafe { webview.controller().SetIsVisible(visible) };
+    });
 }
 
 /// Whether the phone layout is shown (see `AppInfo::mobile`).
@@ -104,6 +132,11 @@ pub fn open_main(app: &AppHandle) -> tauri::Result<()> {
     if !std::env::args().any(|arg| arg == "--tray") {
         window.show()?;
         let _ = window.set_focus();
+    } else {
+        use tauri::Manager;
+        app.state::<std::sync::Arc<crate::stream::Streams>>().minimized.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(windows)]
+        rest_page(app, true, 30);
     }
     Ok(())
 }
