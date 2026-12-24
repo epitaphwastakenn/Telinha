@@ -156,7 +156,7 @@ impl GpuScaler {
             _bitfield: 1 << 2 | 1 << 4,
         };
         unsafe {
-            video_ctx.VideoProcessorSetStreamColorSpace(&processor, 0, &rgb_full);
+            video_ctx.VideoProcessorSetStreamColorSpace(&processor, 0, if src_format == DXGI_FORMAT_NV12 { &yuv_709 } else { &rgb_full });
             video_ctx.VideoProcessorSetOutputColorSpace(&processor, &yuv_709);
             video_ctx.VideoProcessorSetStreamFrameFormat(
                 &processor,
@@ -376,4 +376,32 @@ pub fn copy_bgra(
     }
     unsafe { ctx.Unmap(staging, 0) };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+
+    #[test]
+    fn the_light_layer_keeps_the_colors() {
+        let (mut device, mut context) = (None, None);
+        let made = unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)) };
+        let (true, Some(device), Some(context)) = (made.is_ok(), device, context) else { return };
+        for color in [[0u8, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255], [40, 160, 220, 255], [255, 255, 255, 255]] {
+            let source = tex2d(&device, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32, 0).unwrap();
+            unsafe { context.UpdateSubresource(&source, 0, None, color.repeat(640 * 360).as_ptr().cast(), 640 * 4, 0) };
+            let Ok(mut main) = GpuScaler::new(&device, &context, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM, 640, 360) else { return };
+            let main = main.blit(&source).unwrap();
+            let low = GpuScaler::new(&device, &context, 640, 360, DXGI_FORMAT_NV12, 320, 180).unwrap().blit(&main).unwrap();
+            let sample = |texture: &ID3D11Texture2D, w: u32, h: u32| {
+                let (mut staging, mut bytes) = (None, Vec::new());
+                copy_nv12(&device, &context, texture, w, h, &mut staging, &mut bytes).unwrap();
+                let (luma, chroma) = ((w * h / 2 + w / 2) as usize, (w * h + w * h / 4 + w / 2) as usize & !1);
+                [bytes[luma], bytes[chroma], bytes[chroma + 1]]
+            };
+            let (before, after) = (sample(&main, 640, 360), sample(&low, 320, 180));
+            assert!(before.iter().zip(after).all(|(a, b)| a.abs_diff(b) <= 2), "{color:?}: {before:?} virou {after:?}");
+        }
+    }
 }
