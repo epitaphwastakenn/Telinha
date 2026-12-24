@@ -162,7 +162,7 @@ pub fn share_start(
                 let mut windows = 0u32;
                 let mut stage_gate = Gate::new(false);
                 let mut pip_gate = Gate::new(false);
-                let mut calm = 0u32;
+                let (mut calm, mut mute) = (0u32, 0u32);
                 loop {
                     let fresh = crossbeam_channel::select! {
                         recv(stop_rx) -> _ => break,
@@ -266,6 +266,7 @@ pub fn share_start(
                             Ok(frame) => Some(frame),
                             Err(_) => {
                                 encoder = None;
+                                low_encoder = None;
                                 last = None;
                                 force_idr = true;
                                 let mut restarted = capture::start_pipeline(monitor, fps, (width, height));
@@ -326,18 +327,21 @@ pub fn share_start(
                             }
                             encoded => encoded?,
                         };
-                        if let Some(bps) = guard.observe(encoded.iter().map(Vec::len).sum()) {
+                        let rate = guard.observe(encoded.iter().map(Vec::len).sum());
+                        mute = if encoded.is_empty() { mute + 1 } else { 0 };
+                        if mute > fps * 2 && encoder.is_hardware() || rate.is_some() && guard.tripped() && !software {
+                            stream_log(&format!("{} gerou {:.1} Mbps em {mute} quadros vazios (limite {} kbps): trocando para OpenH264", encoder.describe(), rate.unwrap_or(0.) / 1e6, bitrate(width, height, fps, quality)));
+                            software = true;
+                            mute = 0;
+                            low_encoder = None;
+                            *encoder = sealscreen_engine::codec::H264Encoder::software(fps, bitrate(width, height, fps, quality))
+                                .context("falha ao iniciar encoder H.264")?;
+                            encoder.force_keyframe();
+                            guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
+                            continue;
+                        }
+                        if let Some(bps) = rate {
                             windows += 1;
-                            if guard.tripped() && !software {
-                                stream_log(&format!("{} gerou {:.1} Mbps (limite {} kbps): trocando para OpenH264", encoder.describe(), bps / 1e6, bitrate(width, height, fps, quality)));
-                                software = true;
-                                low_encoder = None;
-                                *encoder = sealscreen_engine::codec::H264Encoder::software(fps, bitrate(width, height, fps, quality))
-                                    .context("falha ao iniciar encoder H.264")?;
-                                encoder.force_keyframe();
-                                guard = sealscreen_engine::codec::RateGuard::new(bitrate(width, height, fps, quality));
-                                continue;
-                            }
                             if windows % 15 == 1 {
                                 stream_log(&format!("enviando {:.2} Mbps ({})", bps / 1e6, encoder.describe()));
                             }

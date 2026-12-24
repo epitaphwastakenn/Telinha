@@ -12,6 +12,7 @@ pub struct LowEncoder {
     every: u32,
     count: u32,
     behind: bool,
+    mute: u32,
 }
 
 impl LowEncoder {
@@ -20,7 +21,7 @@ impl LowEncoder {
         let hardware = device.and_then(|device| H264Encoder::hardware(size.width, size.height, size.fps, size.bitrate_kbps, &device).ok());
         let mut encoder = hardware.map_or_else(|| H264Encoder::software(size.fps, size.bitrate_kbps), Ok)?;
         encoder.force_keyframe();
-        Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0, behind: false })
+        Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0, behind: false, mute: 0 })
     }
 
     pub fn size(&self) -> LowSpec {
@@ -36,6 +37,7 @@ impl LowEncoder {
         self.encoder = H264Encoder::software(self.size.fps, self.size.bitrate_kbps)?;
         self.encoder.force_keyframe();
         self.guard = RateGuard::new(self.size.bitrate_kbps);
+        self.mute = 0;
         Ok(())
     }
 
@@ -88,7 +90,8 @@ impl LowEncoder {
             encoded => encoded?,
         };
         self.guard.observe(encoded.iter().map(Vec::len).sum());
-        if self.guard.tripped() && self.encoder.is_hardware() {
+        self.mute = if encoded.is_empty() { self.mute + 1 } else { 0 };
+        if (self.guard.tripped() || self.mute > self.size.fps * 2) && self.encoder.is_hardware() {
             self.fall_back()?;
         }
         Ok(encoded)
