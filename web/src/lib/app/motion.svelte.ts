@@ -23,7 +23,7 @@ export class MotionStore {
   /** Follows the mouse for the photo's drift (`track_parallax`). */
   trackParallax(x: number, y: number) {
     const b = this.app.settings.backdrop;
-    if (!b || !b.parallax || !this.app.window.active || this.app.window.fullscreen) return;
+    if (!b || !b.parallax || this.app.window.fullscreen) return;
     // Where the mouse is, -1 to 1 across the window.
     const target: [number, number] = [
       Math.min(1, Math.max(-1, (x / Math.max(this.app.layout.viewportW, 1)) * 2 - 1)),
