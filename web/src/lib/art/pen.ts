@@ -54,6 +54,16 @@ export function circlePoints(cx: number, cy: number, r: number, n: number): Pt[]
   return out;
 }
 
+export function arcPoints(cx: number, cy: number, r: number, from: number, to: number): Pt[] {
+  const steps = clamp(Math.ceil((Math.abs(to - from) * r) / 2.5), 3, 120);
+  const points: Pt[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = from + ((to - from) * i) / steps;
+    points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return points;
+}
+
 /** Whether a color this transparent changes any pixel. */
 export function shows(alpha: number): boolean {
   return alpha * 255 >= 0.5;
@@ -311,9 +321,8 @@ function lightSprite(lights: Map<number, Light>, key: number, size: number, pain
     for (const [k, light] of lights) if (light.used < used) [oldest, used] = [k, light.used];
     lights.delete(oldest);
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  paint(canvas.getContext('2d')!);
+  const [canvas, ctx] = blank(size, size);
+  paint(ctx);
   lights.set(key, { canvas, used: moment });
   return canvas;
 }
@@ -343,6 +352,13 @@ function blobSprite(color: number): HTMLCanvasElement {
   });
 }
 
+function blank(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return [canvas, canvas.getContext('2d')!];
+}
+
 let edge = new Float64Array(1024);
 
 function edgeRoom(size: number): Float64Array {
@@ -362,6 +378,10 @@ export class Pen {
   private d = 1;
   private e = 0;
   private f = 0;
+  private x0 = 0;
+  private y0 = 0;
+  private x1 = 0;
+  private y1 = 0;
   private moved = false;
   private blend: GlobalCompositeOperation = 'source-over';
   private level = 1;
@@ -474,7 +494,7 @@ export class Pen {
     return g;
   }
 
-  private pixels(): number {
+  private get scale(): number {
     return Math.sqrt(this.a * this.a + this.b * this.b) || 1;
   }
 
@@ -488,7 +508,7 @@ export class Pen {
     else {
       this.apart((ctx) => {
         ctx.shadowColor = this.css(shadow[0], shadow[1]);
-        ctx.shadowBlur = shadow[2] * this.pixels();
+        ctx.shadowBlur = shadow[2] * this.scale;
         draw(this);
       });
     }
@@ -562,21 +582,16 @@ export class Pen {
 
   sprite(key: string, w: number, h: number, draw: (p: Pen) => void, quality = 1): Sprite | undefined {
     if (!Number.isFinite(w + h) || !(w > 0 && h > 0)) return undefined;
-    const k = this.pixels() * quality;
+    const k = this.scale * quality;
     const [pw, ph] = [Math.ceil(w * k), Math.ceil(h * k)];
     if (pw * ph > 3_000_000) return undefined;
     const [wide, tall] = [Math.round(w * 4), Math.round(h * 4)];
     const cached = sprites.find(key, wide, tall, pw, ph, this.hue, moment);
     if (cached) return cached;
-    const canvas = document.createElement('canvas');
-    canvas.width = pw;
-    canvas.height = ph;
-    const ctx = canvas.getContext('2d')!;
+    const [canvas, ctx] = blank(pw, ph);
     ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
     const pen = new Pen(ctx, w, h, pw / w, ph / h);
-    pen.exact = true;
-    pen.flat = this.flat;
-    pen.hue = this.hue;
+    this.lend(pen);
     draw(pen);
     const made = { canvas, w, h };
     sprites.keep(key, wide, tall, pw, ph, this.hue, moment, made);
@@ -585,7 +600,7 @@ export class Pen {
   }
 
   sheet(key: string, w: number, h: number, draw: (p: Pen) => void, quality = 1): Sprite | undefined {
-    const k = this.pixels();
+    const k = this.scale;
     return this.sprite(key, w, h, draw, Math.min(quality, Math.sqrt(sheetBudget / Math.max(w * h * k * k, 1))));
   }
 
@@ -613,6 +628,57 @@ export class Pen {
     this.moved = true;
   }
 
+  part(sprite: Sprite | undefined, [x, y, w, h]: [number, number, number, number], [ax, ay]: Pt, cx: number, cy: number, scaleX = 1, scaleY = scaleX, rot = 0, alpha = 1) {
+    if (!sprite || !shows(alpha) || !Number.isFinite(cx + cy + scaleX + scaleY + rot) || scaleX === 0 || scaleY === 0) return;
+    const { canvas } = sprite;
+    const [kx, ky] = [canvas.width / sprite.w, canvas.height / sprite.h];
+    const { a, b, c, d, e, f } = this;
+    this.turn(cx + this.ox, cy + this.oy, scaleX, scaleY, rot);
+    this.ready(this.level * clamp(alpha, 0, 1)).drawImage(canvas, x * kx, y * ky, w * kx, h * ky, x - ax, y - ay, w, h);
+    this.a = a;
+    this.b = b;
+    this.c = c;
+    this.d = d;
+    this.e = e;
+    this.f = f;
+    this.moved = true;
+  }
+
+  still(key: string, x: number, y: number, w: number, h: number, draw: (p: Pen) => void, alpha = 1) {
+    if (!shows(alpha) || !(w > 0 && h > 0) || !Number.isFinite(x + y)) return;
+    const { a, b, c, d, e, f, ox, oy } = this;
+    const [left, top] = [e + a * (x + ox), f + a * (y + oy)];
+    const [px, py] = [Math.floor(left + 0.01), Math.floor(top + 0.01)];
+    const [pw, ph] = [Math.ceil(left + w * a - 0.01) - px, Math.ceil(top + h * a - 0.01) - py];
+    if (this.exact || b !== 0 || c !== 0 || a !== d || !(a > 0) || pw * ph > 3_000_000) {
+      this.layer({ alpha }, draw);
+      return;
+    }
+    const [wide, tall] = [Math.round(w * 4) * 64 + Math.round((left - px) * 32), Math.round(h * 4) * 64 + Math.round((top - py) * 32)];
+    let made = sprites.find(key, wide, tall, pw, ph, this.hue, moment);
+    if (!made) {
+      const [canvas, ctx] = blank(pw, ph);
+      const pen = new Pen(ctx, this.w, this.h, a);
+      pen.e = e - px;
+      pen.f = f - py;
+      pen.ox = ox;
+      pen.oy = oy;
+      pen.moved = true;
+      this.lend(pen);
+      draw(pen);
+      made = { canvas, w: pw / a, h: ph / a };
+      sprites.keep(key, wide, tall, pw, ph, this.hue, moment, made);
+      watchIdle();
+    }
+    this.ready(this.level * clamp(alpha, 0, 1)).drawImage(made.canvas, (px - e) / a, (py - f) / a, pw / a, ph / a);
+  }
+
+  private lend(pen: Pen) {
+    pen.exact = true;
+    pen.flat = this.flat;
+    pen.hue = this.hue;
+  }
+
   punch(size: number, shape: OffscreenCanvas | null) {
     const edge = shape ? 0.35 : 0.75;
     const reach = size - edge * 2;
@@ -638,7 +704,7 @@ export class Pen {
 
   blob(cx: number, cy: number, rx: number, ry: number, color: number, alpha: number, rot = 0) {
     if (!shows(alpha) || !(rx > 0 && ry > 0) || !Number.isFinite(cx + cy + rx + ry + rot)) return;
-    if (this.exact || Math.max(rx, ry) * this.pixels() > blobLimit) {
+    if (this.exact || Math.max(rx, ry) * this.scale > blobLimit) {
       this.placed(cx, cy, rx, rot, (p) => p.fill((s) => s.circle(0, 0, 1), radial(0.5, 0.5, 1, [[0, color, alpha], [0.45, color, alpha * 0.5], [1, color, 0]])), ry);
       return;
     }
@@ -712,6 +778,46 @@ export class Pen {
     ctx.beginPath();
     ctx.roundRect(X, Y, w, h, r);
     ctx.fill();
+  }
+
+  dots(list: [number, number, number][], color: number, alpha: number) {
+    if (!shows(alpha)) return;
+    const ctx = this.ready();
+    ctx.beginPath();
+    for (const [x, y, r] of list) if (r > 0 && Number.isFinite(x + y)) ctx.roundRect(x - r + this.ox, y - r + this.oy, r * 2, r * 2, r);
+    ctx.fillStyle = this.css(color, alpha);
+    ctx.fill();
+  }
+
+  glares(rows: [number, number, number, number, number][], bg: Paint) {
+    const paint = this.style(bg, -1, 0, 1, 0);
+    const { a, b, c, d, e, f } = this;
+    for (const [x, y, half, h, alpha] of rows) {
+      if (!(half > 0 && h > 0 && Number.isFinite(x + y)) || !shows(alpha)) continue;
+      this.turn(x + this.ox, y + this.oy, half, 1, 0);
+      const ctx = this.ready(this.level * clamp(alpha, 0, 1));
+      ctx.fillStyle = paint;
+      ctx.fillRect(-1, 0, 2, h);
+      this.a = a;
+      this.b = b;
+      this.c = c;
+      this.d = d;
+      this.e = e;
+      this.f = f;
+      this.moved = true;
+    }
+  }
+
+  bars(x: number, w: number, rows: [number, number, number][], bg: Paint) {
+    if (!(w > 0) || !Number.isFinite(x)) return;
+    const X = x + this.ox;
+    const paint = this.style(bg, X, 0, X + w, 0);
+    for (const [y, h, alpha] of rows) {
+      if (!(h > 0 && Number.isFinite(y)) || !shows(alpha)) continue;
+      const ctx = this.ready(this.level * clamp(alpha, 0, 1));
+      ctx.fillStyle = paint;
+      ctx.fillRect(X, y + this.oy, w, h);
+    }
   }
 
   /** The whole area, rounded by `radius` like `band` clips. */
@@ -796,16 +902,44 @@ export class Pen {
   }
 
   private stroke(points: Pt[], width: number, cap: CanvasLineCap, bg: Paint) {
+    if (!(width > 0) || !shows(bg.alpha) || !this.trace(points)) return;
+    this.strokePath(this.x0, this.y0, this.x1, this.y1, width, cap, bg);
+  }
+
+  strokes(points: Pt[], layers: [number, Paint, GlobalCompositeOperation?][]) {
+    if (!this.trace(points)) return;
+    const blend = this.blend;
+    for (const [width, bg, own] of layers) {
+      if (!(width > 0) || !shows(bg.alpha)) continue;
+      this.blend = own ?? blend;
+      this.ready();
+      this.strokePath(this.x0, this.y0, this.x1, this.y1, width, 'round', bg);
+    }
+    this.blend = blend;
+  }
+
+  tubes(paths: Pt[][], layers: [number, Paint][]) {
+    const ctx = this.ready();
+    ctx.beginPath();
+    let room: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const path of paths) {
+      if (!this.trace(path, false)) continue;
+      room = [Math.min(room[0], this.x0), Math.min(room[1], this.y0), Math.max(room[2], this.x1), Math.max(room[3], this.y1)];
+    }
+    for (const [width, bg] of layers) if (width > 0 && shows(bg.alpha)) this.strokePath(room[0], room[1], room[2], room[3], width, 'round', bg);
+  }
+
+  private trace(points: Pt[], alone = true): boolean {
     const n = points.length;
-    if (n < 2 || !(width > 0) || !shows(bg.alpha)) return;
+    if (n < 2) return false;
     const ctx = this.ready();
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    ctx.beginPath();
+    if (alone) ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const p = points[i];
       const x = p[0] + this.ox;
       const y = p[1] + this.oy;
-      if (!Number.isFinite(x + y)) return;
+      if (!Number.isFinite(x + y)) return false;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
       if (x < x0) x0 = x;
@@ -813,7 +947,11 @@ export class Pen {
       if (x > x1) x1 = x;
       if (y > y1) y1 = y;
     }
-    this.strokePath(x0, y0, x1, y1, width, cap, bg);
+    this.x0 = x0;
+    this.y0 = y0;
+    this.x1 = x1;
+    this.y1 = y1;
+    return true;
   }
 
   /** Fading tail behind a point moving along a circle. */
@@ -888,13 +1026,7 @@ export class Pen {
 
   /** Arc of radius `r` from angle `from` to `to`. */
   arc(cx: number, cy: number, r: number, from: number, to: number, width: number, bg: Paint) {
-    const steps = clamp(Math.ceil((Math.abs(to - from) * r) / 2.5), 3, 120);
-    const points: Pt[] = [];
-    for (let i = 0; i <= steps; i++) {
-      const a = from + ((to - from) * i) / steps;
-      points.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
-    }
-    this.line(points, width, bg);
+    this.line(arcPoints(cx, cy, r, from, to), width, bg);
   }
 
   /** Point at angle `a` on an ellipse rotated by `tilt`. */
@@ -1155,7 +1287,8 @@ export class Pen {
     if (!shows(alpha)) return;
     const hot = mix(color, 0xffffff, 0.75);
     const layers: [number, number, number][] = [[5, color, alpha * 0.08], [2.6, color, alpha * 0.2], [1, color, alpha], [0.4, hot, alpha]];
-    for (const [scale, c, a] of layers) for (const tube of tubes) this.line(tube, width * scale, solid(c, a));
+    if (tubes.length === 1) this.strokes(tubes[0], layers.map(([scale, c, a]) => [width * scale, solid(c, a)]));
+    else for (const [scale, c, a] of layers) for (const tube of tubes) this.line(tube, width * scale, solid(c, a));
   }
 
   /** Rounded rectangle outline `width` thick, drawn inside (x, y, w, h). */

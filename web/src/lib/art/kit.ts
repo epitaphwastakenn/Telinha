@@ -1,4 +1,4 @@
-import { Pen, circlePoints, clamp, cssAngle, cycle, hash, linear, mix, solid, PI, TAU, type Paint, type Pt, type Shape, type Stop } from './pen';
+import { Pen, circlePoints, clamp, cssAngle, cycle, hash, linear, mix, remEuclid, solid, PI, TAU, type Paint, type Pt, type Shape, type Stop } from './pen';
 
 export function cloud(p: Pen, x: number, y: number, w: number, h: number, colors: number[], count: number, salt: number, alpha: number) {
   p.add((q) => {
@@ -86,6 +86,31 @@ export function glowRing(p: Pen, cx: number, cy: number, r: number, w: number, c
   p.add(() => p.stampAt(halo, cx, cy, 1, turn));
   p.stampAt(body, cx, cy, 1, turn);
   p.stampAt(gloss, cx, cy);
+}
+
+export function spun(p: Pen, key: string, cx: number, cy: number, reach: number, rot: number, draw: (q: Pen, m: number) => void, alpha = 1) {
+  p.stampAt(p.sprite(key, reach * 2, reach * 2, (q) => draw(q, reach), 2), cx, cy, 1, rot, alpha);
+}
+
+const leanStep = PI / 40;
+const leans = 11;
+
+export function lean(angle: number): [number, number] {
+  const turn = remEuclid(angle, PI / 2);
+  return [Math.round(Math.min(turn, PI / 2 - turn) / leanStep), turn > PI / 4 ? -1 : 1];
+}
+
+export function leaning(q: Pen, row: number, wide: number, foot: number, draw: (z: Pen, angle: number) => void, count = leans) {
+  for (let i = 0; i < count; i++) q.placed((i + 0.5) * wide, foot + row, 1, -i * leanStep, (z) => draw(z, i * leanStep));
+}
+
+export function slants(p: Pen, key: string, reach: number, draw: (q: Pen, angle: number) => void): (x: number, y: number, angle: number, scale: number, alpha?: number) => void {
+  const wide = reach * 2;
+  const sheet = p.sprite(key, leans * wide, wide, (q) => leaning(q, 0, wide, reach, draw), 2);
+  return (x, y, angle, scale, alpha = 1) => {
+    const [cell, side] = lean(angle);
+    p.part(sheet, [cell * wide, 0, wide, wide], [(cell + 0.5) * wide, reach], x, y, scale * side, scale, angle, alpha);
+  };
 }
 
 export interface Plate {
@@ -176,11 +201,7 @@ export function zigzag(from: Pt, to: Pt, n: number, salt: number, sway: number):
 
 export function spark(p: Pen, points: Pt[], width: number, color: number, alpha: number) {
   if (!(alpha > 0.02)) return;
-  p.add((q) => {
-    q.line(points, width * 5, solid(color, alpha * 0.2));
-    q.line(points, width * 2.4, solid(mix(color, 0xffffff, 0.45), alpha * 0.5));
-    q.line(points, width, solid(0xffffff, alpha));
-  });
+  p.add((q) => q.strokes(points, [[width * 5, solid(color, alpha * 0.2)], [width * 2.4, solid(mix(color, 0xffffff, 0.45), alpha * 0.5)], [width, solid(0xffffff, alpha)]]));
 }
 
 export function bucket(size: number): number {
