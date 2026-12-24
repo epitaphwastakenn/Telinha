@@ -1,5 +1,6 @@
 pub(super) type Rect = (i32, i32, i32, i32);
 
+#[derive(PartialEq, Eq)]
 pub(super) struct BadgeSprite {
     pub(super) width: usize,
     pub(super) height: usize,

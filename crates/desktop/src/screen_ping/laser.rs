@@ -2,6 +2,7 @@ use super::badge::blit_badge;
 use super::draw::union_rect;
 use super::raster::{BadgeSprite, Rect, dist_and_t_to_segment, tint_span};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(super) const LASER_SIDE: i32 = 640;
@@ -23,6 +24,21 @@ pub(super) struct ActiveLaser {
     pub(super) show_label: bool,
     pub(super) updated: Instant,
     pub(super) trail: VecDeque<(i32, i32, Instant)>,
+}
+
+#[derive(PartialEq)]
+pub(super) struct StillLaser {
+    color: u32,
+    style: u8,
+    scale: f32,
+    badge: Option<Arc<BadgeSprite>>,
+}
+
+impl ActiveLaser {
+    pub(super) fn still(&self, age: f32, badge: &Option<Arc<BadgeSprite>>) -> Option<StillLaser> {
+        let resting = age < LASER_TTL * 0.65 && (self.style == 3 || self.trail.len() < 2);
+        resting.then(|| StillLaser { color: self.color, style: self.style, scale: self.scale, badge: badge.clone() })
+    }
 }
 
 pub(super) fn clamp_screen_trail(trail: &mut VecDeque<(i32, i32, Instant)>, max_px: f32) {
@@ -459,6 +475,19 @@ mod tests {
         clamp_screen_trail(&mut trail, 560.0);
         let (screen_x, screen_y) = trail.back().map_or((900, 600), |&(x, y, _)| (x, y));
         ActiveLaser { user_id: "u1".into(), display_name: "Ana".into(), avatar_version: 0, screen_x, screen_y, color: 0x38bdf8, style, scale, max_trail_px: 560.0, trail_duration: 0.36, show_label: true, updated: now, trail }
+    }
+
+    #[test]
+    fn only_a_resting_laser_keeps_its_picture() {
+        let now = Instant::now() + Duration::from_secs(1);
+        let (dot, trail) = (laser(30, 9.0, 0.35, 3, 1.0, now), laser(30, 9.0, 0.35, 0, 1.0, now));
+        let badge = Some(Arc::new(BadgeSprite { width: 1, height: 1, pixels: vec![7] }));
+        assert!(dot.still(0.1, &badge).is_some());
+        assert!(dot.still(0.1, &badge) == dot.still(0.2, &badge));
+        assert!(dot.still(0.1, &badge) != dot.still(0.1, &None));
+        assert!(dot.still(0.4, &badge).is_none());
+        assert!(trail.still(0.1, &badge).is_none());
+        assert!(laser(1, 9.0, 0.35, 0, 1.0, now).still(0.1, &badge).is_some());
     }
 
     #[test]

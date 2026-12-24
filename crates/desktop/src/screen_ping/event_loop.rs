@@ -3,7 +3,7 @@ use super::canvas::{MonitorCanvas, wnd_proc};
 use super::commands::apply_command;
 use super::draw::{DrawStroke, paint_draw_rect};
 use super::gif::{GifState, gif_placement, paint_gif_frame};
-use super::laser::{ActiveLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
+use super::laser::{ActiveLaser, StillLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
 use super::overlay::Command;
 use super::ping::{ActivePing, PING_SIDE, paint_ping_frame};
 use super::raster::{BadgeSprite, blit_sprite};
@@ -34,7 +34,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
         let _ = RegisterClassW(&wc);
 
         let mut ping_canvases: Vec<MonitorCanvas> = Vec::new();
-        let mut laser_canvases: Vec<MonitorCanvas> = Vec::new();
+        let mut laser_canvases: Vec<(MonitorCanvas, Option<StillLaser>)> = Vec::new();
         let mut draw_canvas: Option<MonitorCanvas> = None;
         let mut reaction_canvas: Option<MonitorCanvas> = None;
 
@@ -66,7 +66,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 for c in &mut ping_canvases {
                     c.hide();
                 }
-                for c in &mut laser_canvases {
+                for (c, _) in &mut laser_canvases {
                     c.hide();
                 }
                 if let Some(rc) = &mut reaction_canvas {
@@ -211,10 +211,10 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                 let Some(c) = MonitorCanvas::create(class_name, 0, 0, LASER_SIDE, LASER_SIDE) else {
                     break;
                 };
-                laser_canvases.push(c);
+                laser_canvases.push((c, None));
             }
             for (idx, laser) in active_lasers.values_mut().enumerate() {
-                if let Some(canvas) = laser_canvases.get_mut(idx) {
+                if let Some((canvas, shown)) = laser_canvases.get_mut(idx) {
                     let age = now.duration_since(laser.updated).as_secs_f32();
                     let trail_dur = laser.trail_duration;
                     laser.trail.retain(|&(_, _, t)| {
@@ -231,12 +231,16 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                     } else {
                         None
                     };
-                    canvas.repaint(|pixels| paint_laser_frame(pixels, LASER_SIDE as usize, laser, now, age, badge.as_deref()));
+                    let still = laser.still(age, &badge);
+                    if still.is_none() || *shown != still {
+                        canvas.repaint(|pixels| paint_laser_frame(pixels, LASER_SIDE as usize, laser, now, age, badge.as_deref()));
+                    }
+                    *shown = still;
                     canvas.center_at(laser.screen_x, laser.screen_y);
                     canvas.present();
                 }
             }
-            for canvas in laser_canvases.iter_mut().skip(active_lasers.len()) {
+            for (canvas, _) in laser_canvases.iter_mut().skip(active_lasers.len()) {
                 canvas.hide();
             }
 
