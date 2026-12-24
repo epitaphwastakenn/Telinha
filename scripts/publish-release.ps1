@@ -35,6 +35,7 @@ if ($published) {
 }
 
 if (-not $SkipBuild) {
+    if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) { Write-Warning "NASM fora do PATH: o OpenH264 sai sem SIMD e o encoder reserva gasta mais processador." }
     Remove-Item Env:SEALSCREEN_API_URL -ErrorAction SilentlyContinue
     Remove-Item Env:TELINHA_RELEASES_URL -ErrorAction SilentlyContinue
     Push-Location "$root\cloudflare\worker"

@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     let mut encoder = H264Encoder::new_with_device(width, height, fps, kbps, first.d3d_device().as_ref())?;
     encoder.force_keyframe();
     let spec = LowSpec::of(width, height, fps);
-    let mut low = Some(LowEncoder::new(spec, fps)?);
+    let mut low = Some(LowEncoder::new(spec, fps, &first, false)?);
     let publisher = Publisher::connect(sharer.clone(), &group, width, height, fps, kbps, false, Some(spec))?;
     println!("publicador conectado: {} ({}), camada leve: {:?}", publisher.video_track, encoder.describe(), publisher.low);
     let stream = StreamInfo {

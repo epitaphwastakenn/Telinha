@@ -1,4 +1,4 @@
-use crate::{capture::VideoFrame, codec::H264Encoder, gpu::GpuScaler, realtime::LowSpec, resize::Scaler};
+use crate::{capture::VideoFrame, codec::{H264Encoder, RateGuard}, gpu::GpuScaler, realtime::LowSpec, resize::Scaler};
 use anyhow::Result;
 use windows::Win32::Graphics::{Direct3D11::ID3D11DeviceChild, Dxgi::Common::DXGI_FORMAT_NV12};
 use windows::core::Interface;
@@ -6,6 +6,7 @@ use windows::core::Interface;
 pub struct LowEncoder {
     size: LowSpec,
     encoder: H264Encoder,
+    guard: RateGuard,
     gpu: Option<GpuScaler>,
     cpu: Scaler,
     every: u32,
@@ -13,14 +14,28 @@ pub struct LowEncoder {
 }
 
 impl LowEncoder {
-    pub fn new(size: LowSpec, source_fps: u32) -> Result<Self> {
-        let mut encoder = H264Encoder::software(size.fps, size.bitrate_kbps)?;
+    pub fn new(size: LowSpec, source_fps: u32, frame: &VideoFrame, software: bool) -> Result<Self> {
+        let device = frame.d3d_device().filter(|_| !software);
+        let hardware = device.and_then(|device| H264Encoder::hardware(size.width, size.height, size.fps, size.bitrate_kbps, &device).ok());
+        let mut encoder = hardware.map_or_else(|| H264Encoder::software(size.fps, size.bitrate_kbps), Ok)?;
         encoder.force_keyframe();
-        Ok(Self { size, encoder, gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0 })
+        Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0 })
     }
 
     pub fn size(&self) -> LowSpec {
         self.size
+    }
+
+    pub fn describe(&self) -> String {
+        self.encoder.describe()
+    }
+
+    fn fall_back(&mut self) -> Result<()> {
+        eprintln!("[H264] camada leve: {} trocado por OpenH264", self.encoder.describe());
+        self.encoder = H264Encoder::software(self.size.fps, self.size.bitrate_kbps)?;
+        self.encoder.force_keyframe();
+        self.guard = RateGuard::new(self.size.bitrate_kbps);
+        Ok(())
     }
 
     pub fn force_keyframe(&mut self) {
@@ -55,7 +70,17 @@ impl LowEncoder {
             return Ok(None);
         }
         let Some(small) = self.scaled(frame)? else { return Ok(None) };
-        let encoded = self.encoder.encode_frame(&small)?;
+        let encoded = match self.encoder.encode_frame(&small) {
+            Err(_) if self.encoder.is_hardware() => {
+                self.fall_back()?;
+                self.encoder.encode_frame(&small)?
+            }
+            encoded => encoded?,
+        };
+        self.guard.observe(encoded.len());
+        if self.guard.tripped() && self.encoder.is_hardware() {
+            self.fall_back()?;
+        }
         Ok((!encoded.is_empty()).then_some(encoded))
     }
 }

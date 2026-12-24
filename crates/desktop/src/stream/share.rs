@@ -308,6 +308,7 @@ pub fn share_start(
                                 if guard.tripped() && !software {
                                     stream_log(&format!("{} gerou {:.1} Mbps (limite {} kbps): trocando para OpenH264", encoder.describe(), bps / 1e6, bitrate(width, height, fps, quality)));
                                     software = true;
+                                    low_encoder = None;
                                     *encoder = sealscreen_engine::codec::H264Encoder::software(fps, bitrate(width, height, fps, quality))
                                         .context("falha ao iniciar encoder H.264")?;
                                     encoder.force_keyframe();
@@ -321,7 +322,8 @@ pub fn share_start(
                             if let Some(low) = stream.low.as_ref().filter(|_| !low_failed) {
                                 let sent = (|| -> anyhow::Result<()> {
                                     if low_encoder.is_none() {
-                                        low_encoder = Some(sealscreen_engine::layers::LowEncoder::new(sealscreen_engine::realtime::LowSpec { width: low.width, height: low.height, fps: low.fps, bitrate_kbps: low.bitrate_kbps }, fps)?);
+                                        low_encoder = Some(sealscreen_engine::layers::LowEncoder::new(sealscreen_engine::realtime::LowSpec { width: low.width, height: low.height, fps: low.fps, bitrate_kbps: low.bitrate_kbps }, fps, &frame, software)?);
+                                        stream_log(&format!("camada leve {}x{}@{}: {}", low.width, low.height, low.fps, low_encoder.as_ref().unwrap().describe()));
                                     }
                                     let encoder = low_encoder.as_mut().unwrap();
                                     if publisher.wants_low_keyframe() {

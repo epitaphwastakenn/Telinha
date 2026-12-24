@@ -574,6 +574,22 @@ impl H264Encoder {
         }
     }
 
+    pub fn hardware(width: u32, height: u32, fps: u32, bitrate_kbps: u32, device: &ID3D11Device) -> Result<Self> {
+        anyhow::ensure!(std::env::var("SEALSCREEN_ENCODER").is_err(), "encoder escolhido à mão");
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
+        }
+        let (transform, name) = activate_hardware_mft().ok_or_else(|| anyhow::anyhow!("sem encoder H.264 na placa de vídeo"))?;
+        let encoder = MediaFoundationH264Encoder::from_transform(transform, name, true, width, height, fps, bitrate_kbps, Some(device))?;
+        anyhow::ensure!(encoder.dxgi, "o encoder não lê texturas da placa de vídeo");
+        Ok(Self::Hardware(encoder))
+    }
+
+    pub fn is_hardware(&self) -> bool {
+        matches!(self, Self::Hardware(hw) if hw.hardware)
+    }
+
     pub fn software(fps: u32, bitrate_kbps: u32) -> Result<Self> {
         Ok(Self::Software(SoftwareH264Encoder::new(fps, bitrate_kbps)?))
     }
