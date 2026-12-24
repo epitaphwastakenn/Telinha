@@ -219,7 +219,8 @@ struct Look {
 /// preview ask for the same one, which is then made (and held in memory) once. A few more
 /// than two stay for a moment, while a slider is dragged.
 static PHOTOS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
-static STYLING: Flights<Result<Picture, String>> = Flights::new();
+#[allow(non_upper_case_globals)]
+static styling: Flights<Result<Picture, String>> = Flights::new();
 
 fn photo_made(key: &str, asked: u64) -> Option<Picture> {
     let mut kept = PHOTOS.lock().unwrap();
@@ -256,14 +257,15 @@ fn trim_photos(store: &crate::media::Store, most: usize, budget: usize) {
 }
 
 fn keep_photo(store: &Arc<crate::media::Store>, look: Look) {
-    static SETTLING: AtomicBool = AtomicBool::new(false);
+    #[allow(non_upper_case_globals)]
+    static settling: AtomicBool = AtomicBool::new(false);
     PHOTOS.lock().unwrap().push(look);
     trim_photos(store, 6, 256 << 20);
-    if !SETTLING.swap(true, Ordering::Relaxed) {
+    if !settling.swap(true, Ordering::Relaxed) {
         let store = store.clone();
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(10));
-            SETTLING.store(false, Ordering::Relaxed);
+            settling.store(false, Ordering::Relaxed);
             trim_photos(&store, 2, 64 << 20);
         });
     }
@@ -279,7 +281,7 @@ pub async fn backdrop_photo(
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (key, asked) = (format!("{file}|{look:?}"), next_id());
-        STYLING.run(&key, || {
+        styling.run(&key, || {
             if let Some(picture) = photo_made(&key, asked) {
                 return Ok(picture);
             }
@@ -301,7 +303,8 @@ pub async fn backdrop_photo(
     .map_err(|e| e.to_string())?
 }
 
-static FADES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+#[allow(non_upper_case_globals)]
+static fades: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The fade laid over the photo, drawn in the window's shape.
 #[tauri::command]
@@ -316,7 +319,7 @@ pub fn backdrop_fade(
     let image = crate::backdrop::fade_picture(degrees, f32::from(size) / 100., color, (width, height));
     let path = format!("backdrop/fade-{}.png", next_id());
     store.put(path.clone(), "image/png", crate::backdrop::png(&image));
-    let mut kept = FADES.lock().unwrap();
+    let mut kept = fades.lock().unwrap();
     kept.push(path.clone());
     while kept.len() > 8 {
         store.remove_prefix(&kept.remove(0));

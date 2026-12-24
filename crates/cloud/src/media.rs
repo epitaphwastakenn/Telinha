@@ -9,7 +9,8 @@ use std::{
 };
 
 const MAX_GIF_BYTES: u64 = 16_000_000;
-const RECENT_BYTES: usize = 16 << 20;
+#[allow(non_upper_case_globals)]
+const recentBytes: usize = 16 << 20;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Telinha";
 
 pub struct Flights<T>(Mutex<BTreeMap<String, Arc<OnceLock<T>>>>);
@@ -138,7 +139,7 @@ impl Recent {
         self.kept.retain(|(kept, ..)| kept != url);
         self.kept.push((url.to_string(), now, bytes.clone()));
         let mut held: usize = self.kept.iter().map(|(.., bytes)| bytes.len()).sum();
-        while held > RECENT_BYTES {
+        while held > recentBytes {
             held -= self.kept.remove(0).2.len();
         }
     }
@@ -149,8 +150,9 @@ impl Recent {
 }
 
 fn recent() -> std::sync::MutexGuard<'static, Recent> {
-    static RECENT: Mutex<Recent> = Mutex::new(Recent { kept: Vec::new(), sweeping: false });
-    RECENT.lock().unwrap_or_else(PoisonError::into_inner)
+    #[allow(non_upper_case_globals)]
+    static recentMedia: Mutex<Recent> = Mutex::new(Recent { kept: Vec::new(), sweeping: false });
+    recentMedia.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn sweep() {
@@ -172,9 +174,10 @@ fn sweep() {
 
 /// Downloads a chat GIF (or its picker preview); only https, at most `max_bytes`.
 pub fn fetch_media(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
-    static LOADING: Flights<Result<Arc<Vec<u8>>, String>> = Flights::new();
+    #[allow(non_upper_case_globals)]
+    static loading: Flights<Result<Arc<Vec<u8>>, String>> = Flights::new();
     ensure!(url.starts_with("https://"), "endereço de mídia inválido");
-    let loaded = LOADING.run(&format!("{max_bytes}|{url}"), || {
+    let loaded = loading.run(&format!("{max_bytes}|{url}"), || {
         if let Some(bytes) = recent().find(url, Instant::now()) {
             return Ok(bytes);
         }

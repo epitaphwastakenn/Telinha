@@ -58,15 +58,16 @@ pub fn set_minimized(app: &AppHandle, next: bool) {
 #[cfg(windows)]
 fn rest_page(app: &AppHandle, rest: bool) {
     use std::sync::atomic::{AtomicU64, Ordering};
-    static TURN: AtomicU64 = AtomicU64::new(0);
-    let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
+    #[allow(non_upper_case_globals)]
+    static restTurn: AtomicU64 = AtomicU64::new(0);
+    let turn = restTurn.fetch_add(1, Ordering::Relaxed) + 1;
     if !rest {
         return show_page(app, true, || true);
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(15));
-        show_page(&app, false, move || TURN.load(Ordering::Relaxed) == turn);
+        show_page(&app, false, move || restTurn.load(Ordering::Relaxed) == turn);
     });
 }
 

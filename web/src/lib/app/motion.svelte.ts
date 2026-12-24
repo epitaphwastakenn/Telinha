@@ -61,7 +61,6 @@ export class MotionStore {
     if (this.railPop && (performance.now() - this.railPop.at) / 1000 * (m ?? 1) < 0.5) animating();
   }
 
-  /** The photo drifts after the mouse, moved again only once it is worth a fraction of a pixel. */
   private stepParallax(dt: number, m: number | null) {
     const [to, from, shown] = [this.parallaxTarget, this.drift, this.parallax];
     if (to[0] === from[0] && to[1] === from[1] && shown === from) return;
