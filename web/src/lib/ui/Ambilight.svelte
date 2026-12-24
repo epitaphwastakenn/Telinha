@@ -65,7 +65,7 @@
   .sheet {
     position: absolute;
     inset: 0;
-    transition: opacity 0.3s linear;
+    transition: opacity 0.3s steps(10);
     will-change: opacity;
   }
 </style>
