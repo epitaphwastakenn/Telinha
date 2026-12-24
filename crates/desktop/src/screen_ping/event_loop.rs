@@ -130,8 +130,8 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
             }
 
             // 0. Update persistent full-monitor drawing surface (only when strokes changed)
-            if draw_cleared_all {
-                draw_cleared_all = false;
+            let cleared = std::mem::take(&mut draw_cleared_all);
+            if cleared {
                 if let Some(dc) = &mut draw_canvas {
                     dc.pixels_mut().fill(0);
                     if active_strokes.is_empty() {
@@ -163,7 +163,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: Sender<Command>) {
                         rect,
                         &active_strokes,
                     );
-                    dc.present();
+                    dc.present_part(255, (!cleared).then_some(rect));
                 }
             } else if active_strokes.is_empty() {
                 draw_dirty_rect = None;

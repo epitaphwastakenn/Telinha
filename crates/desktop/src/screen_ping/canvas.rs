@@ -1,7 +1,7 @@
 use std::ffi::c_void;
 use std::mem::size_of;
-use std::ptr::null_mut;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use std::ptr::{null, null_mut};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HDC, HGDIOBJ,
@@ -11,7 +11,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SetWindowDisplayAffinity, SetWindowPos, ShowWindow, ULW_ALPHA,
-    UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::w;
@@ -23,6 +23,32 @@ pub(super) unsafe extern "system" fn wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+unsafe fn update_layered(hwnd: HWND, mem_dc: HDC, position: (i32, i32), size: (i32, i32), alpha: u8, dirty: Option<(i32, i32, i32, i32)>) {
+    let dst = POINT { x: position.0, y: position.1 };
+    let size = SIZE { cx: size.0, cy: size.1 };
+    let src = POINT { x: 0, y: 0 };
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 };
+    let dirty = dirty.map(|(x0, y0, x1, y1)| RECT { left: x0, top: y0, right: x1 + 1, bottom: y1 + 1 });
+    let mut info = UPDATELAYEREDWINDOWINFO {
+        cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+        hdcDst: HDC::default(),
+        pptDst: &dst,
+        psize: &size,
+        hdcSrc: mem_dc,
+        pptSrc: &src,
+        crKey: COLORREF(0),
+        pblend: &blend,
+        dwFlags: ULW_ALPHA,
+        prcDirty: dirty.as_ref().map_or(null(), |rect| rect as *const RECT),
+    };
+    unsafe {
+        if !UpdateLayeredWindowIndirect(hwnd, &info).as_bool() && dirty.is_some() {
+            info.prcDirty = null();
+            let _ = UpdateLayeredWindowIndirect(hwnd, &info);
+        }
+    }
 }
 
 pub(super) struct LayeredCanvas {
@@ -111,38 +137,14 @@ impl LayeredCanvas {
 
     pub(super) unsafe fn present(&mut self, center_x: i32, center_y: i32) {
         unsafe {
-            let dst = POINT {
-                x: center_x - self.side / 2,
-                y: center_y - self.side / 2,
-            };
-            let size = SIZE {
-                cx: self.side,
-                cy: self.side,
-            };
-            let src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: 255,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let _ = UpdateLayeredWindow(
-                self.hwnd,
-                None,
-                Some(&dst),
-                Some(&size),
-                Some(self.mem_dc),
-                Some(&src),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
+            let (x, y) = (center_x - self.side / 2, center_y - self.side / 2);
+            update_layered(self.hwnd, self.mem_dc, (x, y), (self.side, self.side), 255, None);
             if !self.visible {
                 let _ = SetWindowPos(
                     self.hwnd,
                     Some(HWND_TOPMOST),
-                    dst.x,
-                    dst.y,
+                    x,
+                    y,
                     self.side,
                     self.side,
                     SWP_NOACTIVATE,
@@ -280,34 +282,17 @@ impl MonitorCanvas {
     }
 
     pub(super) unsafe fn present(&mut self) {
-        unsafe { self.present_alpha(255) }
+        unsafe { self.present_part(255, None) }
     }
 
     pub(super) unsafe fn present_alpha(&mut self, alpha: u8) {
+        unsafe { self.present_part(alpha, None) }
+    }
+
+    pub(super) unsafe fn present_part(&mut self, alpha: u8, dirty: Option<(i32, i32, i32, i32)>) {
         unsafe {
-            let dst = POINT { x: self.mx, y: self.my };
-            let size = SIZE {
-                cx: self.width,
-                cy: self.height,
-            };
-            let src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: alpha,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let _ = UpdateLayeredWindow(
-                self.hwnd,
-                None,
-                Some(&dst),
-                Some(&size),
-                Some(self.mem_dc),
-                Some(&src),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
+            let dirty = dirty.filter(|_| self.visible);
+            update_layered(self.hwnd, self.mem_dc, (self.mx, self.my), (self.width, self.height), alpha, dirty);
             let _ = SetWindowPos(
                 self.hwnd,
                 Some(HWND_TOPMOST),
