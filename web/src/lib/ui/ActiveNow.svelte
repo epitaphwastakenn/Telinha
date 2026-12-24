@@ -2,7 +2,7 @@
      right now; a thin rail when there is no room. -->
 <script lang="ts">
   import { app } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { channelSolid, FONT, FONT_SM, hover, rad, rgb, rgba, ts, withAlpha } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
@@ -17,7 +17,6 @@
   import SideRail from './SideRail.svelte';
   import StatusAvatar from './StatusAvatar.svelte';
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const fade = $derived(app.layout.membersAnim);
@@ -32,6 +31,8 @@
     // A stable sort, like Rust's `sort_by_key`.
     return list.map((r, i) => [r, i] as const).sort((a, b) => Number(!a[0].private) - Number(!b[0].private) || a[1] - b[1]).map(([r]) => r);
   });
+
+  useClockWhen(() => app.settings.motion !== 0 && live.some(({ friend }) => friend.user.decoration || friend.user.nameplate));
 
   let artHover = $state<string | null>(null);
   const artT = (key: string) => app.motion.artT(artHover === key, t);

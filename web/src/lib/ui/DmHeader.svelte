@@ -4,7 +4,7 @@
   import MobilePanelButton from './MobilePanelButton.svelte';
   import type { Snippet } from 'svelte';
   import { app } from '../state.svelte';
-  import { clock, useClock } from '../anim.svelte';
+  import { clock, useClockWhen } from '../anim.svelte';
   import { contentSolid, FONT_SM, readableName, rgb, rgba, ts, withAlpha } from '../theme';
   import { nameStyle } from '../fonts';
   import * as icons from '../icons';
@@ -22,10 +22,10 @@
   // `share` replaces the default share button (`room::share_button`) when the room's own is ported.
   let { friend, share }: { friend: Friend; share?: Snippet } = $props();
 
-  useClock();
   const p = $derived(app.palette);
   const t = $derived(clock.t);
   const user = $derived(friend.user);
+  useClockWhen(() => app.settings.motion !== 0 && (!!user.decoration || !!user.profile_theme || !!user.nameplate));
   const presence = $derived(app.friends.presence(friend));
   const status = $derived(app.friends.presenceLabel(presence, p));
   const tight = $derived(app.layout.columns.content < 700);
