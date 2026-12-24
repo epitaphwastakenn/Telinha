@@ -89,63 +89,92 @@ fn free_color(frame: &mut gif::Frame) -> u8 {
     spare as u8
 }
 
-fn moved_frame(before: &RgbaImage, after: &RgbaImage) -> gif::Frame<'static> {
+struct Drawn {
+    frame: gif::Frame<'static>,
+    pixels: RgbaImage,
+}
+
+impl Drawn {
+    fn new(mut frame: gif::Frame<'static>, x: u32, y: u32, width: u32, height: u32) -> Self {
+        (frame.left, frame.top, frame.width, frame.height) = (x as u16, y as u16, width as u16, height as u16);
+        let palette = frame.palette.as_deref().unwrap_or_default();
+        let color = |index: &u8| match palette.get(usize::from(*index) * 3..usize::from(*index) * 3 + 3) {
+            Some(color) if frame.transparent != Some(*index) => [color[0], color[1], color[2], 255],
+            _ => [0; 4],
+        };
+        let pixels = RgbaImage::from_vec(width, height, frame.buffer.iter().flat_map(color).collect()).unwrap_or_default();
+        frame.make_lzw_pre_encoded();
+        Self { frame, pixels }
+    }
+
+    fn over(&self, canvas: &RgbaImage) -> impl Iterator<Item = (u32, u32, image::Rgba<u8>)> {
+        let (left, top) = (u32::from(self.frame.left), u32::from(self.frame.top));
+        let at = move |(x, y, pixel): (u32, u32, &image::Rgba<u8>)| (x + left, y + top, *pixel);
+        self.pixels.enumerate_pixels().map(at).map(|(x, y, pixel)| (x, y, if pixel.0[3] == 0 { *canvas.get_pixel(x, y) } else { pixel }))
+    }
+
+    fn error(&self, canvas: &RgbaImage, source: &RgbaImage) -> i64 {
+        self.over(canvas).map(|(x, y, pixel)| i64::from(color_gap(&pixel.0[..3], &source.get_pixel(x, y).0[..3]))).sum()
+    }
+}
+
+fn whole_frame(image: &RgbaImage, x: u32, y: u32, width: u32, height: u32) -> Drawn {
+    let mut part = imageops::crop_imm(image, x, y, width, height).to_image();
+    Drawn::new(gif::Frame::from_rgba_speed(width as u16, height as u16, &mut part, 10), x, y, width, height)
+}
+
+fn moved_frame(before: &RgbaImage, after: &RgbaImage) -> (Drawn, Option<Drawn>) {
     let (x, y, width, height) = images::changed(before, after);
     let part = |image: &RgbaImage| imageops::crop_imm(image, x, y, width, height).to_image();
-    let (old, mut new) = (part(before), part(after));
+    let (old, new) = (part(before), part(after));
     let same: Vec<bool> = old.pixels().zip(new.pixels()).map(|(old, new)| old == new).collect();
     let mut moved: Vec<u8> = new.pixels().zip(&same).filter(|(_, same)| !**same).flat_map(|(pixel, _)| pixel.0).collect();
-    let place = |mut frame: gif::Frame<'static>| {
-        (frame.left, frame.top, frame.width, frame.height) = (x as u16, y as u16, width as u16, height as u16);
-        frame.make_lzw_pre_encoded();
-        frame
-    };
-    let whole = place(gif::Frame::from_rgba_speed(width as u16, height as u16, &mut new, 10));
+    let whole = whole_frame(after, x, y, width, height);
     let count = moved.len() / 4;
     if count == same.len() || count > usize::from(u16::MAX) {
-        return whole;
+        return (whole, None);
     }
     let mut frame = gif::Frame::from_rgba_speed(count as u16, 1, &mut moved, 10);
     let clear = free_color(&mut frame);
     let mut indexes = frame.buffer.to_vec().into_iter();
     frame.buffer = same.iter().map(|same| if *same { clear } else { indexes.next().unwrap_or(clear) }).collect::<Vec<_>>().into();
     frame.transparent = Some(clear);
-    let sparse = place(frame);
-    if sparse.buffer.len() < whole.buffer.len() { sparse } else { whole }
+    (whole, Some(Drawn::new(frame, x, y, width, height)))
 }
 
 fn encode_gif(frames: &[(RgbaImage, image::Delay)]) -> anyhow::Result<Vec<u8>> {
     let first = &frames.first().context("o GIF não tem quadros")?.0;
-    let (width, height) = (u16::try_from(first.width())?, u16::try_from(first.height())?);
+    let (width, height) = first.dimensions();
+    let screen = (u16::try_from(width)?, u16::try_from(height)?);
     let solid = frames.iter().all(|(frame, _)| frame.pixels().all(|pixel| pixel.0[3] != 0));
-    let encoded = |index: usize| {
-        let (image, delay) = &frames[index];
-        let mut frame = if index > 0 && solid {
-            moved_frame(&frames[index - 1].0, image)
-        } else {
-            let mut frame = gif::Frame::from_rgba_speed(width, height, &mut image.clone(), 10);
-            frame.make_lzw_pre_encoded();
-            frame
-        };
-        if !solid {
-            frame.dispose = gif::DisposalMethod::Background;
-        }
-        let (numerator, denominator) = delay.numer_denom_ms();
-        frame.delay = u16::try_from(numerator / denominator.max(1) / 10).unwrap_or(u16::MAX);
-        frame
+    let drawn = |index: usize| {
+        let image = &frames[index].0;
+        if index > 0 && solid { moved_frame(&frames[index - 1].0, image) } else { (whole_frame(image, 0, 0, width, height), None) }
     };
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(frames.len());
     let per_worker = frames.len().div_ceil(workers);
-    let parts: Vec<Vec<gif::Frame>> = std::thread::scope(|scope| {
+    let parts: Vec<Vec<(Drawn, Option<Drawn>)>> = std::thread::scope(|scope| {
         let starts = (0..frames.len()).step_by(per_worker);
-        let encoded = &encoded;
-        let jobs: Vec<_> = starts.map(|start| scope.spawn(move || (start..frames.len().min(start + per_worker)).map(encoded).collect())).collect();
+        let drawn = &drawn;
+        let jobs: Vec<_> = starts.map(|start| scope.spawn(move || (start..frames.len().min(start + per_worker)).map(drawn).collect())).collect();
         jobs.into_iter().map(|job| job.join().unwrap_or_default()).collect()
     });
-    let mut encoder = gif::Encoder::new(Vec::new(), width, height, &[])?;
+    let mut encoder = gif::Encoder::new(Vec::new(), screen.0, screen.1, &[])?;
     encoder.set_repeat(gif::Repeat::Infinite)?;
-    for frame in parts.iter().flatten() {
-        encoder.write_lzw_pre_encoded_frame(frame)?;
+    let mut canvas = RgbaImage::new(width, height);
+    for ((image, delay), (whole, sparse)) in frames.iter().zip(parts.into_iter().flatten()) {
+        let smaller = sparse.filter(|sparse| sparse.frame.buffer.len() < whole.frame.buffer.len());
+        let faithful = smaller.filter(|sparse| sparse.error(&canvas, image) <= whole.error(&canvas, image));
+        let mut chosen = faithful.unwrap_or(whole);
+        if solid {
+            let shown: Vec<_> = chosen.over(&canvas).collect();
+            shown.into_iter().for_each(|(x, y, pixel)| canvas.put_pixel(x, y, pixel));
+        } else {
+            chosen.frame.dispose = gif::DisposalMethod::Background;
+        }
+        let (numerator, denominator) = delay.numer_denom_ms();
+        chosen.frame.delay = u16::try_from(numerator / denominator.max(1) / 10).unwrap_or(u16::MAX);
+        encoder.write_lzw_pre_encoded_frame(&chosen.frame)?;
     }
     Ok(encoder.into_inner()?)
 }
@@ -478,7 +507,7 @@ mod tests {
             let (bytes, full) = (encode_gif(frames).unwrap(), full_frames(frames));
             let (now, before) = (error(frames, &bytes), error(frames, &full));
             assert!(bytes.len() <= full.len(), "{} of {}", bytes.len(), full.len());
-            assert!(now <= before * 1.02, "{now} against {before}");
+            assert!(now <= before, "{now} against {before}");
         }
         assert!(encode_gif(&calm).unwrap().len() * 2 < full_frames(&calm).len());
     }
