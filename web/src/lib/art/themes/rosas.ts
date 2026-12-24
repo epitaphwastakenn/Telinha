@@ -1,5 +1,5 @@
 import { Pen, PI, TAU, bezier, clamp, cssAngle, hash, linear, mix, polar, radial, solid, wave, type Pt, type Shape } from '../pen';
-import { bucket, cardEdge, cardUnit, each, plate, ridge, shade, starfield } from '../kit';
+import { bucket, cardEdge, cardUnit, each, plate, ridge, shade, slants, starfield } from '../kit';
 
 const crimson = 0xe0244a;
 const blush = 0xffd9cc;
@@ -51,12 +51,21 @@ function petal(p: Pen, x: number, y: number, len: number, rot: number, k: number
   p.leaf(x - Math.cos(rot) * len * 0.5, y - Math.sin(rot) * len * 0.5, len, len * 0.36, rot, linear(cssAngle(Math.cos(rot), Math.sin(rot)), [[0, 0x4a0818, k], [0.6, crimson, k], [1, 0xffa3b1, k]]));
 }
 
+function petals(p: Pen, longest: number, many: boolean): (x: number, y: number, len: number, rot: number, k: number) => void {
+  if (!many) return (x, y, len, rot, k) => petal(p, x, y, len, rot, k);
+  const drop = slants(p, 'rosas-petala', longest * 0.5 + 1, (q, a) => petal(q, 0, 0, longest, a - PI / 2, 1));
+  return (x, y, len, rot, k) => {
+    if (k > 0.02 && len >= 0.8) drop(x, y, rot + PI / 2, len / longest, k);
+  };
+}
+
 function petalFall(p: Pen, t: number, count: number, size: number, salt: number, fade: (x: number) => number = () => 1) {
+  const drop = petals(p, size * 1.3, size < 9);
   each(count, salt, t, 0.09, (life, i, seed) => {
     const x = p.w * hash(seed, 1) * 1.1 - life * p.w * 0.08 + Math.sin(life * 6 + i) * size * 2;
     const y = -size + life * (p.h + size * 2);
     const rot = life * (3 + hash(seed, 3) * 4) * (i % 2 ? -1 : 1) + i;
-    petal(p, x, y, size * (0.7 + hash(seed, 2) * 0.6), rot, Math.min(life * 6, 1) * Math.min((1 - life) * 5, 1) * fade(x));
+    drop(x, y, size * (0.7 + hash(seed, 2) * 0.6), rot, Math.min(life * 6, 1) * Math.min((1 - life) * 5, 1) * fade(x));
   });
 }
 
@@ -183,6 +192,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number) {
     return;
   }
   p.ring(c, c, s * 0.536, s * 0.036, 0xff9fb0, 1);
+  const drop = petals(p, s * 0.11, s < 80);
   const sizes = small ? [0.2, 0.14, 0] : [0.19, 0.14, 0.115];
   for (let i = 0; i < 3; i++) {
     const angle = (i * TAU) / 3 + 0.16 * Math.sin(t * 0.8) + 0.35;
@@ -192,7 +202,7 @@ export function decoration(p: Pen, front: boolean, s: number, t: number) {
     for (let j = small ? 2 : 1; j <= (small ? 4 : 7); j++) {
       const v = j / 8 + 0.04 * Math.sin(t * 2 + j + i);
       const [x, y] = trail(v);
-      petal(p, x, y, s * (0.11 - v * 0.06), angle - v * 1.5 + PI / 2 + Math.sin(t * 2.4 + j * 1.7 + i) * 0.7, 1 - v * 0.5);
+      drop(x, y, s * (0.11 - v * 0.06), angle - v * 1.5 + PI / 2 + Math.sin(t * 2.4 + j * 1.7 + i) * 0.7, 1 - v * 0.5);
     }
     if (!sizes[i]) continue;
     const [x, y] = polar(c, c, angle, s * 0.63);
