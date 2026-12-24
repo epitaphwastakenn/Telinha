@@ -20,11 +20,19 @@ export interface Gif {
 }
 
 interface KlipyMedia { url?: string; width?: number; height?: number }
-type KlipyFile = Record<string, { gif?: KlipyMedia } | undefined>;
+type KlipyFile = Record<string, { gif?: KlipyMedia; webp?: KlipyMedia } | undefined>;
+
+let signer: { secret: string; key: CryptoKey } | null = null;
+
+async function signingKey(secret: string) {
+  if (signer?.secret === secret) return signer.key;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  signer = { secret, key };
+  return key;
+}
 
 async function sign(env: Env, url: string, width: number, height: number) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.KLIPY_API_KEY!),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await signingKey(env.KLIPY_API_KEY!);
   const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${url}|${width}|${height}`));
   return hex(mac).slice(0, 32);
 }
@@ -34,10 +42,12 @@ function size(value: unknown) {
   return Number.isFinite(n) && n > 0 && n <= 4096 ? n : 0;
 }
 
-function pick(file: KlipyFile | undefined, order: string[]) {
+const usable = (media: KlipyMedia | undefined) => typeof media?.url === "string" && media.url.startsWith("https://");
+
+function pick(file: KlipyFile | undefined, order: string[], kinds: ("gif" | "webp")[]) {
   for (const name of order) {
-    const media = file?.[name]?.gif;
-    if (typeof media?.url === "string" && media.url.startsWith("https://")) return media;
+    const kind = kinds.find(kind => usable(file?.[name]?.[kind]));
+    if (kind) return file![name]![kind]!;
   }
   return null;
 }
@@ -61,8 +71,8 @@ export async function searchGifs({ url, env, user }: UserCall) {
   for (const item of items) {
     if (item?.type === "ad") continue;
     const file = item.file as KlipyFile | undefined;
-    const full = pick(file, ["md", "sm", "hd", "xs"]);
-    const small = pick(file, ["sm", "xs", "md"]);
+    const full = pick(file, ["md", "sm", "hd", "xs"], ["gif"]);
+    const small = pick(file, ["sm", "xs", "md"], ["webp", "gif"]);
     if (!full || !small) continue;
     const [width, height] = [size(full.width), size(full.height)];
     if (!width || !height) continue;
