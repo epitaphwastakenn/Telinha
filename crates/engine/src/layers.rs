@@ -11,6 +11,7 @@ pub struct LowEncoder {
     cpu: Scaler,
     every: u32,
     count: u32,
+    behind: bool,
 }
 
 impl LowEncoder {
@@ -19,7 +20,7 @@ impl LowEncoder {
         let hardware = device.and_then(|device| H264Encoder::hardware(size.width, size.height, size.fps, size.bitrate_kbps, &device).ok());
         let mut encoder = hardware.map_or_else(|| H264Encoder::software(size.fps, size.bitrate_kbps), Ok)?;
         encoder.force_keyframe();
-        Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0 })
+        Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0, behind: false })
     }
 
     pub fn size(&self) -> LowSpec {
@@ -66,9 +67,19 @@ impl LowEncoder {
 
     pub fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
         self.count += 1;
-        if self.count % self.every != 0 {
+        self.behind = self.count % self.every != 0;
+        if self.behind {
             return Ok(Vec::new());
         }
+        self.refresh(frame)
+    }
+
+    pub fn settled(&self) -> bool {
+        !self.behind && self.encoder.settled()
+    }
+
+    pub fn refresh(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
+        self.behind = false;
         let Some(small) = self.scaled(frame)? else { return Ok(Vec::new()) };
         let encoded = match self.encoder.encode_frame(&small) {
             Err(_) if self.encoder.is_hardware() => {

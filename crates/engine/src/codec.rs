@@ -131,6 +131,7 @@ pub struct MediaFoundationH264Encoder {
     events: Option<IMFMediaEventGenerator>,
     pace: Duration,
     misses: u32,
+    in_flight: usize,
     rate_mode: &'static str,
     nv12_buffer: Vec<u8>,
     out_buf_size: u32,
@@ -311,6 +312,7 @@ impl MediaFoundationH264Encoder {
                 events,
                 pace: Duration::ZERO,
                 misses: 0,
+                in_flight: 0,
                 rate_mode,
                 nv12_buffer: vec![0u8; nv12_size],
                 out_buf_size,
@@ -445,6 +447,10 @@ impl MediaFoundationH264Encoder {
         self.force_key = true;
     }
 
+    fn settled(&self) -> bool {
+        self.in_flight == 0 && !self.force_key && !self.key_sent
+    }
+
     fn maybe_key(&mut self) {
         let due = self.frames_since_key >= self.fps.max(1) * KEYFRAME_SECONDS;
         if !(std::mem::take(&mut self.force_key) || due) {
@@ -486,6 +492,7 @@ impl MediaFoundationH264Encoder {
         if encoded.len() == before {
             self.await_output(&mut encoded);
         }
+        self.in_flight = (self.in_flight + 1).saturating_sub(encoded.len());
         let idr = encoded.iter().any(|unit| contains_nalu_type(unit, 5));
         self.frames_since_key = if idr { 0 } else { self.frames_since_key + 1 };
         self.idr_streak = match (idr, encoded.is_empty()) {
@@ -553,10 +560,6 @@ impl MediaFoundationH264Encoder {
     }
 }
 
-fn access_unit(data: Vec<u8>) -> Vec<Vec<u8>> {
-    if data.is_empty() { Vec::new() } else { vec![data] }
-}
-
 pub struct SoftwareH264Encoder {
     inner: Encoder,
     #[cfg(windows)]
@@ -564,6 +567,8 @@ pub struct SoftwareH264Encoder {
     #[cfg(windows)]
     staging_device: Option<ID3D11Device>,
     nv12_buf: Vec<u8>,
+    key_wanted: bool,
+    skipped: bool,
 }
 
 impl SoftwareH264Encoder {
@@ -582,22 +587,34 @@ impl SoftwareH264Encoder {
             #[cfg(windows)]
             staging_device: None,
             nv12_buf: Vec::new(),
+            key_wanted: false,
+            skipped: false,
         })
     }
 
     pub fn force_keyframe(&mut self) {
-        self.inner.force_intra_frame();
+        self.key_wanted = true;
+    }
+
+    fn encode(&mut self, yuv: &YUVBuffer) -> Result<Vec<Vec<u8>>> {
+        if self.key_wanted {
+            self.inner.force_intra_frame();
+        }
+        let unit = self.inner.encode(yuv)?.to_vec();
+        self.skipped = unit.is_empty();
+        self.key_wanted &= !contains_nalu_type(&unit, 5);
+        Ok(if self.skipped { Vec::new() } else { vec![unit] })
     }
 
     pub fn encode_bgra(&mut self, data: &[u8], width: u32, height: u32) -> Result<Vec<Vec<u8>>> {
         let source = BgraSliceU8::new(data, (width as usize, height as usize));
         let yuv = YUVBuffer::from_bgra8_source(source);
-        Ok(access_unit(self.inner.encode(&yuv)?.to_vec()))
+        self.encode(&yuv)
     }
 
     pub fn encode_nv12(&mut self, nv12: &[u8], width: u32, height: u32) -> Result<Vec<Vec<u8>>> {
         let yuv = nv12_to_i420(nv12, width as usize, height as usize);
-        Ok(access_unit(self.inner.encode(&yuv)?.to_vec()))
+        self.encode(&yuv)
     }
 }
 
@@ -694,6 +711,13 @@ impl H264Encoder {
         match self {
             Self::Hardware(hw) => hw.force_keyframe(),
             Self::Software(sw) => sw.force_keyframe(),
+        }
+    }
+
+    pub fn settled(&self) -> bool {
+        match self {
+            Self::Hardware(hw) => hw.settled(),
+            Self::Software(sw) => !sw.key_wanted && !sw.skipped,
         }
     }
 

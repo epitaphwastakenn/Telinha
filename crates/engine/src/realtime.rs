@@ -154,11 +154,8 @@ fn has_idr(data: &[u8]) -> bool {
 }
 
 fn keyframe_due(wanted: &AtomicBool, last: &Mutex<Option<Instant>>) -> bool {
-    if !wanted.swap(false, Ordering::Relaxed) {
-        return false;
-    }
     let mut last = last.lock().unwrap();
-    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) || !wanted.swap(false, Ordering::Relaxed) {
         return false;
     }
     *last = Some(Instant::now());

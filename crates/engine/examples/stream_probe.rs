@@ -11,11 +11,12 @@ fn login(name: &str, password: &str) -> Result<(Api, String)> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    anyhow::ensure!(args.len() >= 6, "uso: stream_probe <servidor> <grupo> <transmissor> <espectador> <senha> [segundos] [altura] [fps]");
+    anyhow::ensure!(args.len() >= 6, "uso: stream_probe <servidor> <grupo> <transmissor> <espectador> <senha> [segundos] [altura] [fps] [parada]");
     anyhow::ensure!(std::env::var_os("TELINHA_TEST_SESSION").is_some(), "defina TELINHA_TEST_SESSION para não tocar na sessão real");
     let seconds: u64 = args.get(6).and_then(|s| s.parse().ok()).unwrap_or(12);
     let height: u32 = args.get(7).and_then(|s| s.parse().ok()).unwrap_or(720);
     let fps: u32 = args.get(8).and_then(|s| s.parse().ok()).unwrap_or(30);
+    let still = args.get(9).is_some_and(|s| s == "parada");
     let width = height * 16 / 9;
     let kbps = if height <= 720 { 2_500 } else { 4_500 };
     sealscreen_cloud::set_data_dir(std::env::temp_dir().join(format!("telinha-stream-probe-{}", std::process::id())));
@@ -56,9 +57,10 @@ fn main() -> Result<()> {
     let watching = {
         let (done, group, sharer_id) = (done.clone(), group.clone(), sharer_id.clone());
         std::thread::spawn(move || -> Result<()> {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(3));
+            let joined = Instant::now();
             let subscriber = Arc::new(Subscriber::connect(viewer, &group, &sharer_id, false)?);
-            println!("espectador conectado");
+            println!("espectador conectado em {:?}, pacotes {}", joined.elapsed(), subscriber.video_packets_received());
             let switcher = {
                 let (subscriber, done) = (subscriber.clone(), done.clone());
                 std::thread::spawn(move || {
@@ -72,11 +74,17 @@ fn main() -> Result<()> {
                 })
             };
             let mut decoder = SoftwareH264Decoder::new()?;
+            let mut waiting = true;
             let (mut shown, mut size, mut tick) = (0u32, (0, 0), Instant::now());
             while !done.load(Ordering::Relaxed) {
-                if let Ok(unit) = subscriber.video.recv_timeout(Duration::from_millis(200))
-                    && let Ok(Some(frame)) = decoder.decode(&unit)
-                {
+                let Ok(unit) = subscriber.video.recv_timeout(Duration::from_millis(200)) else { continue };
+                if std::mem::take(&mut waiting) {
+                    println!("primeiro quadro recebido {:?} depois de entrar: {:02x?}", joined.elapsed(), &unit[..unit.len().min(48)]);
+                }
+                if let Ok(Some(frame)) = decoder.decode(&unit) {
+                    if size == (0, 0) {
+                        println!("primeira imagem {:?} depois de entrar", joined.elapsed());
+                    }
                     shown += 1;
                     size = (frame.width, frame.height);
                 }
@@ -91,23 +99,37 @@ fn main() -> Result<()> {
     };
     let start = Instant::now();
     let frame_time = Duration::from_secs_f64(1.0 / fps as f64);
-    let mut activated = false;
+    let (mut activated, mut sent) = (false, 0u32);
     let (mut low_bytes, mut low_dropped, mut low_tick) = (0usize, 0u32, Instant::now());
-    let mut next = Some(first);
+    let (mut last, mut calm) = (first, 0u32);
     while start.elapsed() < Duration::from_secs(seconds) {
-        let Some(frame) = next.take().or_else(|| frames.recv_timeout(Duration::from_millis(200)).ok()) else { continue };
-        if publisher.wants_keyframe() {
+        let fresh = if still && start.elapsed() > Duration::from_millis(1500) {
+            std::thread::sleep(Duration::from_millis(100));
+            None
+        } else {
+            frames.recv_timeout(Duration::from_millis(100)).ok()
+        };
+        let quiet = fresh.is_none();
+        if let Some(frame) = fresh {
+            last = frame;
+        }
+        let (wanted, low_wanted) = (publisher.wants_keyframe(), publisher.wants_low_keyframe());
+        calm = if quiet && !wanted && !low_wanted { calm + 1 } else { 0 };
+        if wanted || low_wanted {
+            println!("pedido de keyframe aos {:?}: original {wanted}, leve {low_wanted}, tela parada {quiet}", start.elapsed());
+        }
+        if wanted {
             encoder.force_keyframe();
         }
-        let encoded = encoder.encode_frame(&frame)?;
-        if encoded.is_empty() {
-            continue;
+        let mut encoded = Vec::new();
+        if !quiet || !activated || calm <= 5 && !encoder.settled() {
+            encoded = encoder.encode_frame(&last)?;
         }
-        if let Some(low) = low.as_mut() {
-            if publisher.wants_low_keyframe() {
+        if let Some(low) = low.as_mut().filter(|low| !quiet || low_wanted || calm <= 5 && !low.settled()) {
+            if low_wanted {
                 low.force_keyframe();
             }
-            for small in low.encode(&frame)? {
+            for small in if quiet { low.refresh(&last)? } else { low.encode(&last)? } {
                 low_bytes += small.len();
                 if !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.size().fps as f64)) {
                     low_dropped += 1;
@@ -116,13 +138,14 @@ fn main() -> Result<()> {
             }
         }
         if low_tick.elapsed() >= Duration::from_secs(2) {
-            println!("camada leve: {:.0} kbps, {low_dropped} descartes", low_bytes as f64 * 8. / 1000. / low_tick.elapsed().as_secs_f64());
+            println!("camada leve: {:.0} kbps, {low_dropped} descartes, {sent} quadros enviados na original", low_bytes as f64 * 8. / 1000. / low_tick.elapsed().as_secs_f64());
             (low_bytes, low_dropped, low_tick) = (0, 0, Instant::now());
         }
         for unit in encoded {
             publisher.send_h264(unit, frame_time)?;
+            sent += 1;
         }
-        if !activated {
+        if !activated && sent > 0 {
             sharer.activate_publisher(&group, &stream)?;
             activated = true;
         }
