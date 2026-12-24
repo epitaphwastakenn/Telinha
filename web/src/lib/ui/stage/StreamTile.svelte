@@ -130,12 +130,15 @@
   const mirror = $derived(isMe && !!stream.camera_only && stage.camera.mirrored && !frameZoomStyle);
   const theme = $derived(!fullscreen && !bare ? findTheme(themeOf(id)) : undefined);
   const hasFrame = $derived(!!frame);
+  const began = $derived(stage.watch.began[id] ?? 0);
+  const entranceMs = $derived(((theme && byTheme(theme.id)?.entranceTime) ?? 1.9) * 1000 + 300);
+  const enters = $derived(!!theme && app.settings.motion !== 0);
   let entering = $state(false);
   $effect(() => {
-    void hasFrame;
-    if (!theme || app.settings.motion === 0) return;
+    const left = began + entranceMs - performance.now();
+    if (!began || !enters || left <= 0) return;
     entering = true;
-    const timer = setTimeout(() => (entering = false), (byTheme(theme.id)?.entranceTime ?? 1.9) * 1000 + 300);
+    const timer = setTimeout(() => (entering = false), left);
     return () => {
       clearTimeout(timer);
       entering = false;
@@ -202,11 +205,11 @@
     {#if theme}
       <AmbienceCanvas id={theme.id} radius={rad(12)} t={themeT} />
     {/if}
-    <TileIdle {stream} palette={theme ? themePalette(theme, p) : null} />
+    <TileIdle {stream} covered={entering} palette={theme ? themePalette(theme, p) : null} />
   {/if}
   {#if theme}
-    {#key hasFrame}
-      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter t={themeT} style={hasFrame && !entering ? edgeOnly : ''} />
+    {#key began}
+      <AmbienceCanvas id={theme.id} radius={rad(12)} front enter={entering} t={themeT} style={hasFrame && !entering ? edgeOnly : ''} />
     {/key}
   {/if}
 
