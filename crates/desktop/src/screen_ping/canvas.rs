@@ -58,6 +58,30 @@ unsafe fn update_layered(hwnd: HWND, mem_dc: Option<HDC>, position: (i32, i32), 
     }
 }
 
+unsafe fn create_dib(mem_dc: HDC, width: i32, height: i32) -> Option<(HGDIOBJ, *mut u32)> {
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits: *mut c_void = null_mut();
+    unsafe {
+        let dib = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() {
+            let _ = DeleteObject(dib.into());
+            return None;
+        }
+        Some((dib.into(), bits as *mut u32))
+    }
+}
+
 /// Full-monitor topmost click-through canvas for persistent freehand drawings (`WDA_EXCLUDEFROMCAPTURE`).
 /// Only updates when a stroke chunk arrives or drawings are cleared (0% CPU while static).
 pub(super) struct MonitorCanvas {
@@ -120,38 +144,18 @@ impl MonitorCanvas {
                 let _ = DestroyWindow(hwnd);
                 return None;
             }
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width,
-                    biHeight: -height,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits: *mut c_void = null_mut();
-            let Ok(dib) = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
-            else {
+            let Some((dib, bits)) = create_dib(mem_dc, width, height) else {
                 let _ = DeleteDC(mem_dc);
                 let _ = DestroyWindow(hwnd);
                 return None;
             };
-            if bits.is_null() {
-                let _ = DeleteObject(dib.into());
-                let _ = DeleteDC(mem_dc);
-                let _ = DestroyWindow(hwnd);
-                return None;
-            }
-            let old_obj = SelectObject(mem_dc, dib.into());
+            let old_obj = SelectObject(mem_dc, dib);
             Some(Self {
                 hwnd,
                 mem_dc,
-                dib: dib.into(),
+                dib,
                 old_obj,
-                bits: bits as *mut u32,
+                bits,
                 mx,
                 my,
                 width,
@@ -169,6 +173,33 @@ impl MonitorCanvas {
 
     pub(super) fn matches(&self, mx: i32, my: i32, width: i32, height: i32) -> bool {
         self.mx == mx && self.my == my && self.width == width && self.height == height
+    }
+
+    pub(super) fn shown(&self) -> bool {
+        self.visible
+    }
+
+    pub(super) unsafe fn reshape(&mut self, mx: i32, my: i32, width: i32, height: i32) -> bool {
+        unsafe {
+            let Some((dib, bits)) = create_dib(self.mem_dc, width, height) else {
+                return false;
+            };
+            let target = std::slice::from_raw_parts_mut(bits, (width as usize) * (height as usize));
+            let (old_x, old_y, old_width, old_height) = (self.mx, self.my, self.width, self.height);
+            let source = self.pixels_mut();
+            let left = old_x.max(mx);
+            let shared = ((old_x + old_width).min(mx + width) - left).max(0) as usize;
+            for y in old_y.max(my)..(old_y + old_height).min(my + height) {
+                let from = ((y - old_y) * old_width + left.min(old_x + old_width) - old_x) as usize;
+                let to = ((y - my) * width + left.min(mx + width) - mx) as usize;
+                target[to..to + shared].copy_from_slice(&source[from..from + shared]);
+            }
+            SelectObject(self.mem_dc, dib);
+            let _ = DeleteObject(self.dib);
+            (self.dib, self.bits) = (dib, bits);
+            (self.mx, self.my, self.width, self.height) = (mx, my, width, height);
+            true
+        }
     }
 
     pub(super) unsafe fn pixels_mut(&mut self) -> &mut [u32] {

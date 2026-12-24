@@ -1,7 +1,7 @@
 use super::badge::BadgeCache;
 use super::canvas::{MonitorCanvas, wnd_proc};
 use super::commands::apply_command;
-use super::draw::{DrawStroke, paint_draw_rect, union_rect};
+use super::draw::{DrawStroke, draw_area, paint_draw_rect, union_rect};
 use super::gif::{GifScale, GifState, gif_placement};
 use super::laser::{ActiveLaser, StillLaser, LASER_SIDE, LASER_TTL, clamp_screen_trail, paint_laser_frame};
 use super::overlay::{Command, CommandSender};
@@ -45,6 +45,7 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
         let mut emoji_sprites: HashMap<String, Arc<BadgeSprite>> = HashMap::new();
         let mut reaction_seq: u32 = 0;
         let mut draw_dirty: Vec<Rect> = Vec::new();
+        let mut drawn: Option<(Rect, Rect)> = None;
         let mut draw_cleared_all = false;
         let mut gifs = GifState { active: Vec::new(), cache: Vec::new(), loading: HashSet::new(), tx: tx_bg.clone() };
         let mut cache = BadgeCache::new(tx_bg.clone());
@@ -92,18 +93,23 @@ pub(super) fn run_overlay_loop(rx: Receiver<Command>, tx_bg: CommandSender) {
                     sealscreen_engine::capture::monitor_bounds(active_strokes[0].monitor)
             {
                 let (mw, mh) = (mw_u as i32, mh_u as i32);
-                if draw_canvas.as_ref().is_none_or(|dc| !dc.matches(mx, my, mw, mh)) {
-                    draw_canvas = MonitorCanvas::create(class_name, mx, my, mw, mh);
-                    dirty = vec![(0, 0, mw - 1, mh - 1)];
+                let held = drawn.filter(|(monitor, _)| *monitor == (mx, my, mw, mh) && draw_canvas.is_some()).map(|(_, area)| area);
+                let growing = draw_canvas.as_ref().is_some_and(|dc| dc.shown());
+                let area = draw_area(held.filter(|_| growing), &active_strokes, mw, mh);
+                if held != Some(area) {
+                    let (x, y, w, h) = (mx + area.0, my + area.1, area.2 - area.0 + 1, area.3 - area.1 + 1);
+                    if held.is_none() || !draw_canvas.as_mut().is_some_and(|dc| dc.reshape(x, y, w, h)) {
+                        draw_canvas = MonitorCanvas::create(class_name, x, y, w, h);
+                        dirty = vec![area];
+                    }
+                    drawn = Some(((mx, my, mw, mh), area));
                 }
                 if let Some(dc) = &mut draw_canvas {
-                    for &rect in &dirty {
-                        paint_draw_rect(dc.pixels_mut(), mw as usize, mh as usize, rect, &active_strokes);
-                    }
-                    if cleared {
+                    let painted: Vec<Rect> = dirty.iter().filter_map(|&rect| paint_draw_rect(dc.pixels_mut(), mw as usize, mh as usize, area, rect, &active_strokes)).collect();
+                    if cleared || held != Some(area) {
                         dc.present_part(255, None);
                     } else {
-                        dirty.iter().for_each(|&rect| dc.present_part(255, Some(rect)));
+                        painted.iter().for_each(|&rect| dc.present_part(255, Some(rect)));
                     }
                 }
             }

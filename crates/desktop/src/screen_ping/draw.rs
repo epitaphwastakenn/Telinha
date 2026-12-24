@@ -1,4 +1,4 @@
-use super::raster::{Rect, blend_premul, byte};
+use super::raster::{Rect, blend_premul, byte, clear_rect};
 
 pub(super) const MAX_ACTIVE_STROKES: usize = 160;
 pub(super) const MAX_STROKE_POINTS: usize = 1500;
@@ -37,6 +37,13 @@ pub(super) fn add_dirty(dirty: &mut Vec<Rect>, rect: Rect) {
         rect = joined(dirty.swap_remove(at), rect);
     }
     dirty.push(rect);
+}
+
+pub(super) fn draw_area(held: Option<Rect>, strokes: &[DrawStroke], width: i32, height: i32) -> Rect {
+    let mut area = held;
+    strokes.iter().for_each(|stroke| union_rect(&mut area, stroke.bbox));
+    let (x0, y0, x1, y1) = area.unwrap_or((0, 0, 0, 0));
+    (x0 & !255, y0 & !255, (x1 | 255).min(width - 1), (y1 | 255).min(height - 1))
 }
 
 #[inline]
@@ -99,24 +106,23 @@ pub(super) fn paint_draw_rect(
     pixels: &mut [u32],
     width: usize,
     height: usize,
+    area: Rect,
     rect: (i32, i32, i32, i32),
     strokes: &[DrawStroke],
-) {
-    if width == 0 || height == 0 || pixels.len() < width * height {
-        return;
+) -> Option<Rect> {
+    let stride = (area.2 - area.0 + 1).max(0) as usize;
+    let lines = (area.3 - area.1 + 1).max(0) as usize;
+    if width == 0 || height == 0 || pixels.len() < stride * lines {
+        return None;
     }
-    let x0 = rect.0.clamp(0, width as i32 - 1) as usize;
-    let y0 = rect.1.clamp(0, height as i32 - 1) as usize;
-    let x1 = rect.2.clamp(0, width as i32 - 1) as usize;
-    let y1 = rect.3.clamp(0, height as i32 - 1) as usize;
-    if x0 > x1 || y0 > y1 {
-        return;
+    let part = (rect.0.max(area.0).max(0), rect.1.max(area.1).max(0), rect.2.min(area.2), rect.3.min(area.3));
+    if part.0 > part.2 || part.1 > part.3 {
+        return None;
     }
-
-    for py in y0..=y1 {
-        let row = py * width;
-        pixels[row + x0..=row + x1].fill(0);
-    }
+    let (x0, y0, x1, y1) = (part.0 as usize, part.1 as usize, part.2 as usize, part.3 as usize);
+    let (left_x, top_y) = (area.0 as usize, area.1 as usize);
+    let shown = (part.0 - area.0, part.1 - area.1, part.2 - area.0, part.3 - area.1);
+    clear_rect(pixels, stride, shown);
 
     let res_scale = (height.min(width) as f32 / 1080.0).clamp(0.75, 2.5);
     let mut segs: Vec<Segment> = Vec::new();
@@ -199,9 +205,9 @@ pub(super) fn paint_draw_rect(
                 if left >= right {
                     continue;
                 }
-                let row = py * width;
+                let row = (py - top_y) * stride;
                 let nearest = &mut nearest[left - x0..right - x0];
-                for (pixel, &dist_sq) in pixels[row + left..row + right].iter_mut().zip(nearest.iter()) {
+                for (pixel, &dist_sq) in pixels[row + left - left_x..row + right - left_x].iter_mut().zip(nearest.iter()) {
                     let min_d = dist_sq.sqrt();
                     let ink_a = ((radius + 0.55 - min_d) / 1.1).clamp(0.0, 1.0) * 0.96;
                     let out_a = ((outline_r + 0.65 - min_d) / 1.3).clamp(0.0, 1.0) * 0.52;
@@ -218,6 +224,7 @@ pub(super) fn paint_draw_rect(
             }
         }
     }
+    Some(shown)
 }
 
 #[cfg(test)]
@@ -359,6 +366,17 @@ mod tests {
     }
 
     #[test]
+    fn the_drawing_window_covers_the_strokes_and_only_grows() {
+        let stroke = |bbox: Rect| DrawStroke { user_id: String::new(), stroke_id: String::new(), monitor: 1, color: 0, width: 1, scale: 1.0, points_px: Vec::new(), bbox };
+        let first = draw_area(None, &[stroke((300, 300, 340, 320))], 1920, 1080);
+        assert_eq!(first, (256, 256, 511, 511));
+        assert_eq!(draw_area(Some(first), &[stroke((300, 300, 340, 320))], 1920, 1080), first);
+        let grown = draw_area(Some(first), &[stroke((300, 300, 340, 320)), stroke((1800, 100, 1919, 1079))], 1920, 1080);
+        assert_eq!(grown, (256, 0, 1919, 1079));
+        assert_eq!(draw_area(Some(grown), &[stroke((300, 300, 340, 320))], 1920, 1080), grown);
+    }
+
+    #[test]
     fn draw_rects_match_the_reference_painter() {
         let (w, h) = (700usize, 420usize);
         let strokes: Vec<DrawStroke> = (0..9usize)
@@ -383,9 +401,26 @@ mod tests {
         let (mut expected, mut painted) = (vec![0x1234u32; w * h], vec![0x1234u32; w * h]);
         for rect in [(20, 30, 90, 80), (0, 0, w as i32 - 1, h as i32 - 1), strokes[3].bbox, strokes[7].bbox, (650, 380, 720, 440)] {
             reference_draw_rect(&mut expected, w, h, rect, &strokes);
-            paint_draw_rect(&mut painted, w, h, rect, &strokes);
+            paint_draw_rect(&mut painted, w, h, (0, 0, w as i32 - 1, h as i32 - 1), rect, &strokes);
             assert!(expected == painted, "{rect:?}");
         }
+
+        let area = draw_area(None, &strokes[2..5], w as i32, h as i32);
+        let (stride, lines) = ((area.2 - area.0 + 1) as usize, (area.3 - area.1 + 1) as usize);
+        let mut small = vec![0u32; stride * lines];
+        expected.fill(0);
+        for rect in [(0, 0, w as i32 - 1, h as i32 - 1), strokes[3].bbox] {
+            reference_draw_rect(&mut expected, w, h, rect, &strokes[2..5]);
+            paint_draw_rect(&mut small, w, h, area, rect, &strokes[2..5]);
+            for (y, line) in expected.chunks_exact(w).enumerate() {
+                for (x, &pixel) in line.iter().enumerate() {
+                    let (px, py) = (x as i32 - area.0, y as i32 - area.1);
+                    let held = if (0..stride as i32).contains(&px) && (0..lines as i32).contains(&py) { small[py as usize * stride + px as usize] } else { 0 };
+                    assert_eq!(pixel, held, "{x}x{y} in {area:?}");
+                }
+            }
+        }
+        assert_eq!(paint_draw_rect(&mut small, w, h, area, (area.2 + 1, 0, area.2 + 9, 9), &strokes), None);
     }
 
     #[test]
@@ -412,13 +447,14 @@ mod tests {
             points_px: vec![(80.0, 60.0), (140.0, 60.0)],
             bbox: (66, 46, 154, 74),
         };
-        paint_draw_rect(&mut buf, w, h, (0, 0, w as i32 - 1, h as i32 - 1), &[dot.clone(), line.clone()]);
+        let whole = (0, 0, w as i32 - 1, h as i32 - 1);
+        paint_draw_rect(&mut buf, w, h, whole, whole, &[dot.clone(), line.clone()]);
         assert!((buf[30 * w + 40] >> 24) > 200, "dot center should be opaque");
         assert!((buf[60 * w + 110] >> 24) > 200, "line midpoint should be opaque");
         assert_eq!(buf[5 * w + 5], 0, "untouched corner remains transparent");
 
         // Undoing `dot` by repainting only `dot.bbox` with remaining `[line]` clears `dot` while preserving `line`.
-        paint_draw_rect(&mut buf, w, h, dot.bbox, &[line]);
+        paint_draw_rect(&mut buf, w, h, whole, dot.bbox, &[line]);
         assert_eq!(buf[30 * w + 40], 0, "undone dot is cleared");
         assert!((buf[60 * w + 110] >> 24) > 200, "other stroke stays intact");
     }
