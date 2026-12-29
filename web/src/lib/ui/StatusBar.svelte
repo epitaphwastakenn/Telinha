@@ -27,6 +27,7 @@
   const drawLocked = $derived(drawAccess !== 0);
 
   const status = $derived.by(() => {
+    if (stage.share.reconnecting) return 'Reconectando a transmissão…';
     if (mine) return `${mine.width}×${mine.height} · ${mine.fps} FPS · ${mine.bitrate_kbps} kbps`;
     if (preparing) return 'Conectando ao servidor de mídia…';
     if (app.rooms.watching.size > 0) return app.rooms.watching.size === 1 ? 'Assistindo 1 transmissão' : `Assistindo ${app.rooms.watching.size} transmissões`;

@@ -49,6 +49,7 @@ interface Link {
 export const iceConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
 const firstFrameMs = 6000;
 const connectWindowMs = 60_000;
+const patientTries = 20;
 const resumeEveryMs = 3000;
 const disconnectGraceMs = 5000;
 const qualityEveryMs = 2000;
@@ -258,7 +259,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     prevStats = null;
     if (link) closeLink(link, true);
     failures++;
-    if (failures >= 3) {
+    if (failures >= (hadFrames && !reason.includes('HTTP 404') ? patientTries : 3)) {
       end(hadFrames ? null : reason);
       return;
     }
@@ -266,7 +267,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     retryTimer = setTimeout(() => {
       retryTimer = null;
       if (!videoPaused) void connectVideo();
-    }, 1000);
+    }, Math.min(1000 * failures, 5000));
   };
 
   const decodedFrames = async (pc: RTCPeerConnection): Promise<number> => {

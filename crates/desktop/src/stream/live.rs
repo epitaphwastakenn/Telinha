@@ -7,11 +7,16 @@ use sealscreen_engine::{
     priority,
     realtime::{LowSpec, Publisher},
 };
+use rejoin::{Line, Rejoin};
 use share::ShareEvent;
 
 const quietRefreshes: u32 = 5;
 const failureWindow: Duration = Duration::from_secs(30);
 const slowestSoftwareGap: Duration = Duration::from_micros(31_000);
+const stillEvery: Duration = Duration::from_secs(5);
+const sendPatience: Duration = Duration::from_secs(4);
+const activateEvery: Duration = Duration::from_millis(1_500);
+const leavePatience: Duration = Duration::from_secs(60);
 
 type Shots = crossbeam_channel::Receiver<VideoFrame>;
 type Shot = Arc<VideoFrame>;
@@ -37,6 +42,7 @@ impl LowLane {
         let mut encoder: Option<LowEncoder> = None;
         let mut last: Option<Shot> = None;
         let mut calm = 0u32;
+        let mut encoded_at = Instant::now();
         loop {
             let fresh = match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(frame) => Some(frame),
@@ -53,9 +59,10 @@ impl LowLane {
             let Some(frame) = &last else { continue };
             let wanted = publisher.wants_low_keyframe();
             calm = if quiet && !wanted { calm.saturating_add(1) } else { 0 };
-            if quiet && !wanted && encoder.as_ref().is_some_and(|encoder| calm > quietRefreshes || encoder.settled()) {
+            if quiet && !wanted && encoded_at.elapsed() < stillEvery && encoder.as_ref().is_some_and(|encoder| calm > quietRefreshes || encoder.settled()) {
                 continue;
             }
+            encoded_at = Instant::now();
             if encoder.is_none() {
                 let opened = LowEncoder::new(spec, source_fps, frame, from)?;
                 stream_log(&format!("camada leve {}x{}@{}: {}", spec.width, spec.height, spec.fps, opened.describe()));
@@ -80,6 +87,8 @@ pub(super) struct Live {
     group: String,
     shared: Arc<Streams>,
     publisher: Arc<Publisher>,
+    current: Arc<Mutex<Arc<Publisher>>>,
+    rejoin: Option<Rejoin>,
     stream: StreamInfo,
     monitor: isize,
     quality: u8,
@@ -96,6 +105,8 @@ pub(super) struct Live {
     stage_gate: Gate,
     pip_gate: Gate,
     activated: bool,
+    was_live: bool,
+    asked_at: Option<Instant>,
     send_failing: Option<Instant>,
     calm: u32,
     encoded_at: Option<Instant>,
@@ -106,7 +117,8 @@ pub(super) struct Live {
 
 impl Live {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(app: AppHandle, api: sealscreen_cloud::Api, group: String, shared: Arc<Streams>, publisher: Arc<Publisher>, stream: StreamInfo, (monitor, quality): (isize, u8), (capture, frames, last): (CaptureSession, Shots, Option<Shot>)) -> Self {
+    pub fn new(app: AppHandle, api: sealscreen_cloud::Api, group: String, shared: Arc<Streams>, current: Arc<Mutex<Arc<Publisher>>>, stream: StreamInfo, (monitor, quality): (isize, u8), (capture, frames, last): (CaptureSession, Shots, Option<Shot>)) -> Self {
+        let publisher = current.lock().unwrap().clone();
         let kbps = publisher.allowed_kbps();
         Self {
             app,
@@ -114,6 +126,8 @@ impl Live {
             group,
             shared,
             publisher,
+            current,
+            rejoin: None,
             stream,
             monitor,
             quality,
@@ -130,6 +144,8 @@ impl Live {
             stage_gate: Gate::new(false),
             pip_gate: Gate::new(false),
             activated: false,
+            was_live: false,
+            asked_at: None,
             send_failing: None,
             calm: 0,
             encoded_at: None,
@@ -139,8 +155,26 @@ impl Live {
         }
     }
 
-    pub fn activated(&self) -> bool {
-        self.activated
+    pub fn went_live(&self) -> bool {
+        self.was_live
+    }
+
+    pub fn leave(&self) {
+        if self.rejoin.is_none() {
+            let Err(error) = self.publisher.stop() else { return };
+            stream_log(&format!("não avisou o fim da transmissão, insistindo: {error:#}"));
+        }
+        let (publisher, shared, since) = (self.publisher.clone(), self.shared.clone(), Instant::now());
+        let ours = shared.share_stop.lock().unwrap().clone();
+        thread::spawn(move || {
+            while since.elapsed() < leavePatience {
+                let sharing_again = shared.share_stop.lock().unwrap().as_ref().is_some_and(|stop| ours.as_ref().is_none_or(|ours| !ours.same_channel(stop)));
+                if sharing_again || publisher.stop().is_ok() {
+                    return;
+                }
+                thread::sleep(Duration::from_secs(3));
+            }
+        });
     }
 
     pub fn close(&mut self) -> anyhow::Result<()> {
@@ -181,11 +215,71 @@ impl Live {
                     default(Duration::from_millis(100)) => None,
                 }
             };
-            if self.publisher.connection_dead() {
-                anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
-            }
+            self.mend()?;
             self.follow_network();
             self.show(fresh)?;
+        }
+    }
+
+    fn mend(&mut self) -> anyhow::Result<()> {
+        let broken = self.send_failing.is_some_and(|since| since.elapsed() > sendPatience);
+        if self.rejoin.is_none() && !broken && !self.publisher.lost() {
+            return Ok(());
+        }
+        let (api, group, low) = (self.api.clone(), self.group.clone(), self.stream.low.is_some());
+        let EncoderSpec { width, height, fps, .. } = self.spec();
+        let (kbps, spec) = (self.stream.bitrate_kbps, low.then(|| LowSpec::of(width, height, fps)));
+        let connect = move || Publisher::connect(api, &group, width, height, fps, kbps, true, spec);
+        match Rejoin::step(&mut self.rejoin, &self.publisher, broken, connect)? {
+            Line::Dropped if self.was_live => {
+                let _ = self.app.emit("share", ShareEvent::Reconnecting);
+            }
+            Line::Recovered => {
+                self.send_failing = None;
+                if let Some(encoder) = self.encoder.as_mut() {
+                    encoder.force_keyframe();
+                }
+                if self.activated {
+                    let _ = self.app.emit("share", ShareEvent::Started { stream: self.stream.clone() });
+                }
+            }
+            Line::Fresh(fresh) => self.adopt(*fresh),
+            Line::Steady | Line::Dropped | Line::Down => {}
+        }
+        Ok(())
+    }
+
+    fn adopt(&mut self, fresh: Publisher) {
+        let old = std::mem::replace(&mut self.publisher, Arc::new(fresh));
+        *self.current.lock().unwrap() = self.publisher.clone();
+        thread::spawn(move || old.retire());
+        self.stream.session_id = self.publisher.session_id.clone();
+        self.stream.video_track = self.publisher.video_track.clone();
+        self.stream.audio_track = self.publisher.audio_track.clone();
+        self.stream.low = self.publisher.low.clone();
+        self.publisher.set_bitrate(self.stream.bitrate_kbps);
+        (self.low, self.activated, self.asked_at, self.send_failing) = (None, false, None, None);
+        if let Some(encoder) = self.encoder.as_mut() {
+            encoder.force_keyframe();
+        }
+    }
+
+    fn activate(&mut self) -> anyhow::Result<()> {
+        if self.asked_at.is_some_and(|at| at.elapsed() < activateEvery) {
+            return Ok(());
+        }
+        self.asked_at = Some(Instant::now());
+        match self.api.activate_publisher(&self.group, &self.stream) {
+            Ok(()) => {
+                let _ = self.app.emit("share", ShareEvent::Started { stream: self.stream.clone() });
+                (self.activated, self.was_live) = (true, true);
+                Ok(())
+            }
+            Err(error) if self.was_live && !rejoin::refused(&error) => {
+                stream_log(&format!("o servidor não respondeu, tentando de novo: {error:#}"));
+                Ok(())
+            }
+            Err(error) => Err(error),
         }
     }
 
@@ -225,7 +319,8 @@ impl Live {
         self.calm = if quiet && !wanted { self.calm.saturating_add(1) } else { 0 };
         let activating = !self.activated && self.publisher.ready_to_activate();
         let unsettled = self.encoder.as_ref().is_none_or(|encoder| self.calm <= quietRefreshes && !encoder.settled());
-        if quiet && !wanted && !activating && !unsettled || !quiet && !wanted && self.too_soon(frame.captured_at) {
+        let recent = self.encoded_at.is_none_or(|at| at.elapsed() < stillEvery);
+        if quiet && !wanted && !activating && !unsettled && recent || !quiet && !wanted && self.too_soon(frame.captured_at) {
             return Ok(());
         }
         if self.encoder.is_none() {
@@ -333,15 +428,11 @@ impl Live {
                 Ok(()) => {
                     self.send_failing = None;
                     if !self.activated && self.publisher.ready_to_activate() {
-                        self.api.activate_publisher(&self.group, &self.stream)?;
-                        let _ = self.app.emit("share", ShareEvent::Started { stream: self.stream.clone() });
-                        self.activated = true;
+                        self.activate()?;
                     }
                 }
-                Err(error) => {
-                    if self.send_failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
-                        return Err(error.context("conexão WebRTC perdida"));
-                    }
+                Err(_) => {
+                    self.send_failing.get_or_insert_with(Instant::now);
                 }
             }
         }

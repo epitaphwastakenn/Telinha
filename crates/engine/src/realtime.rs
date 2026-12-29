@@ -56,6 +56,7 @@ pub fn build_api(sending: bool) -> Result<API> {
     // candidate is another pair ICE has to try before connecting.
     let mut settings = SettingEngine::default();
     settings.set_ice_multicast_dns_mode(MulticastDnsMode::Disabled);
+    settings.set_ice_timeouts(Some(Duration::from_secs(4)), Some(Duration::from_secs(25)), Some(Duration::from_secs(1)));
     settings.set_ip_filter(Box::new(|ip: std::net::IpAddr| match ip {
         std::net::IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local(),
         std::net::IpAddr::V6(v6) => {
@@ -76,6 +77,8 @@ async fn wait_gathering(mut done: tokio::sync::mpsc::Receiver<()>) {
 }
 
 const GATHER_LIMIT: Duration = Duration::from_millis(1_200);
+#[allow(non_upper_case_globals)]
+const lostAfter: Duration = Duration::from_secs(3);
 
 fn rtc_config() -> RTCConfiguration {
     RTCConfiguration {
@@ -191,6 +194,7 @@ pub struct Publisher {
     pub audio_track: Option<String>,
     pub low: Option<LowLayer>,
     mids: Vec<String>,
+    away_since: Mutex<Option<Instant>>,
 }
 
 impl Publisher {
@@ -324,7 +328,7 @@ impl Publisher {
                 } else {
                     None
                 };
-                let mids = std::iter::once(mid).chain(audio_mid).chain(low_mid).collect();
+                let mids: Vec<String> = std::iter::once(mid).chain(audio_mid).chain(low_mid).collect();
                 Ok::<_, anyhow::Error>((
                     peer,
                     track,
@@ -342,18 +346,19 @@ impl Publisher {
         let low_video = low_track_local.map(|track| VideoSender::start(runtime.handle().clone(), track, 2, low.map_or(800, |spec| spec.bitrate_kbps)));
         let uplink = Uplink::new(bitrate_kbps, video.traffic());
         runtime.spawn(watch_feedback(feedback, keyframe_flag, Some(uplink.clone())));
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let failed = loop {
             match peer.connection_state() {
-                RTCPeerConnectionState::Connected => break,
-                RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed => {
-                    anyhow::bail!("conexão WebRTC do publicador falhou")
-                }
-                _ if Instant::now() >= deadline => {
-                    anyhow::bail!("tempo esgotado ao conectar o publicador ao Cloudflare Realtime")
-                }
+                RTCPeerConnectionState::Connected => break None,
+                RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed => break Some("conexão WebRTC do publicador falhou"),
+                _ if Instant::now() >= deadline => break Some("tempo esgotado ao conectar o publicador ao Cloudflare Realtime"),
                 _ => std::thread::sleep(Duration::from_millis(25)),
             }
+        };
+        if let Some(reason) = failed {
+            let _ = runtime.block_on(peer.close());
+            let _ = api.release_publisher(&group_id, &session_id, &mids);
+            anyhow::bail!(reason);
         }
         let audio_error = WriteError::default();
         let audio_started = Arc::new(AtomicBool::new(false));
@@ -378,6 +383,7 @@ impl Publisher {
             audio_track: audio_name,
             low: low_layer,
             mids,
+            away_since: Mutex::new(None),
         })
     }
 
@@ -404,12 +410,30 @@ impl Publisher {
         kbps
     }
 
-    /// True when the ICE/DTLS transport is gone; writing samples to it is pointless.
-    pub fn connection_dead(&self) -> bool {
-        matches!(
-            self.peer.connection_state(),
-            RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
-        )
+    pub fn state(&self) -> String {
+        self.peer.connection_state().to_string()
+    }
+
+    pub fn connected(&self) -> bool {
+        self.peer.connection_state() == RTCPeerConnectionState::Connected
+    }
+
+    pub fn lost(&self) -> bool {
+        let mut away = self.away_since.lock().unwrap();
+        match self.peer.connection_state() {
+            RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed => true,
+            RTCPeerConnectionState::Disconnected => away.get_or_insert_with(Instant::now).elapsed() >= lostAfter,
+            _ => {
+                *away = None;
+                false
+            }
+        }
+    }
+
+    pub fn retire(&self) -> Result<()> {
+        let released = self.api.release_publisher(&self.group_id, &self.session_id, &self.mids);
+        let _ = self.runtime.block_on(self.peer.close());
+        released.map(|_| ())
     }
 
     pub fn send_opus(&self, packet: Vec<u8>) -> Result<()> {

@@ -34,6 +34,9 @@ use tauri::{
 #[cfg(windows)]
 #[allow(non_upper_case_globals)]
 mod live;
+#[cfg(any(windows, target_os = "android"))]
+#[allow(non_upper_case_globals)]
+mod rejoin;
 mod rtc;
 mod share;
 mod watch;

@@ -60,26 +60,35 @@
         console.error('pip_frames', e);
         void getCurrentWindow().close();
       });
-    } else {
-      viewer = createRtcViewer({
+    }
+    let session: string | undefined;
+    const watch = () => {
+      viewer?.stop(true);
+      const mine: RtcViewer = createRtcViewer({
         room,
         user,
         volume: 0,
         skipAudio: true,
         owner: 'pip',
         onStream: (s) => {
-          if (!gone) frame = s;
+          if (!gone && viewer === mine) frame = s;
         },
         onFirstFrame: ready,
-        onEnded: () => void getCurrentWindow().close(),
+        onEnded: () => {
+          if (viewer === mine) void getCurrentWindow().close();
+        },
       });
-    }
+      viewer = mine;
+    };
+    if (!isSelf) watch();
     const unload = () => viewer?.stop(true);
     addEventListener('beforeunload', unload);
 
     const unlisten = listen<PipState>('pip-state', ({ payload }) => {
       app.settings = payload.settings as Settings;
       app.applySettings();
+      if (!isSelf && session && payload.session && payload.session !== session) watch();
+      session = payload.session ?? session;
       name = payload.name;
       muted = payload.muted;
       pings = payload.pings ?? [];

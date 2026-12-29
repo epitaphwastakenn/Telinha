@@ -38,6 +38,7 @@ pub fn share_start(
     display_name: String,
     layers: Option<bool>,
 ) -> Result<(), String> {
+    use rejoin::{Line, Rejoin};
     use share::ShareEvent;
     let _ = (monitor, width, audio_processes, layers);
     let (stop_tx, stop_rx) = bounded(1);
@@ -51,9 +52,12 @@ pub fn share_start(
             let (frame_tx, frame_rx) = bounded::<Frame>(16);
             *shared.phone.frames.lock().unwrap() = Some(frame_tx);
             let grant = crate::background::projection(&app, height, fps, kbps).map_err(anyhow::Error::msg)?;
-            let publisher = sealscreen_engine::realtime::Publisher::connect(api.clone(), &group, grant.width, grant.height, fps, kbps, false, None)
-                .context("falha ao conectar ao Cloudflare Realtime")?;
-            let stream = StreamInfo {
+            let connect = {
+                let (api, group, width, height) = (api.clone(), group.clone(), grant.width, grant.height);
+                move || sealscreen_engine::realtime::Publisher::connect(api.clone(), &group, width, height, fps, kbps, false, None)
+            };
+            let mut publisher = rejoin::first_connection(&connect).context("falha ao conectar ao Cloudflare Realtime")?;
+            let mut stream = StreamInfo {
                 user_id,
                 display_name,
                 session_id: publisher.session_id.clone(),
@@ -80,14 +84,33 @@ pub fn share_start(
                 let mut activated = false;
                 let mut first: Option<(i64, Instant)> = None;
                 let mut failing: Option<Instant> = None;
+                let mut rejoin: Option<Rejoin> = None;
                 loop {
+                    let broken = failing.is_some_and(|since| since.elapsed() > Duration::from_secs(4));
+                    match Rejoin::step(&mut rejoin, &publisher, broken, connect.clone())? {
+                        Line::Dropped if started => {
+                            let _ = app.emit("share", ShareEvent::Reconnecting);
+                        }
+                        Line::Recovered => {
+                            failing = None;
+                            if activated {
+                                let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
+                            }
+                        }
+                        Line::Fresh(fresh) => {
+                            let old = std::mem::replace(&mut publisher, *fresh);
+                            thread::spawn(move || old.retire());
+                            (stream.session_id, stream.video_track, stream.audio_track) = (publisher.session_id.clone(), publisher.video_track.clone(), publisher.audio_track.clone());
+                            (activated, failing) = (false, None);
+                            shared.phone.key.store(true, Ordering::Relaxed);
+                            crate::background::projection_key(&app);
+                        }
+                        Line::Steady | Line::Dropped | Line::Down => {}
+                    }
                     crossbeam_channel::select! {
                         recv(stop_rx) -> _ => break,
                         recv(frame_rx) -> frame => {
                             let Ok(frame) = frame else { break };
-                            if publisher.connection_dead() {
-                                anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
-                            }
                             if publisher.wants_keyframe() {
                                 shared.phone.key.store(true, Ordering::Relaxed);
                             }
@@ -97,23 +120,22 @@ pub fn share_start(
                                 Ok(()) => {
                                     failing = None;
                                     if !activated && publisher.ready_to_activate() {
-                                        api.activate_publisher(&group, &stream)?;
-                                        let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
-                                        started = true;
-                                        activated = true;
+                                        match api.activate_publisher(&group, &stream) {
+                                            Ok(()) => {
+                                                let _ = app.emit("share", ShareEvent::Started { stream: stream.clone() });
+                                                (started, activated) = (true, true);
+                                            }
+                                            Err(error) if started && !rejoin::refused(&error) => stream_log(&format!("o servidor não respondeu, tentando de novo: {error:#}")),
+                                            Err(error) => return Err(error),
+                                        }
                                     }
                                 }
-                                Err(error) => {
-                                    if failing.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(10) {
-                                        return Err(error.context("conexão WebRTC perdida"));
-                                    }
+                                Err(_) => {
+                                    failing.get_or_insert_with(Instant::now);
                                 }
                             }
                         }
                         default(Duration::from_millis(500)) => {
-                            if publisher.connection_dead() {
-                                anyhow::bail!("a conexão com o Cloudflare Realtime caiu; a transmissão foi interrompida");
-                            }
                             if publisher.wants_keyframe() {
                                 shared.phone.key.store(true, Ordering::Relaxed);
                                 crate::background::projection_key(&app);
