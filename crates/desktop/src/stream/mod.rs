@@ -31,6 +31,9 @@ use tauri::{
     ipc::{Channel, InvokeResponseBody},
 };
 
+#[cfg(windows)]
+#[allow(non_upper_case_globals)]
+mod live;
 mod rtc;
 mod share;
 mod watch;
@@ -136,21 +139,6 @@ impl Watch {
     }
 }
 
-fn has_idr(data: &[u8]) -> bool {
-    let mut i = 0;
-    while i + 3 < data.len() {
-        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            if data[i + 3] & 0x1f == 5 {
-                return true;
-            }
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    false
-}
-
 struct Gate {
     on: bool,
     waiting: bool,
@@ -170,11 +158,11 @@ impl Gate {
         rising
     }
 
-    fn pass(&mut self, data: &[u8]) -> bool {
+    fn pass(&mut self, key: bool) -> bool {
         if !self.on {
             return false;
         }
-        if self.waiting && has_idr(data) {
+        if self.waiting && key {
             self.waiting = false;
         }
         !self.waiting
@@ -229,7 +217,40 @@ impl Streams {
     }
 }
 
-#[cfg(any(windows, target_os = "android"))]
+#[cfg(windows)]
+fn bitrate(_width: u32, height: u32, fps: u32, quality: u8) -> u32 {
+    let smooth = fps >= 60;
+    let full = match height {
+        h if h <= 360 => if smooth { 2_000 } else { 1_200 },
+        h if h <= 480 => if smooth { 3_500 } else { 2_200 },
+        h if h <= 720 => if smooth { 7_000 } else { 4_500 },
+        h if h <= 1080 => if smooth { 12_000 } else { 8_000 },
+        _ => if smooth { 18_000 } else { 12_000 },
+    };
+    let share = match quality {
+        1 => 35,
+        2 => 100,
+        _ => 65,
+    };
+    (full * share / 100).clamp(500, 12_000)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::bitrate;
+
+    #[test]
+    fn every_choice_is_accepted_by_the_server() {
+        for height in [360, 480, 720, 1080, 1440, 2160] {
+            for fps in [15, 30, 60] {
+                let [normal, low, high] = [0, 1, 2].map(|quality| bitrate(0, height, fps, quality));
+                assert!(500 <= low && low <= normal && normal <= high && high <= 12_000, "{height}p{fps}: {low} {normal} {high}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
 fn bitrate(_width: u32, height: u32, fps: u32, quality: u8) -> u32 {
     let full = match height {
         h if h <= 360 => 800,

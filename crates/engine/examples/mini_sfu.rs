@@ -16,7 +16,8 @@ use webrtc::{
     api::{API, APIBuilder, interceptor_registry::register_default_interceptors, media_engine::MediaEngine},
     interceptor::registry::Registry,
     peer_connection::{RTCPeerConnection, configuration::RTCConfiguration, sdp::session_description::RTCSessionDescription},
-    rtcp::payload_feedbacks::{full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication},
+    rtcp::{payload_feedbacks::{full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication}, transport_feedbacks::transport_layer_nack::TransportLayerNack},
+    rtp::packet::Packet,
     rtp_transceiver::rtp_sender::RTCRtpSender,
     track::track_local::{TrackLocal, TrackLocalWriter, track_local_static_rtp::TrackLocalStaticRTP},
 };
@@ -40,6 +41,7 @@ struct Published {
     ssrc: u32,
     capability: webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability,
     pulls: Mutex<Vec<(u64, Arc<TrackLocalStaticRTP>)>>,
+    missed: Mutex<HashMap<(u64, u16), Packet>>,
 }
 
 struct Pull {
@@ -97,15 +99,20 @@ impl Sfu {
                 let Some(peer) = peer.upgrade() else { return };
                 let Some(mid) = transceiver.mid().map(|mid| mid.to_string()) else { return };
                 let Some(name) = names.lock().unwrap().get(&mid).cloned() else { return };
-                let entry = Arc::new(Published { peer, ssrc: track.ssrc(), capability: track.codec().capability, pulls: Mutex::default() });
+                let entry = Arc::new(Published { peer, ssrc: track.ssrc(), capability: track.codec().capability, pulls: Mutex::default(), missed: Mutex::default() });
                 println!("[sfu] {name} chegou ({})", entry.capability.mime_type);
                 let key = (session_id, name);
                 published.lock().unwrap().insert(key.clone(), entry.clone());
                 tokio::spawn(async move {
                     while let Ok((packet, _)) = track.read_rtp().await {
                         let pulls = entry.pulls.lock().unwrap().clone();
-                        for (_, pull) in pulls {
+                        for (id, pull) in pulls {
                             if loss.dropped() {
+                                let mut missed = entry.missed.lock().unwrap();
+                                if missed.len() > 4096 {
+                                    missed.clear();
+                                }
+                                missed.insert((id, packet.header.sequence_number), packet.clone());
                                 continue;
                             }
                             let _ = pull.write_rtp(&packet).await;
@@ -147,9 +154,18 @@ impl Sfu {
             let pull_id = self.next.fetch_add(1, Ordering::Relaxed);
             let local = Arc::new(TrackLocalStaticRTP::new(source.capability.clone(), key.1.clone(), format!("sfu-{pull_id}")));
             let sender = session.peer.add_track(local.clone() as Arc<dyn TrackLocal + Send + Sync>).await?;
-            let (feedback, publisher) = (sender.clone(), source.clone());
+            let (feedback, publisher, line, loss) = (sender.clone(), source.clone(), local.clone(), self.loss.clone());
             tokio::spawn(async move {
                 while let Ok((packets, _)) = feedback.read_rtcp().await {
+                    let asked: Vec<u16> = packets.iter().filter_map(|packet| packet.as_any().downcast_ref::<TransportLayerNack>()).flat_map(|nack| nack.nacks.iter().flat_map(|pair| pair.into_iter())).collect();
+                    for number in asked {
+                        if !loss.dropped() {
+                            let packet = publisher.missed.lock().unwrap().remove(&(pull_id, number));
+                            if let Some(packet) = packet {
+                                let _ = line.write_rtp(&packet).await;
+                            }
+                        }
+                    }
                     let wanted = packets.iter().any(|packet| {
                         let any = packet.as_any();
                         any.downcast_ref::<PictureLossIndication>().is_some() || any.downcast_ref::<FullIntraRequest>().is_some()

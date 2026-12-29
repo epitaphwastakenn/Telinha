@@ -1,17 +1,19 @@
 use anyhow::{Context, Result};
 use std::mem::ManuallyDrop;
+use std::sync::Arc;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
+
+const mostOutputs: usize = 10;
 
 pub struct GpuScaler {
     video: ID3D11VideoDevice,
     video_ctx: ID3D11VideoContext,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    nv12: [ID3D11Texture2D; 2],
-    views: [ID3D11VideoProcessorOutputView; 2],
+    outputs: Vec<(Arc<ID3D11Texture2D>, ID3D11VideoProcessorOutputView)>,
     inputs: Vec<(usize, ID3D11VideoProcessorInputView)>,
     slot: usize,
     src_w: u32,
@@ -94,63 +96,6 @@ impl GpuScaler {
             anyhow::bail!("video processor rejected {src_format:?} → NV12");
         }
         let processor = unsafe { video.CreateVideoProcessor(&enumerator, 0) }?;
-        let bind = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
-        let nv12 = [
-            tex2d(
-                device,
-                dst_w,
-                dst_h,
-                DXGI_FORMAT_NV12,
-                D3D11_USAGE_DEFAULT,
-                bind,
-                0,
-            )
-            .or_else(|_| {
-                tex2d(
-                    device,
-                    dst_w,
-                    dst_h,
-                    DXGI_FORMAT_NV12,
-                    D3D11_USAGE_DEFAULT,
-                    0,
-                    0,
-                )
-            })?,
-            tex2d(
-                device,
-                dst_w,
-                dst_h,
-                DXGI_FORMAT_NV12,
-                D3D11_USAGE_DEFAULT,
-                bind,
-                0,
-            )
-            .or_else(|_| {
-                tex2d(
-                    device,
-                    dst_w,
-                    dst_h,
-                    DXGI_FORMAT_NV12,
-                    D3D11_USAGE_DEFAULT,
-                    0,
-                    0,
-                )
-            })?,
-        ];
-        let view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-            ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-            Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
-                Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
-            },
-        };
-        let view = |tex: &ID3D11Texture2D| -> Result<ID3D11VideoProcessorOutputView> {
-            let mut v = None;
-            unsafe {
-                video.CreateVideoProcessorOutputView(tex, &enumerator, &view_desc, Some(&mut v))?;
-            }
-            v.context("output view")
-        };
-        let views = [view(&nv12[0])?, view(&nv12[1])?];
         let rgb_full = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 };
         let yuv_709 = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
             _bitfield: 1 << 2 | 1 << 4,
@@ -194,8 +139,7 @@ impl GpuScaler {
             video_ctx,
             enumerator,
             processor,
-            nv12,
-            views,
+            outputs: Vec::new(),
             inputs: Vec::new(),
             slot: 0,
             src_w,
@@ -246,7 +190,27 @@ impl GpuScaler {
         Ok(v)
     }
 
-    pub fn blit(&mut self, src: &ID3D11Texture2D) -> Result<ID3D11Texture2D> {
+    fn free_output(&mut self) -> Result<(Arc<ID3D11Texture2D>, ID3D11VideoProcessorOutputView)> {
+        let len = self.outputs.len();
+        let free = (1..=len).map(|step| (self.slot + step) % len).find(|at| Arc::strong_count(&self.outputs[*at].0) == 1);
+        if free.is_none() && len < mostOutputs {
+            let device: ID3D11Device = self.video.cast()?;
+            let bind = (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32;
+            let nv12 = |bind| tex2d(&device, self.dst_w, self.dst_h, DXGI_FORMAT_NV12, D3D11_USAGE_DEFAULT, bind, 0);
+            let texture = nv12(bind).or_else(|_| nv12(0))?;
+            let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC { ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D, Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } } };
+            let mut view = None;
+            unsafe { self.video.CreateVideoProcessorOutputView(&texture, &self.enumerator, &desc, Some(&mut view)) }?;
+            self.outputs.push((Arc::new(texture), view.context("output view")?));
+            self.slot = len;
+        } else {
+            self.slot = free.unwrap_or((self.slot + 1) % len);
+        }
+        Ok(self.outputs[self.slot].clone())
+    }
+
+    pub fn blit(&mut self, src: &ID3D11Texture2D) -> Result<Arc<ID3D11Texture2D>> {
+        let (output, view) = self.free_output()?;
         let input = Some(self.input_view(src)?);
         let stream = D3D11_VIDEO_PROCESSOR_STREAM {
             Enable: true.into(),
@@ -264,7 +228,7 @@ impl GpuScaler {
         let r = unsafe {
             self.video_ctx.VideoProcessorBlt(
                 &self.processor,
-                &self.views[self.slot],
+                &view,
                 0,
                 std::slice::from_ref(&stream),
             )
@@ -272,9 +236,7 @@ impl GpuScaler {
         drop(ManuallyDrop::into_inner(stream.pInputSurface));
         drop(ManuallyDrop::into_inner(stream.pInputSurfaceRight));
         r?;
-        let out = self.nv12[self.slot].clone();
-        self.slot ^= 1;
-        Ok(out)
+        Ok(output)
     }
 }
 

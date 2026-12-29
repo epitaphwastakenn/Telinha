@@ -1,4 +1,5 @@
 import { invoke } from './api';
+import { PlayoutBuffer } from './playoutBuffer';
 
 export interface RtcStats {
   fps: number;
@@ -93,6 +94,19 @@ function inboundVideo(report: RTCStatsReport): RTCInboundRtpStreamStats | null {
     if (stat.type === 'inbound-rtp' && (stat.kind ?? stat.mediaType) === 'video') found = stat;
   });
   return found;
+}
+
+function roundTrip(report: RTCStatsReport): number {
+  let rtt = 0;
+  report.forEach((s: RTCStats) => {
+    const pair = s as RTCIceCandidatePairStats;
+    if (pair.type === 'candidate-pair' && pair.nominated && pair.currentRoundTripTime) rtt = Math.max(rtt, pair.currentRoundTripTime);
+  });
+  return rtt;
+}
+
+function holdFor(pc: RTCPeerConnection, ms: number) {
+  for (const receiver of pc.getReceivers()) if (receiver.track.kind === 'video' && 'jitterBufferTarget' in receiver && receiver.jitterBufferTarget !== ms) receiver.jitterBufferTarget = ms;
 }
 
 async function answerOffer(pc: RTCPeerConnection, sdp: string, room: string, sessionId: string) {
@@ -197,6 +211,8 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
   let shown: MediaStream | null = null;
   let badWindows = 0;
   let steadyAt = 0;
+  const playout = new PlayoutBuffer();
+  let playoutTimer: ReturnType<typeof setInterval> | null = null;
   let holdMs = qualityHoldMs;
   let raisedAt = 0;
 
@@ -299,6 +315,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     const link: Link = { pc, sessionId, subscriptionId: offer.subscription_id, mids: offer.mids, low: !!offer.low };
     pc.ontrack = (e) => {
       if (stopped || gen !== generation || e.track.kind !== 'video') return;
+      holdFor(pc, playout.target);
       sink(e.streams[0] ?? new MediaStream([e.track]));
     };
     try {
@@ -314,6 +331,7 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
   const settle = (link: Link, wanted: boolean) => {
     if (wanted && !link.low) lowMissing = true;
     lossPrev = null;
+    playout.reset();
     badWindows = 0;
     steadyAt = performance.now();
     if (low !== link.low) {
@@ -391,6 +409,16 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
       }
       switching = false;
     }
+  };
+
+  const watchPlayout = async () => {
+    const link = video;
+    if (stopped || !link || videoPaused || !firstFrameReceived) return;
+    const report = await link.pc.getStats().catch(() => null);
+    const stat = report && inboundVideo(report);
+    if (!report || !stat || video !== link) return;
+    const target = playout.next({ at: performance.now(), received: stat.packetsReceived ?? 0, lost: stat.packetsLost ?? 0, nacks: stat.nackCount ?? 0, freezes: stat.freezeCount ?? 0, rtt: roundTrip(report) });
+    holdFor(link.pc, target);
   };
 
   const watchQuality = async () => {
@@ -637,6 +665,8 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
     pauseTimer = resumeTimer = retryTimer = null;
     if (qualityTimer) clearInterval(qualityTimer);
     qualityTimer = null;
+    if (playoutTimer) clearInterval(playoutTimer);
+    playoutTimer = null;
     detachAudio();
     const v = video;
     const a = audio;
@@ -728,6 +758,8 @@ export function createRtcViewer(opts: RtcViewerOptions): RtcViewer {
   };
 
   if (opts.quality) qualityTimer = setInterval(() => void watchQuality(), qualityEveryMs);
+
+  playoutTimer = setInterval(() => void watchPlayout(), qualityEveryMs);
 
   void connectVideo();
   if (!opts.skipAudio) void connectAudio();

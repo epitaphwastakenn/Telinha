@@ -285,7 +285,7 @@ fn cost() -> Result<()> {
             }
             Ok(median(spans))
         };
-        let whole = (sustained(&mut || direct.blit(&bytes))?, sustained(&mut || convert.blit(&tone.render(&float, from, to, 200.0)?))?);
+        let whole = (sustained(&mut || Ok((*direct.blit(&bytes)?).clone()))?, sustained(&mut || Ok((*convert.blit(&tone.render(&float, from, to, 200.0)?)?).clone()))?);
         let mut shader = Vec::<f64>::new();
         for round in 0..400 {
             let sample = clock.time(&mut || tone.render(&float, from, to, 200.0).map(drop))?;

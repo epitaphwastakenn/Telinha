@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<video id="v" autoplay muted playsinline style="width:1280px;height:720px;background:#000"></video>
+<script>
+const v = document.getElementById('v'), q = new URLSearchParams(location.search), seconds = +(q.get('s') ?? 12), warm = 3000;
+const canvas = new OffscreenCanvas(32, 1), ctx = canvas.getContext('2d', { willReadFrequently: true });
+const shown = [], notes = [];
+const post = (path, body) => fetch(path, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+const at = (list, share) => list.length ? [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * share)] : NaN;
+const pc = new RTCPeerConnection();
+pc.ontrack = (e) => { if (q.get('jb')) e.receiver.jitterBufferTarget = +q.get('jb'); v.srcObject = new MediaStream([e.track]); v.play().catch((x) => notes.push(String(x))); };
+function look(now, meta) {
+  if (q.get('cego')) { shown.push({ now: performance.timeOrigin + meta.expectedDisplayTime, stamp: 0, frames: meta.presentedFrames }); v.requestVideoFrameCallback(look); return; }
+  const scale = meta.width / 1920 * (1080 / (meta.height * 1920 / meta.width));
+  ctx.drawImage(v, 0, 108, 32 * 32, 16, 0, 0, 32, 1);
+  const px = ctx.getImageData(0, 0, 32, 1).data; let stamp = 0;
+  for (let i = 0; i < 32; i++) if (px[i * 4] > 127) stamp += 2 ** i;
+  shown.push({ now: performance.timeOrigin + meta.expectedDisplayTime, stamp, frames: meta.presentedFrames });
+  v.requestVideoFrameCallback(look);
+}
+v.requestVideoFrameCallback(look);
+async function stats() { let s = {}; (await pc.getStats()).forEach((r) => { if (r.type === 'inbound-rtp' && r.kind === 'video') s = r; }); return s; }
+(async () => {
+  await navigator.mediaDevices.getUserMedia({ video: true }).catch((x) => notes.push(String(x)));
+  const offer = await (await fetch('/offer')).text();
+  await pc.setRemoteDescription({ type: 'offer', sdp: offer });
+  await pc.setLocalDescription(await pc.createAnswer());
+  await post('/answer', pc.localDescription.sdp);
+  const started = Date.now(); while (!shown.length && Date.now() - started < 10000) await new Promise((r) => setTimeout(r, 50));
+  const first = Date.now() - started;
+  await new Promise((r) => setTimeout(r, warm)); const from = shown.length, a = await stats(), t0 = performance.now(), epoch = +q.get('epoch');
+  const perSecond = []; let prev = a;
+  for (let i = 0; i < seconds; i++) { await new Promise((r) => setTimeout(r, 1000)); const s = await stats(); perSecond.push([s.framesDecoded - prev.framesDecoded, +((s.bytesReceived - prev.bytesReceived) * 8 / 1e6).toFixed(1), Math.round(1000 * (s.jitterBufferDelay - prev.jitterBufferDelay) / Math.max(1, s.jitterBufferEmittedCount - prev.jitterBufferEmittedCount))]); prev = s; }
+  const b = await stats(), took = (performance.now() - t0) / 1000, seen = shown.slice(from);
+  const delays = seen.map((f) => f.now - epoch - f.stamp).filter((d) => d > -50 && d < 60000), saltos = seen.length > 1 ? seen.at(-1).frames - seen[0].frames : 0, gaps = [], wobble = [], speeds = [];
+  for (let i = 1; i < seen.length; i++) { const d = seen[i].now - seen[i - 1].now, c = seen[i].stamp - seen[i - 1].stamp; gaps.push(d); wobble.push(Math.abs(d - c)); }
+  for (let i = 0, j = 0; i < seen.length; i += 10) { while (j < seen.length && seen[j].now - seen[i].now < 500) j++; if (j >= seen.length) break; speeds.push((seen[j].stamp - seen[i].stamp) / (seen[j].now - seen[i].now)); }
+  await post('/report', { decoder: b.decoderImplementation, efficient: b.powerEfficientDecoder, primeira: first, fps: +(seen.length / took).toFixed(1), apresentados: +(saltos / took).toFixed(1), decodificados: +((b.framesDecoded - a.framesDecoded) / took).toFixed(1), descartados: b.framesDropped - a.framesDropped, travadas: b.freezeCount - a.freezeCount, travadoMs: Math.round(1000 * (b.totalFreezesDuration - a.totalFreezesDuration)), atraso: [0.05, 0.5, 0.95, 1].map((s) => Math.round(at(delays, s))), velocidade: [0.01, 0.1, 0.5, 0.9, 0.99].map((s) => +at(speeds, s).toFixed(2)), tremor: [0.5, 0.95, 0.99].map((s) => Math.round(at(wobble, s))), pausaMaior: Math.round(Math.max(...gaps)), perdidos: b.packetsLost - a.packetsLost, nack: b.nackCount - a.nackCount, pli: b.pliCount - a.pliCount, decodeMs: +(1000 * (b.totalDecodeTime - a.totalDecodeTime) / Math.max(1, b.framesDecoded - a.framesDecoded)).toFixed(1), porSegundo: perSecond.map((s) => s.join('/')).join(' '), notes });
+})().catch((e) => post('/report', { erro: String(e) }));
+</script>

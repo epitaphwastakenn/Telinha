@@ -7,6 +7,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM};
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows_capture::{
     capture::{Context, GraphicsCaptureApiHandler},
     graphics_capture_api::InternalCaptureControl,
@@ -19,7 +20,7 @@ use windows_capture::{
 
 pub struct VideoFrame {
     pub data: Vec<u8>,
-    pub texture: Option<ID3D11Texture2D>,
+    pub texture: Option<Arc<ID3D11Texture2D>>,
     pub width: u32,
     pub height: u32,
     pub native_width: u32,
@@ -72,6 +73,8 @@ impl GraphicsCaptureApiHandler for FrameSink {
     type Error = anyhow::Error;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+        crate::priority::raise_thread();
+        crate::priority::raise_gpu(&ctx.device);
         let tone = ctx.flags.peak.map(|peak| ToneMapper::new(&ctx.device, &ctx.device_context, peak)).transpose()?;
         Ok(Self {
             tx: ctx.flags.tx,
@@ -100,6 +103,7 @@ impl GraphicsCaptureApiHandler for FrameSink {
         control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
         self.callbacks += 1;
+        let shown = shown_at(frame);
         let mut now = Instant::now();
         let white = self.white.nits();
         if white.is_some() != self.tone.is_some() {
@@ -147,13 +151,22 @@ impl GraphicsCaptureApiHandler for FrameSink {
         if let Some(dst) = self.dst.filter(|_| vf.texture.is_none() && self.scaler.is_none()) {
             self.scaler = Some(scale_apart(dst, self.tx.clone()));
         }
-        let _ = self.outlet().try_send(VideoFrame { captured_at: now, ..vf });
+        let _ = self.outlet().try_send(VideoFrame { captured_at: shown, ..vf });
         self.log_stats(now);
         if self.dst.is_some() {
             self.rest();
         }
         Ok(())
     }
+}
+
+fn shown_at(frame: &windows_capture::frame::Frame<'_>) -> Instant {
+    let now = Instant::now();
+    let (mut ticks, mut rate) = (0i64, 0i64);
+    let read = unsafe { QueryPerformanceCounter(&mut ticks).and_then(|()| QueryPerformanceFrequency(&mut rate)) };
+    let (Ok(()), Ok(shown), true) = (read, frame.timestamp(), rate > 0) else { return now };
+    let age = (ticks as i128 * 10_000_000 / rate as i128) as i64 - shown.Duration;
+    now.checked_sub(Duration::from_micros(age.clamp(0, 2_000_000) as u64 / 10)).unwrap_or(now)
 }
 
 impl FrameSink {

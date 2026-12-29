@@ -1,9 +1,5 @@
-use sealscreen_engine::{capture, codec::H264Encoder};
+use sealscreen_engine::{capture, codec::{EncoderSpec, H264Encoder, Tier}};
 use std::time::{Duration, Instant};
-
-fn has_idr(data: &[u8]) -> bool {
-    data.windows(4).any(|w| w[0] == 0 && w[1] == 0 && w[2] == 1 && w[3] & 0x1f == 5)
-}
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -21,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     let (session, frames) = capture::start_pipeline(monitor.handle, fps, (width, height))?;
     let first = frames.recv_timeout(Duration::from_secs(3))?;
     println!("quadro: textura {} nv12 {} gpu {}", first.texture.is_some(), first.nv12, first.gpu);
-    let mut encoder = H264Encoder::new_with_device(width, height, fps, kbps, first.d3d_device().as_ref())?;
+    let mut encoder = H264Encoder::open(EncoderSpec { width, height, fps, kbps }, first.d3d_device().as_ref(), Tier::Gpu)?;
     println!("encoder: {}", encoder.describe());
     encoder.force_keyframe();
     let guard_kbps = std::env::var("PROBE_GUARD_KBPS").ok().and_then(|v| v.parse().ok()).unwrap_or(kbps);
@@ -52,24 +48,23 @@ fn main() -> anyhow::Result<()> {
         if std::env::var_os("PROBE_ALLKEY").is_some() {
             encoder.force_keyframe();
         }
-        let out = encoder.encode_frame(&frame)?.concat();
-        if let Some(bps) = guard.observe(out.len()) {
+        let units = encoder.encode_frame(&frame, frame.captured_at)?;
+        let size: usize = units.iter().map(|unit| unit.data.len()).sum();
+        if let Some(bps) = guard.observe(size) {
             if guard.tripped() {
-                println!("protecao disparou em {:.1} Mbps: trocando para OpenH264", bps / 1e6);
-                encoder = H264Encoder::software(fps, kbps)?;
+                println!("protecao disparou em {:.1} Mbps: trocando de encoder", bps / 1e6);
+                encoder = H264Encoder::open(EncoderSpec { width, height, fps, kbps }, frame.d3d_device().as_ref(), encoder.tier().after())?;
                 encoder.force_keyframe();
                 guard = sealscreen_engine::codec::RateGuard::new(kbps);
                 unsafe { std::env::remove_var("PROBE_ALLKEY") };
             }
         }
-        bytes += out.len();
-        total += out.len();
+        bytes += size;
+        total += size;
         total_frames += 1;
         count += 1;
-        biggest = biggest.max(out.len());
-        if has_idr(&out) {
-            keys += 1;
-        }
+        biggest = biggest.max(size);
+        keys += units.iter().filter(|unit| unit.key).count();
         if tick.elapsed() >= Duration::from_secs(1) {
             println!("{:>5.1} Mbps  {count:>3} quadros  {keys} keyframes  maior {:.0} KB", bytes as f64 * 8. / 1e6, biggest as f64 / 1024.);
             (bytes, count, keys, biggest) = (0, 0, 0, 0);

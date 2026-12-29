@@ -1,3 +1,4 @@
+use crate::sender::{Uplink, VideoSender, h264_track};
 use anyhow::{Context, Result};
 use sealscreen_cloud::{Api, LowLayer, SessionDescription};
 use std::{
@@ -42,7 +43,7 @@ fn rtc_runtime() -> Result<Runtime> {
         .build()?)
 }
 
-fn build_api(sending: bool) -> Result<API> {
+pub fn build_api(sending: bool) -> Result<API> {
     let mut media = MediaEngine::default();
     media.register_default_codecs()?;
     let mut registry = register_default_interceptors(Registry::new(), &mut media)?;
@@ -111,16 +112,14 @@ fn debug_sdp(label: &str, sdp: &str) {
 
 type WriteError = Arc<Mutex<Option<String>>>;
 
-fn spawn_writer(runtime: &Runtime, track: Arc<TrackLocalStaticSample>, capacity: usize, error: WriteError, started: Option<Arc<AtomicBool>>) -> tokio::sync::mpsc::Sender<(Vec<u8>, Duration)> {
+fn spawn_writer(runtime: &Runtime, track: Arc<TrackLocalStaticSample>, capacity: usize, error: WriteError, started: Arc<AtomicBool>) -> tokio::sync::mpsc::Sender<(Vec<u8>, Duration)> {
     let (tx, mut rx) = tokio::sync::mpsc::channel::<(Vec<u8>, Duration)>(capacity);
     runtime.spawn(async move {
         while let Some((data, duration)) = rx.recv().await {
             match track.write_sample(&Sample { data: data.into(), duration, ..Default::default() }).await {
                 Ok(()) => {
                     *error.lock().unwrap() = None;
-                    if let Some(started) = &started {
-                        started.store(true, Ordering::Relaxed);
-                    }
+                    started.store(true, Ordering::Relaxed);
                 }
                 Err(e) => *error.lock().unwrap() = Some(e.to_string()),
             }
@@ -145,10 +144,6 @@ impl LowSpec {
     }
 }
 
-fn h264_track(id: &str) -> Arc<TrackLocalStaticSample> {
-    Arc::new(TrackLocalStaticSample::new(RTCRtpCodecCapability { mime_type: "video/H264".into(), clock_rate: 90_000, ..Default::default() }, id.into(), "sealscreen".into()))
-}
-
 fn has_idr(data: &[u8]) -> bool {
     data.windows(4).filter(|window| window[..3] == [0, 0, 1]).map(|window| window[3] & 0x1f).find(|kind| (1..=5).contains(kind)) == Some(5)
 }
@@ -162,9 +157,12 @@ fn keyframe_due(wanted: &AtomicBool, last: &Mutex<Option<Instant>>) -> bool {
     true
 }
 
-async fn watch_keyframes(sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>, wanted: Arc<AtomicBool>) {
+async fn watch_feedback(sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>, wanted: Arc<AtomicBool>, uplink: Option<Arc<Uplink>>) {
     while let Ok((packets, _)) = sender.read_rtcp().await {
         for packet in packets {
+            if let Some(uplink) = &uplink {
+                uplink.hear(&*packet);
+            }
             let any = packet.as_any();
             if any.downcast_ref::<PictureLossIndication>().is_some() || any.downcast_ref::<FullIntraRequest>().is_some() {
                 wanted.store(true, Ordering::Relaxed);
@@ -174,12 +172,12 @@ async fn watch_keyframes(sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtp
 }
 
 pub struct Publisher {
+    video: VideoSender,
+    low_video: Option<VideoSender>,
+    uplink: Arc<Uplink>,
     runtime: Runtime,
     peer: Arc<RTCPeerConnection>,
-    video_tx: tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>,
-    low_tx: Option<tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>>,
     audio_tx: Option<tokio::sync::mpsc::Sender<(Vec<u8>, Duration)>>,
-    video_error: WriteError,
     audio_error: WriteError,
     audio_started: Arc<AtomicBool>,
     keyframe_wanted: Arc<AtomicBool>,
@@ -214,7 +212,7 @@ impl Publisher {
         let keyframe_flag = keyframe_wanted.clone();
         let low_keyframe_wanted = Arc::new(AtomicBool::new(false));
         let low_keyframe_flag = low_keyframe_wanted.clone();
-        let (peer, video_sender, audio_sender, session_id, video_track, audio_name, mids, low_sender, low_layer) = runtime
+        let (peer, video_track_local, audio_sender, session_id, video_track, audio_name, mids, low_track_local, low_layer, feedback) = runtime
             .block_on(async move {
                 let peer = Arc::new(build_api(true)?.new_peer_connection(rtc_config()).await?);
                 let track = h264_track("screen");
@@ -313,9 +311,9 @@ impl Publisher {
                 debug_sdp("PUBLISHER ANSWER", &sdp);
                 peer.set_remote_description(RTCSessionDescription::answer(sdp)?)
                     .await?;
-                tokio::spawn(watch_keyframes(transceiver.sender().await, keyframe_flag));
+                let feedback = transceiver.sender().await;
                 if let Some(low_transceiver) = &low_transceiver {
-                    tokio::spawn(watch_keyframes(low_transceiver.sender().await, low_keyframe_flag));
+                    tokio::spawn(watch_feedback(low_transceiver.sender().await, low_keyframe_flag, None));
                 }
                 let audio_sender = if let (Some(audio_track), Some(audio_transceiver)) =
                     (audio_track, audio_transceiver)
@@ -337,8 +335,13 @@ impl Publisher {
                     mids,
                     low_track,
                     low_layer,
+                    feedback,
                 ))
             })?;
+        let video = VideoSender::start(runtime.handle().clone(), video_track_local, 4, bitrate_kbps);
+        let low_video = low_track_local.map(|track| VideoSender::start(runtime.handle().clone(), track, 2, low.map_or(800, |spec| spec.bitrate_kbps)));
+        let uplink = Uplink::new(bitrate_kbps, video.traffic());
+        runtime.spawn(watch_feedback(feedback, keyframe_flag, Some(uplink.clone())));
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             match peer.connection_state() {
@@ -352,19 +355,16 @@ impl Publisher {
                 _ => std::thread::sleep(Duration::from_millis(25)),
             }
         }
-        let video_error = WriteError::default();
         let audio_error = WriteError::default();
         let audio_started = Arc::new(AtomicBool::new(false));
-        let video_tx = spawn_writer(&runtime, video_sender, 4, video_error.clone(), None);
-        let audio_tx = audio_sender.map(|track| spawn_writer(&runtime, track, 16, audio_error.clone(), Some(audio_started.clone())));
-        let low_tx = low_sender.map(|track| spawn_writer(&runtime, track, 2, WriteError::default(), None));
+        let audio_tx = audio_sender.map(|track| spawn_writer(&runtime, track, 16, audio_error.clone(), audio_started.clone()));
         Ok(Self {
+            video,
+            low_video,
+            uplink,
             runtime,
             peer,
-            video_tx,
-            low_tx,
             audio_tx,
-            video_error,
             audio_error,
             audio_started,
             keyframe_wanted,
@@ -390,8 +390,18 @@ impl Publisher {
         keyframe_due(&self.low_keyframe_wanted, &self.last_low_keyframe)
     }
 
-    pub fn send_low_h264(&self, access_unit: Vec<u8>, frame_duration: Duration) -> bool {
-        self.low_tx.as_ref().is_none_or(|low| low.try_send((access_unit, frame_duration)).is_ok())
+    pub fn send_low_h264(&self, access_unit: Vec<u8>, at: Instant) -> bool {
+        self.low_video.as_ref().is_none_or(|low| low.try_send(access_unit, at))
+    }
+
+    pub fn set_bitrate(&self, kbps: u32) {
+        self.uplink.set_ceiling(kbps);
+    }
+
+    pub fn allowed_kbps(&self) -> u32 {
+        let kbps = self.uplink.allowed();
+        self.video.set_kbps(kbps);
+        kbps
     }
 
     /// True when the ICE/DTLS transport is gone; writing samples to it is pointless.
@@ -417,16 +427,8 @@ impl Publisher {
         self.audio_tx.is_none() || self.audio_started.load(Ordering::Relaxed)
     }
 
-    pub fn send_h264(&self, access_unit: Vec<u8>, frame_duration: Duration) -> Result<()> {
-        if let Some(error) = self.video_error.lock().unwrap().clone() {
-            return Err(anyhow::anyhow!(error));
-        }
-        let sample = match self.video_tx.try_send((access_unit, frame_duration)) {
-            Ok(()) => return Ok(()),
-            Err(tokio::sync::mpsc::error::TrySendError::Full(sample)) => sample,
-            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => anyhow::bail!("trilha de vídeo encerrada"),
-        };
-        self.video_tx.blocking_send(sample).map_err(|_| anyhow::anyhow!("trilha de vídeo encerrada"))
+    pub fn send_h264(&self, access_unit: Vec<u8>, at: Instant) -> Result<()> {
+        self.video.send(access_unit, at)
     }
 
     pub fn stop(&self) -> Result<()> {

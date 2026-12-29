@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use sealscreen_cloud::{Api, StreamInfo, server};
-use sealscreen_engine::{capture, codec::{H264Encoder, SoftwareH264Decoder}, layers::LowEncoder, realtime::{LowSpec, Publisher, Subscriber}};
+use sealscreen_engine::{capture, codec::{EncoderSpec, H264Encoder, SoftwareH264Decoder, Tier}, layers::LowEncoder, realtime::{LowSpec, Publisher, Subscriber}};
 use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
 
 fn login(name: &str, password: &str) -> Result<(Api, String)> {
@@ -29,10 +29,10 @@ fn main() -> Result<()> {
     let monitor = capture::list_monitors()?.into_iter().find(|m| m.primary).context("sem monitor")?;
     let (session, frames) = capture::start_pipeline(monitor.handle, fps, (width, height))?;
     let first = frames.recv_timeout(Duration::from_secs(3))?;
-    let mut encoder = H264Encoder::new_with_device(width, height, fps, kbps, first.d3d_device().as_ref())?;
+    let mut encoder = H264Encoder::open(EncoderSpec { width, height, fps, kbps }, first.d3d_device().as_ref(), Tier::Gpu)?;
     encoder.force_keyframe();
     let spec = LowSpec::of(width, height, fps);
-    let mut low = Some(LowEncoder::new(spec, fps, &first, false)?);
+    let mut low = Some(LowEncoder::new(spec, fps, &first, Tier::Gpu)?);
     let publisher = Publisher::connect(sharer.clone(), &group, width, height, fps, kbps, false, Some(spec))?;
     println!("publicador conectado: {} ({}), camada leve: {:?}", publisher.video_track, encoder.describe(), publisher.low);
     let stream = StreamInfo {
@@ -98,7 +98,6 @@ fn main() -> Result<()> {
         })
     };
     let start = Instant::now();
-    let frame_time = Duration::from_secs_f64(1.0 / fps as f64);
     let (mut activated, mut sent) = (false, 0u32);
     let (mut low_bytes, mut low_dropped, mut low_tick) = (0usize, 0u32, Instant::now());
     let (mut last, mut calm) = (first, 0u32);
@@ -122,16 +121,17 @@ fn main() -> Result<()> {
             encoder.force_keyframe();
         }
         let mut encoded = Vec::new();
+        let at = if quiet { Instant::now() } else { last.captured_at };
         if !quiet || !activated || calm <= 5 && !encoder.settled() {
-            encoded = encoder.encode_frame(&last)?;
+            encoded = encoder.encode_frame(&last, at)?;
         }
         if let Some(low) = low.as_mut().filter(|low| !quiet || low_wanted || calm <= 5 && !low.settled()) {
             if low_wanted {
                 low.force_keyframe();
             }
-            for small in if quiet { low.refresh(&last)? } else { low.encode(&last)? } {
-                low_bytes += small.len();
-                if !publisher.send_low_h264(small, Duration::from_secs_f64(1.0 / low.size().fps as f64)) {
+            for small in if quiet { low.refresh(&last, at)? } else { low.encode(&last, at)? } {
+                low_bytes += small.data.len();
+                if !publisher.send_low_h264(small.data, small.at) {
                     low_dropped += 1;
                     low.force_keyframe();
                 }
@@ -142,7 +142,7 @@ fn main() -> Result<()> {
             (low_bytes, low_dropped, low_tick) = (0, 0, Instant::now());
         }
         for unit in encoded {
-            publisher.send_h264(unit, frame_time)?;
+            publisher.send_h264(unit.data, unit.at)?;
             sent += 1;
         }
         if !activated && sent > 0 {
