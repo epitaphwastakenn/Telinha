@@ -11,6 +11,15 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.2.2 · 29/12/2026
+> A transmissão não é mais encerrada quando a conexão cai: ela se reconecta sozinha.
+### Correções
+- **Transmissão encerrada por queda de conexão** — Se a internet oscilar, trocar de rede ou o servidor de vídeo cair, o Telinha se reconecta sozinho por até 5 minutos, em vez de encerrar com o aviso de que a conexão com o Cloudflare Realtime caiu. Quem assiste volta sem precisar clicar em nada, desde que a queda dure menos de 1 minuto.
+- **Tela parada que sumia** — Uma tela sem movimento por mais de 30 segundos podia deixar de aparecer para quem assiste.
+- **Assistir com internet instável** — Quem assiste tenta voltar por mais tempo antes de desistir.
+### Melhorias
+- **Início mais teimoso** — Se a primeira conexão falhar, o Telinha tenta de novo antes de mostrar um erro.
+
 ## 1.2.1 · 29/12/2026
 > Transmissões em 60 FPS sem câmera lenta, com imagem bem mais nítida, e o fim do erro de H.264 que impedia algumas pessoas de transmitir.
 ### Melhorias

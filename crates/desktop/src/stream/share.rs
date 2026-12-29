@@ -10,6 +10,7 @@ pub(super) enum ShareEvent {
     Stopped { error: Option<String> },
     /// Never went live.
     Failed { error: String },
+    Reconnecting,
 }
 
 /// Starts sharing `monitor` (an HMONITOR as text) to `room` (`start_share`). `audio`:
@@ -61,18 +62,10 @@ pub fn share_start(
             let low_spec = layers.unwrap_or(false).then(|| sealscreen_engine::realtime::LowSpec::of(width, height, fps));
             let connecting = {
                 let (api, group_id) = (api.clone(), group_id.clone());
+                let kbps = bitrate(width, height, fps, quality);
                 thread::spawn(move || {
-                    sealscreen_engine::realtime::Publisher::connect(
-                        api,
-                        &group_id,
-                        width,
-                        height,
-                        fps,
-                        bitrate(width, height, fps, quality),
-                        with_audio,
-                        low_spec,
-                    )
-                    .context("falha ao conectar ao Cloudflare Realtime")
+                    rejoin::first_connection(|| sealscreen_engine::realtime::Publisher::connect(api.clone(), &group_id, width, height, fps, kbps, with_audio, low_spec))
+                        .context("falha ao conectar ao Cloudflare Realtime")
                 })
             };
             let warm = (|| -> anyhow::Result<_> {
@@ -114,7 +107,8 @@ pub fn share_start(
                 low: publisher.low.clone(),
             };
             let (audio_stop_tx, audio_stop_rx) = bounded::<()>(1);
-            let pub_audio = publisher.clone();
+            let current = Arc::new(Mutex::new(publisher.clone()));
+            let pub_audio = current.clone();
             let audio_handle = Some(thread::spawn(move || -> anyhow::Result<()> {
                 let mut opus = sealscreen_engine::codec::OpusEncoder::new()?;
                 loop {
@@ -123,24 +117,25 @@ pub fn share_start(
                         recv(audio_rx) -> chunk => {
                             let Ok(chunk) = chunk else { break };
                             for packet in opus.push_f32le(&chunk)? {
-                                let _ = pub_audio.send_opus(packet);
+                                let publisher = pub_audio.lock().unwrap().clone();
+                                let _ = publisher.send_opus(packet);
                             }
                         }
                     }
                 }
                 Ok(())
             }));
-            let mut live = live::Live::new(app.clone(), api.clone(), group_id, shared.clone(), publisher.clone(), stream, (monitor, quality), (capture, frames, first));
+            let mut live = live::Live::new(app.clone(), api.clone(), group_id, shared.clone(), current, stream, (monitor, quality), (capture, frames, first));
             let run_result = live.run(&stop_rx, &ctrl_rx, &audio_capture);
-            started = live.activated();
+            started = live.went_live();
             let _ = audio_stop_tx.send(());
             if let Some(handle) = audio_handle {
                 let _ = handle.join();
             }
             audio_capture.join();
             let capture_result = live.close();
-            let publisher_result = publisher.stop();
-            run_result.and(capture_result).and(publisher_result)
+            live.leave();
+            run_result.and(capture_result)
         })();
         let preview = shared.self_preview.lock().unwrap().take();
         if let Some(preview) = preview

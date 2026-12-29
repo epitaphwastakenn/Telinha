@@ -312,14 +312,20 @@ export class RoomStore {
     const { account, friends, settings } = this.app;
     const me = account.me();
     switch (event.type) {
-      case 'room.snapshot':
+      case 'room.snapshot': {
+        const known = this.streams[id] ?? [];
         this.streams[id] = event.streams;
         this.online[id] = [...new Set(event.online)];
         this.viewers[id] = event.watching ?? Object.fromEntries(Object.entries(event.viewers).map(([viewer, target]) => [viewer, [target]]));
         if (event.online.some((user) => !this.knowsMember(id, user))) this.refreshGroup(id);
         this.roomBack(id);
         hooks.stageRoomEvent?.(id, event);
+        for (const stream of event.streams) {
+          const before = known.find((s) => s.user_id === stream.user_id);
+          if (before) hooks.streamChanged?.(id, before, stream);
+        }
         break;
+      }
       case 'member.online':
         if (event.user_id) {
           const set = new Set(this.online[id] ?? []);

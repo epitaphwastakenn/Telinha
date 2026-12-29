@@ -53,10 +53,11 @@ export function installStage(): () => void {
 
   // The engine's news: our stream (`Message::Stream`, `StreamStopped`) and the streams we watch.
   unlisten.push(
-    listen<{ kind: 'started'; stream: StreamInfo } | { kind: 'failed'; error: string } | { kind: 'stopped'; error?: string | null }>(
+    listen<{ kind: 'reconnecting' } | { kind: 'started'; stream: StreamInfo } | { kind: 'failed'; error: string } | { kind: 'stopped'; error?: string | null }>(
       'share',
       ({ payload }) => {
-        if (payload.kind === 'started') stage.share.started(payload.stream);
+        if (payload.kind === 'reconnecting') stage.share.dropped();
+        else if (payload.kind === 'started') stage.share.started(payload.stream);
         else if (payload.kind === 'failed') stage.share.failed(payload.error);
         else stage.share.stopped(payload.error ?? null);
       },
@@ -178,5 +179,5 @@ export function installStage(): () => void {
  *  invoke('pip_frames', { user, onFrame })                             (picture-in-picture window's own channel)
  *  invoke('pip_release', { user })                                     (the window is gone)
  *  invoke('streams_stop_all')                                          (logging out)
- *  events: 'share' { kind: 'started' | 'failed' | 'stopped' }, 'watch' { user, error }, 'window-minimized' boolean
+ *  events: 'share' { kind: 'started' | 'reconnecting' | 'failed' | 'stopped' }, 'watch' { user, error }, 'window-minimized' boolean
  */

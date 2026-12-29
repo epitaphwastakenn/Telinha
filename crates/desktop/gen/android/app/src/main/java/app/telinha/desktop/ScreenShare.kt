@@ -86,6 +86,7 @@ class ScreenCapture(private val context: Context, private val projection: MediaP
     format.setInteger(MediaFormat.KEY_BIT_RATE, spec.kbps * 1000)
     format.setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
     format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
+    format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 20_000_000)
     val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     encoder.setCallback(object : MediaCodec.Callback() {
       override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}

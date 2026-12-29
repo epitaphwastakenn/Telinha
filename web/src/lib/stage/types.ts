@@ -151,6 +151,7 @@ export interface PipState {
   name: string;
   muted: boolean;
   watching: boolean;
+  session?: string;
   pings: StagePing[];
   lasers: StageLaser[];
   drawings: StageStroke[];

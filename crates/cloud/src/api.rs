@@ -25,6 +25,15 @@ pub struct Api {
     pub(crate) token: Option<String>,
 }
 
+#[allow(non_upper_case_globals)]
+const realtimeTimeout: std::time::Duration = std::time::Duration::from_secs(20);
+#[allow(non_upper_case_globals)]
+const closingTimeout: std::time::Duration = std::time::Duration::from_secs(8);
+
+fn patient(request: ureq::Request, path: &str) -> ureq::Request {
+    if path.contains("/realtime/") { request.timeout(realtimeTimeout) } else { request }
+}
+
 impl Api {
     pub fn configured() -> bool {
         !api_url().is_empty()
@@ -650,8 +659,13 @@ Content-Type: application/octet-stream").as_bytes());
         session_id: &str,
         mids: &[String],
     ) -> Result<serde_json::Value> {
-        self.send_json(agent().request("DELETE", &format!("{}/v1/groups/{group_id}/realtime/sessions/{session_id}/tracks", self.base)),
+        self.send_json(agent().request("DELETE", &format!("{}/v1/groups/{group_id}/realtime/sessions/{session_id}/tracks", self.base)).timeout(closingTimeout),
             &serde_json::json!({ "tracks": mids.iter().map(|mid| serde_json::json!({ "mid": mid })).collect::<Vec<_>>(), "publishing": true }))
+    }
+
+    pub fn release_publisher(&self, group_id: &str, session_id: &str, mids: &[String]) -> Result<serde_json::Value> {
+        self.send_json(agent().request("DELETE", &format!("{}/v1/groups/{group_id}/realtime/sessions/{session_id}/tracks", self.base)).timeout(closingTimeout),
+            &serde_json::json!({ "tracks": mids.iter().map(|mid| serde_json::json!({ "mid": mid })).collect::<Vec<_>>() }))
     }
 
     pub fn close_subscriber(
@@ -724,7 +738,7 @@ Content-Type: application/octet-stream").as_bytes());
     }
 
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, value: &B) -> Result<T> {
-        let request = agent().post(&format!("{}{}", self.base, path));
+        let request = patient(agent().post(&format!("{}{}", self.base, path)), path);
         self.send_json(request, value)
     }
 
@@ -736,7 +750,7 @@ Content-Type: application/octet-stream").as_bytes());
     }
 
     fn put<B: Serialize, T: DeserializeOwned>(&self, path: &str, value: &B) -> Result<T> {
-        self.send_json(agent().put(&format!("{}{}", self.base, path)), value)
+        self.send_json(patient(agent().put(&format!("{}{}", self.base, path)), path), value)
     }
 
     fn empty(&self, mut request: ureq::Request) -> Result<()> {

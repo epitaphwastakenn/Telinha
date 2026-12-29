@@ -22,6 +22,7 @@ export class ShareStore {
   audioMuted = $state(false);
   /** `stream_stop.is_some()`: our stream's thread is running (starting, live or ending). */
   running = $state(false);
+  reconnecting = $state(false);
   /** The monitor being shared, for the local preview. */
   sharingMonitor = 0;
   private initialized = false;
@@ -351,7 +352,15 @@ export class ShareStore {
   }
 
   /** `Message::Stream(Ok(stream))`: our stream went live (or updated live). */
+  dropped() {
+    this.reconnecting = true;
+    toast('info', 'A conexão caiu. Reconectando sua transmissão…');
+    animating();
+  }
+
   started(stream: StreamInfo) {
+    if (this.reconnecting) toast('success', 'Transmissão reconectada.');
+    this.reconnecting = false;
     const wasSharing = app.rooms.sharing;
     app.account.loading = false;
     // The room we started in, even if another one is open by now.
@@ -388,6 +397,7 @@ export class ShareStore {
 
   /** `Message::StreamStopped`: our stream ended (`error` when it broke). */
   stopped(error: string | null) {
+    this.reconnecting = false;
     app.account.loading = false;
     const me = app.account.me();
     if (me && app.rooms.watching.has(me)) {

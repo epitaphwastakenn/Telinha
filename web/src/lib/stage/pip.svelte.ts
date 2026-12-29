@@ -209,6 +209,7 @@ export class PipStore {
       name: stream?.display_name ?? '',
       muted: volume.isMuted(pip.userId),
       watching: app.rooms.watching.has(pip.userId),
+      session: stream?.session_id,
       pings: (pings.items[pip.userId] ?? []).map((p) => $state.snapshot(p)),
       lasers: this.lasers.map((v) => $state.snapshot(v)),
       drawings: (this.strokes ?? []).map((d) => $state.snapshot(d)),
