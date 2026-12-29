@@ -358,7 +358,7 @@ export function bitrate(_width: number, height: number, fps: number, quality = 0
   }
   const [smooth, normal] = height <= 360 ? [2000, 1200] : height <= 480 ? [3500, 2200] : height <= 720 ? [7000, 4500] : height <= 1080 ? [12000, 8000] : [18000, 12000];
   const share = quality === 1 ? 35 : quality === 2 ? 100 : 65;
-  return Math.floor(((fps >= 60 ? smooth : normal) * share) / 100);
+  return Math.min(Math.max(Math.floor(((fps >= 60 ? smooth : normal) * share) / 100), 500), 12000);
 }
 
 // ---- dropdowns --------------------------------------------------------------------------

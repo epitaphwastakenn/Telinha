@@ -232,7 +232,22 @@ fn bitrate(_width: u32, height: u32, fps: u32, quality: u8) -> u32 {
         2 => 100,
         _ => 65,
     };
-    full * share / 100
+    (full * share / 100).clamp(500, 12_000)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::bitrate;
+
+    #[test]
+    fn every_choice_is_accepted_by_the_server() {
+        for height in [360, 480, 720, 1080, 1440, 2160] {
+            for fps in [15, 30, 60] {
+                let [normal, low, high] = [0, 1, 2].map(|quality| bitrate(0, height, fps, quality));
+                assert!(500 <= low && low <= normal && normal <= high && high <= 12_000, "{height}p{fps}: {low} {normal} {high}");
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
