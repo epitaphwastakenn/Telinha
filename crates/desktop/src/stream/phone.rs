@@ -78,7 +78,7 @@ pub fn share_start(
             crate::background::projection_key(&app);
             let run = (|| -> anyhow::Result<()> {
                 let mut activated = false;
-                let mut last: Option<i64> = None;
+                let mut first: Option<(i64, Instant)> = None;
                 let mut failing: Option<Instant> = None;
                 loop {
                     crossbeam_channel::select! {
@@ -91,9 +91,9 @@ pub fn share_start(
                             if publisher.wants_keyframe() {
                                 shared.phone.key.store(true, Ordering::Relaxed);
                             }
-                            let gap = last.map_or(1_000_000 / fps.max(1) as i64, |at| frame.pts - at).clamp(1_000, 500_000);
-                            last = Some(frame.pts);
-                            match publisher.send_h264(frame.data, Duration::from_micros(gap as u64)) {
+                            let (origin, began) = *first.get_or_insert_with(|| (frame.pts, Instant::now()));
+                            let at = began + Duration::from_micros(frame.pts.saturating_sub(origin).max(0) as u64);
+                            match publisher.send_h264(frame.data, at) {
                                 Ok(()) => {
                                     failing = None;
                                     if !activated && publisher.ready_to_activate() {

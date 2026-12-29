@@ -1,7 +1,7 @@
-use crate::{capture::VideoFrame, codec::{H264Encoder, RateGuard}, gpu::GpuScaler, realtime::LowSpec, resize::Scaler};
+use crate::{capture::VideoFrame, codec::{Encoded, EncoderSpec, H264Encoder, RateGuard, Tier}, gpu::GpuScaler, realtime::LowSpec, resize::Scaler};
 use anyhow::Result;
-use windows::Win32::Graphics::{Direct3D11::ID3D11DeviceChild, Dxgi::Common::DXGI_FORMAT_NV12};
-use windows::core::Interface;
+use std::time::Instant;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 
 pub struct LowEncoder {
     size: LowSpec,
@@ -16,12 +16,16 @@ pub struct LowEncoder {
 }
 
 impl LowEncoder {
-    pub fn new(size: LowSpec, source_fps: u32, frame: &VideoFrame, software: bool) -> Result<Self> {
-        let device = frame.d3d_device().filter(|_| !software);
-        let hardware = device.and_then(|device| H264Encoder::hardware(size.width, size.height, size.fps, size.bitrate_kbps, &device).ok());
-        let mut encoder = hardware.map_or_else(|| H264Encoder::software(size.fps, size.bitrate_kbps), Ok)?;
-        encoder.force_keyframe();
+    pub fn new(size: LowSpec, source_fps: u32, frame: &VideoFrame, from: Tier) -> Result<Self> {
+        let encoder = Self::open(size, frame, from)?;
         Ok(Self { size, encoder, guard: RateGuard::new(size.bitrate_kbps), gpu: None, cpu: Scaler::new((size.width, size.height)), every: (source_fps / size.fps).max(1), count: 0, behind: false, mute: 0 })
+    }
+
+    fn open(size: LowSpec, frame: &VideoFrame, from: Tier) -> Result<H264Encoder> {
+        let spec = EncoderSpec { width: size.width, height: size.height, fps: size.fps, kbps: size.bitrate_kbps };
+        let mut encoder = H264Encoder::open(spec, frame.d3d_device().as_ref(), from)?;
+        encoder.force_keyframe();
+        Ok(encoder)
     }
 
     pub fn size(&self) -> LowSpec {
@@ -32,10 +36,8 @@ impl LowEncoder {
         self.encoder.describe()
     }
 
-    fn fall_back(&mut self) -> Result<()> {
-        eprintln!("[H264] camada leve: {} trocado por OpenH264", self.encoder.describe());
-        self.encoder = H264Encoder::software(self.size.fps, self.size.bitrate_kbps)?;
-        self.encoder.force_keyframe();
+    fn fall_back(&mut self, frame: &VideoFrame) -> Result<()> {
+        self.encoder = Self::open(self.size, frame, self.encoder.tier().after())?;
         self.guard = RateGuard::new(self.size.bitrate_kbps);
         self.mute = 0;
         Ok(())
@@ -52,8 +54,7 @@ impl LowEncoder {
                 return Ok(None);
             }
             if !self.gpu.as_ref().is_some_and(|gpu| gpu.matches(frame.width, frame.height, DXGI_FORMAT_NV12, (width, height))) {
-                let child: ID3D11DeviceChild = texture.cast()?;
-                let device = unsafe { child.GetDevice()? };
+                let device = unsafe { texture.GetDevice()? };
                 let context = unsafe { device.GetImmediateContext()? };
                 self.gpu = Some(GpuScaler::new(&device, &context, frame.width, frame.height, DXGI_FORMAT_NV12, width, height)?);
             }
@@ -66,33 +67,33 @@ impl LowEncoder {
         Ok(Some(self.cpu.scale_bgra(frame)?))
     }
 
-    pub fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
+    pub fn encode(&mut self, frame: &VideoFrame, at: Instant) -> Result<Vec<Encoded>> {
         self.count += 1;
         self.behind = self.count % self.every != 0;
         if self.behind {
-            return Ok(Vec::new());
+            return self.encoder.poll();
         }
-        self.refresh(frame)
+        self.refresh(frame, at)
     }
 
     pub fn settled(&self) -> bool {
         !self.behind && self.encoder.settled()
     }
 
-    pub fn refresh(&mut self, frame: &VideoFrame) -> Result<Vec<Vec<u8>>> {
+    pub fn refresh(&mut self, frame: &VideoFrame, at: Instant) -> Result<Vec<Encoded>> {
         self.behind = false;
         let Some(small) = self.scaled(frame)? else { return Ok(Vec::new()) };
-        let encoded = match self.encoder.encode_frame(&small) {
-            Err(_) if self.encoder.is_hardware() => {
-                self.fall_back()?;
-                self.encoder.encode_frame(&small)?
+        let encoded = match self.encoder.encode_frame(&small, at) {
+            Err(_) if self.encoder.tier() != Tier::Cpu => {
+                self.fall_back(&small)?;
+                self.encoder.encode_frame(&small, at)?
             }
             encoded => encoded?,
         };
-        self.guard.observe(encoded.iter().map(Vec::len).sum());
+        self.guard.observe(encoded.iter().map(|unit| unit.data.len()).sum());
         self.mute = if encoded.is_empty() { self.mute + 1 } else { 0 };
-        if (self.guard.tripped() || self.mute > self.size.fps * 2) && self.encoder.is_hardware() {
-            self.fall_back()?;
+        if (self.guard.tripped() || self.mute > self.size.fps * 2) && self.encoder.tier() != Tier::Cpu {
+            self.fall_back(&small)?;
         }
         Ok(encoded)
     }

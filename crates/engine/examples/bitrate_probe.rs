@@ -1,20 +1,5 @@
-use sealscreen_engine::{capture, codec::H264Encoder};
+use sealscreen_engine::{capture::{self, VideoFrame}, codec::{EncoderSpec, H264Encoder, Tier}};
 use std::time::{Duration, Instant};
-
-fn has_idr(data: &[u8]) -> bool {
-    let mut i = 0;
-    while i + 4 < data.len() {
-        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
-            if data[i + 3] & 0x1f == 5 {
-                return true;
-            }
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    false
-}
 
 fn page(width: usize, height: usize) -> Vec<u8> {
     let mut seed = 12345u32;
@@ -110,21 +95,20 @@ fn main() -> anyhow::Result<()> {
     let base = if args.get(3).is_some_and(|a| a == "tela") { screen(width, height).expect("captura") } else { page(width, height) };
     let names = ["pagina parada + animacao pequena", "rolagem de texto", "movimento total (video/jogo)"];
     for (scenario, name) in names.iter().enumerate() {
-        let mut encoder = H264Encoder::new_with_device(width as u32, height as u32, fps, kbps, None)?;
+        let mut encoder = H264Encoder::open(EncoderSpec { width: width as u32, height: height as u32, fps, kbps }, None, Tier::Gpu)?;
         encoder.force_keyframe();
         let (mut bytes, mut keys, mut key_bytes, mut biggest) = (0usize, 0usize, 0usize, 0usize);
         let start = Instant::now();
         for n in 0..seconds * fps as usize {
-            let bgra = frame(&base, scenario, n, width, height);
-            let out = match &mut encoder {
-                H264Encoder::Hardware(hw) => hw.encode_bgra(&bgra)?.concat(),
-                H264Encoder::Software(sw) => sw.encode_bgra(&bgra, width as u32, height as u32)?.concat(),
-            };
-            bytes += out.len();
-            biggest = biggest.max(out.len());
-            if has_idr(&out) {
-                keys += 1;
-                key_bytes += out.len();
+            let (w, h) = (width as u32, height as u32);
+            let shot = VideoFrame { data: frame(&base, scenario, n, width, height), texture: None, width: w, height: h, native_width: w, native_height: h, nv12: false, gpu: false, captured_at: Instant::now() };
+            for unit in encoder.encode_frame(&shot, shot.captured_at)? {
+                bytes += unit.data.len();
+                biggest = biggest.max(unit.data.len());
+                if unit.key {
+                    keys += 1;
+                    key_bytes += unit.data.len();
+                }
             }
             let due = start + Duration::from_secs_f64((n + 1) as f64 / fps as f64);
             if let Some(wait) = due.checked_duration_since(Instant::now()) {

@@ -351,10 +351,14 @@ export const RESOLUTIONS: [number, number][] = [[640, 360], [854, 480], [1280, 7
 export const FPS_VALUES = [15, 30, 60];
 
 /** Kilobits per second the stream is sent at (`bitrate` in main.rs). */
-export function bitrate(_width: number, height: number, fps: number, quality = 0): number {
-  const full = height <= 360 ? 800 : height <= 480 ? 1500 : height <= 720 ? (fps >= 60 ? 3500 : 2500) : height <= 1080 ? (fps >= 60 ? 6000 : 4500) : fps >= 60 ? 9000 : 7000;
-  const share = quality === 1 ? 45 : quality === 2 ? 100 : 70;
-  return Math.max(Math.floor((full * share) / 100), 500);
+export function bitrate(_width: number, height: number, fps: number, quality = 0, phone = false): number {
+  if (phone) {
+    const full = height <= 360 ? 800 : height <= 480 ? 1500 : height <= 720 ? (fps >= 60 ? 3500 : 2500) : height <= 1080 ? (fps >= 60 ? 6000 : 4500) : fps >= 60 ? 9000 : 7000;
+    return Math.max(Math.floor((full * (quality === 1 ? 45 : quality === 2 ? 100 : 70)) / 100), 500);
+  }
+  const [smooth, normal] = height <= 360 ? [2000, 1200] : height <= 480 ? [3500, 2200] : height <= 720 ? [7000, 4500] : height <= 1080 ? [12000, 8000] : [18000, 12000];
+  const share = quality === 1 ? 35 : quality === 2 ? 100 : 65;
+  return Math.floor(((fps >= 60 ? smooth : normal) * share) / 100);
 }
 
 // ---- dropdowns --------------------------------------------------------------------------

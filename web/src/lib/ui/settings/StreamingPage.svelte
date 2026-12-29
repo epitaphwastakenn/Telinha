@@ -26,7 +26,7 @@
   const s = $derived(app.settings);
   const kbps = $derived.by(() => {
     const [width, height] = RESOLUTIONS[s.share_resolution] ?? RESOLUTIONS[2];
-    return bitrate(width, height, FPS_VALUES[s.share_fps] ?? 30, s.share_quality ?? 0);
+    return bitrate(width, height, FPS_VALUES[s.share_fps] ?? 30, s.share_quality ?? 0, app.layout.mobile);
   });
   const qualityLevels = [1, 0, 2];
   const gbHour = $derived((kbps * 3600) / 8 / 1_000_000);

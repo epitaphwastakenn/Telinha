@@ -1,11 +1,13 @@
 ﻿param(
     [string]$Notes = "",
     [switch]$NoAndroid,
+    [switch]$KeepAndroid,
     [switch]$SkipBuild,
     [switch]$SkipSmoke,
     [switch]$Force
 )
 $ErrorActionPreference = "Stop"
+if ($KeepAndroid) { $NoAndroid = $true }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = Split-Path $PSScriptRoot -Parent
 $repo = if ($env:TELINHA_REPO) { $env:TELINHA_REPO } else { "epitaphwastakenn/Telinha" }
@@ -102,6 +104,12 @@ Send-Asset $release $exe "Telinha.exe" "application/vnd.microsoft.portable-execu
 if (-not $NoAndroid) {
     Send-Asset $release $apk "Telinha.apk" "application/vnd.android.package-archive"
     Send-Asset $release $apkManifest "latest-android.json" "application/json"
+}
+if ($KeepAndroid) {
+    $kept = New-Item -ItemType Directory -Force "$target\release\android-atual"
+    foreach ($name in @("Telinha.apk", "latest-android.json")) { Invoke-WebRequest "https://github.com/$repo/releases/latest/download/$name" -OutFile "$kept\$name" -UseBasicParsing -TimeoutSec 600 }
+    Send-Asset $release "$kept\Telinha.apk" "Telinha.apk" "application/vnd.android.package-archive"
+    Send-Asset $release "$kept\latest-android.json" "latest-android.json" "application/json"
 }
 Send-Asset $release $manifestPath "latest.json" "application/json"
 Send-Json Patch "https://api.github.com/repos/$repo/releases/$($release.id)" @{ draft = $false; make_latest = "true" } | Out-Null

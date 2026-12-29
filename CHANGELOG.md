@@ -11,6 +11,18 @@ Formato lido pelo app (web/src/lib/changelog.svelte.ts) e pelo scripts/publish-r
 A versão mais nova fica no topo.
 -->
 
+## 1.2.1 · 29/12/2026
+> Transmissões em 60 FPS sem câmera lenta, com imagem bem mais nítida, e o fim do erro de H.264 que impedia algumas pessoas de transmitir.
+### Melhorias
+- **Imagem mais nítida** — A transmissão usa mais da internet disponível: em 1080p a 60 FPS, o padrão passou de cerca de 3 para 7,8 Mbps nas cenas com movimento. Tela parada continua gastando quase nada. Dá para mudar em Configurações → Transmissão → Uso de internet.
+- **Ajuste à internet de quem transmite** — Se a sua internet não der conta, o Telinha baixa a qualidade sozinho e volta a subir depois, em vez de travar para todos.
+- **Assistir mais suave** — Em conexões que perdem dados, como Wi-Fi fraco, o vídeo espera um instante para receber o que faltou e continua fluido. O ajuste é automático.
+- **Transmitir jogando** — A captura e o envio têm prioridade quando um jogo ocupa a placa de vídeo, e a versão leve não atrasa mais a principal.
+### Correções
+- **Câmera lenta em 60 FPS** — Quando o computador de quem transmite não alcançava 60 quadros por segundo, o vídeo tocava devagar e depois corria para alcançar. Agora ele segue o tempo real.
+- **Erro de H.264 ao transmitir** — Se a placa de vídeo recusa o codificador, o Telinha tenta outros jeitos de transmitir em vez de desistir.
+- **Quadros trocados com a placa cheia** — Com a placa de vídeo no limite, um quadro podia ser desenhado por cima de outro que ainda estava sendo enviado.
+
 ## 1.2.0 · 24/12/2026
 > O Telinha ficou bem mais leve: gasta menos processador, memória e placa de vídeo para transmitir, assistir e ficar aberto.
 ### Melhorias
