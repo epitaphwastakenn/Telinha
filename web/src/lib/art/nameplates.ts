@@ -11,7 +11,7 @@ export const NAMEPLATES: [string, string][] = [
   ['sakura', 'Sakura'], ['neon', 'Neon'], ['vagalumes', 'Vagalumes'], ['ouro', 'Ouro'], ['coracoes', 'Corações'],
   ['neve', 'Neve'], ['tempestade', 'Tempestade'], ['arcade', 'Arcade'], ['arco-iris', 'Arco-íris'], ['eclipse', 'Eclipse'],
   ['gatinho', 'Gatinho'], ['hacker', 'Hacker'], ['astrolabio', 'Astrolábio'], ['prisma', 'Prisma'], ['outono', 'Outono'],
-  ['rosas', 'Rosas'],
+  ['rosas', 'Rosas'], ['ressonancia', 'Ressonância'],
 ];
 
 export function knownNameplate(id: string | null | undefined): string | null {

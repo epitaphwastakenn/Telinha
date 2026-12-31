@@ -37,6 +37,7 @@ const ALL: [string, string, () => Promise<Art>][] = [
   ['prisma', 'prisma', () => import('./themes/prisma')],
   ['outono', 'outono', () => import('./themes/outono')],
   ['rosas', 'rosas', () => import('./themes/rosas')],
+  ['ressonancia', 'ressonancia', () => import('./themes/ressonancia')],
 ];
 
 const loaded = new Map<string, Art>();
