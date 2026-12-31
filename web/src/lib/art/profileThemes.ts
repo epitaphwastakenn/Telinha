@@ -40,6 +40,7 @@ export const THEMES: ProfileTheme[] = [
   theme('prisma', 'Prisma', 'prisma', 0x262a47, 0x191b30, 0xe0e7ff),
   theme('outono', 'Outono', 'outono', 0x3a1c0b, 0x24120a, 0xf0b168),
   theme('rosas', 'Rosas', 'rosas', 0x2a0710, 0x14060a, 0xff7d8c),
+  theme('ressonancia', 'Ressonância', 'ressonancia', 0x24160a, 0x0b1a12, 0xffa94d),
 ];
 
 const loose: Record<string, number> = { orbita: 0x60a5fa, estrelas: 0xfbbf24, cristal: 0x7dd3fc, bolhas: 0x22d3ee };
